@@ -165,3 +165,29 @@ func AnalyticsMiddleware(tracker *analytics.Tracker, settings domain.SettingsRep
 		})
 	}
 }
+
+// XRobotsMiddleware sets X-Robots-Tag: noindex, nofollow on admin/setup/API/metrics routes
+// and globally across the site when seo_index_site == "false".
+func XRobotsMiddleware(settings domain.SettingsRepository) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p := r.URL.Path
+			isServicePath := strings.HasPrefix(p, "/_sysadmin") ||
+				strings.HasPrefix(p, "/setup") ||
+				strings.HasPrefix(p, "/api/") ||
+				p == "/metrics"
+
+			globalNoIndex := false
+			if !isServicePath && settings != nil {
+				if v, err := settings.Get(r.Context(), "seo_index_site"); err == nil && v == "false" {
+					globalNoIndex = true
+				}
+			}
+
+			if isServicePath || globalNoIndex {
+				w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}

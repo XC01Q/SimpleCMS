@@ -78,3 +78,9 @@ type BackupStore interface {
 	VacuumInto(ctx context.Context, destPath string) error
 	DBSizeBytes(ctx context.Context) (int64, error)
 }
+
+// AuditRepository persists and queries security audit log entries.
+type AuditRepository interface {
+	Record(ctx context.Context, entry *AuditEntry) error
+	ListRecent(ctx context.Context, limit int) ([]AuditEntry, error)
+}

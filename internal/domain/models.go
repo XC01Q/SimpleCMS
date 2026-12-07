@@ -168,3 +168,14 @@ type AnalyticsSummary struct {
 	BrowserStats   []NameCount
 	DailySeries    []DailyPoint
 }
+
+// AuditEntry records a security-sensitive administrative or CLI operation without storing secrets.
+type AuditEntry struct {
+	ID        int64
+	Actor     string
+	Action    string
+	Target    string
+	Status    string
+	Detail    string
+	CreatedAt time.Time
+}

@@ -71,6 +71,7 @@ type AnalyticsRepository interface {
 	InsertBatch(ctx context.Context, events []AnalyticsEvent) error
 	HasVisitorToday(ctx context.Context, visitorHash string, since time.Time) (bool, error)
 	GetSummary(ctx context.Context, since time.Time) (*AnalyticsSummary, error)
+	GetSearchTraffic(ctx context.Context, since time.Time) (*SearchTrafficSummary, error)
 }
 
 // BackupStore provides consistent SQLite snapshot and size inspection capabilities.
@@ -83,4 +84,25 @@ type BackupStore interface {
 type AuditRepository interface {
 	Record(ctx context.Context, entry *AuditEntry) error
 	ListRecent(ctx context.Context, limit int) ([]AuditEntry, error)
+}
+
+// RedirectRepository manages URL redirect and 410 rules.
+type RedirectRepository interface {
+	Upsert(ctx context.Context, r *Redirect) error
+	Delete(ctx context.Context, id int64) error
+	List(ctx context.Context) ([]Redirect, error)
+	IncrementHit(ctx context.Context, fromPath string) error
+}
+
+// NotFoundRepository tracks 404 paths with a bounded row cap and no PII.
+type NotFoundRepository interface {
+	Record(ctx context.Context, path, refererHost string, maxRows int) error
+	ListTop(ctx context.Context, limit int) ([]NotFoundEntry, error)
+	DeleteByPath(ctx context.Context, path string) error
+}
+
+// IndexNowRepository records IndexNow submission attempts.
+type IndexNowRepository interface {
+	Record(ctx context.Context, entry *IndexNowLog) error
+	ListRecent(ctx context.Context, limit int) ([]IndexNowLog, error)
 }

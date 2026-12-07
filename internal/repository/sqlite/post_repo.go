@@ -32,10 +32,14 @@ func (r *PostRepo) Create(ctx context.Context, post *domain.Post) error {
 	post.CreatedAt = now
 	post.UpdatedAt = now
 
+	noindex := 0
+	if post.NoIndex {
+		noindex = 1
+	}
 	res, err := r.db.ExecContext(ctx, `
-INSERT INTO posts (slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-`, post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags), post.ReadingTimeMin, post.RevisionSHA, formatNullTime(post.PublishedAt), formatTime(now), formatTime(now))
+INSERT INTO posts (slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at, seo_title, seo_description, canonical_url, og_image_id, noindex, lang, excerpt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`, post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags), post.ReadingTimeMin, post.RevisionSHA, formatNullTime(post.PublishedAt), formatTime(now), formatTime(now), post.SEOTitle, post.SEODescription, post.CanonicalURL, post.OGImageID, noindex, post.Lang, post.Excerpt)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -54,11 +58,15 @@ func (r *PostRepo) Update(ctx context.Context, post *domain.Post) error {
 		post.ReadingTimeMin = 1
 	}
 
+	noindex := 0
+	if post.NoIndex {
+		noindex = 1
+	}
 	res, err := r.db.ExecContext(ctx, `
 UPDATE posts
-SET slug = ?, title = ?, summary = ?, body_md = ?, body_html = ?, status = ?, tags = ?, reading_time_min = ?, revision_sha = ?, published_at = ?, updated_at = ?
+SET slug = ?, title = ?, summary = ?, body_md = ?, body_html = ?, status = ?, tags = ?, reading_time_min = ?, revision_sha = ?, published_at = ?, updated_at = ?, seo_title = ?, seo_description = ?, canonical_url = ?, og_image_id = ?, noindex = ?, lang = ?, excerpt = ?
 WHERE id = ?
-`, post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags), post.ReadingTimeMin, post.RevisionSHA, formatNullTime(post.PublishedAt), formatTime(now), post.ID)
+`, post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags), post.ReadingTimeMin, post.RevisionSHA, formatNullTime(post.PublishedAt), formatTime(now), post.SEOTitle, post.SEODescription, post.CanonicalURL, post.OGImageID, noindex, post.Lang, post.Excerpt, post.ID)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -89,14 +97,14 @@ func (r *PostRepo) Delete(ctx context.Context, id int64) error {
 
 func (r *PostRepo) GetByID(ctx context.Context, id int64) (*domain.Post, error) {
 	return r.scanPost(r.db.QueryRowContext(ctx, `
-SELECT id, slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at
+SELECT id, slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at, seo_title, seo_description, canonical_url, og_image_id, noindex, lang, excerpt
 FROM posts WHERE id = ?
 `, id))
 }
 
 func (r *PostRepo) GetBySlug(ctx context.Context, slug string) (*domain.Post, error) {
 	return r.scanPost(r.db.QueryRowContext(ctx, `
-SELECT id, slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at
+SELECT id, slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at, seo_title, seo_description, canonical_url, og_image_id, noindex, lang, excerpt
 FROM posts WHERE slug = ?
 `, slug))
 }
@@ -109,8 +117,9 @@ func (r *PostRepo) scanPost(row rowScanner) (*domain.Post, error) {
 	var p domain.Post
 	var status, tagsRaw string
 	var pubRaw, createdRaw, updatedRaw any
+	var noindexInt int
 
-	err := row.Scan(&p.ID, &p.Slug, &p.Title, &p.Summary, &p.BodyMD, &p.BodyHTML, &status, &tagsRaw, &p.ReadingTimeMin, &p.RevisionSHA, &pubRaw, &createdRaw, &updatedRaw)
+	err := row.Scan(&p.ID, &p.Slug, &p.Title, &p.Summary, &p.BodyMD, &p.BodyHTML, &status, &tagsRaw, &p.ReadingTimeMin, &p.RevisionSHA, &pubRaw, &createdRaw, &updatedRaw, &p.SEOTitle, &p.SEODescription, &p.CanonicalURL, &p.OGImageID, &noindexInt, &p.Lang, &p.Excerpt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.ErrNotFound
 	}
@@ -118,6 +127,7 @@ func (r *PostRepo) scanPost(row rowScanner) (*domain.Post, error) {
 		return nil, mapSQLiteError(err)
 	}
 
+	p.NoIndex = noindexInt == 1
 	p.Status = domain.PostStatus(status)
 	p.Tags = splitTags(tagsRaw)
 	if p.PublishedAt, err = parseNullTime(pubRaw); err != nil {
@@ -134,7 +144,7 @@ func (r *PostRepo) scanPost(row rowScanner) (*domain.Post, error) {
 
 func (r *PostRepo) List(ctx context.Context, filter domain.PostFilter) ([]domain.Post, error) {
 	query := `
-SELECT id, slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at
+SELECT id, slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at, seo_title, seo_description, canonical_url, og_image_id, noindex, lang, excerpt
 FROM posts WHERE 1=1`
 	var args []any
 

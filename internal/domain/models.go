@@ -65,6 +65,15 @@ type Post struct {
 	PublishedAt    *time.Time
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+
+	// SEO fields
+	SEOTitle       string
+	SEODescription string
+	CanonicalURL   string
+	OGImageID      string
+	NoIndex        bool
+	Lang           string
+	Excerpt        string
 }
 
 // PostFilter specifies query constraints when listing datalog posts.
@@ -114,6 +123,12 @@ type Construct struct {
 	SortOrder      int
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+
+	// SEO fields
+	SEOTitle       string
+	SEODescription string
+	OGImageID      string
+	NoIndex        bool
 }
 
 // ConstructHealthCheck records a single health probe sample for sparkline rendering.
@@ -178,4 +193,41 @@ type AuditEntry struct {
 	Status    string
 	Detail    string
 	CreatedAt time.Time
+}
+
+// Redirect defines an HTTP 301/302 redirect or 410 Gone rule.
+type Redirect struct {
+	ID        int64
+	FromPath  string
+	ToURL     string
+	Code      int
+	Hits      int64
+	CreatedAt time.Time
+	LastHitAt *time.Time
+}
+
+// NotFoundEntry aggregates 404 hits for broken link discovery without storing IP or User-Agent.
+type NotFoundEntry struct {
+	Path        string
+	Hits        int64
+	FirstSeen   time.Time
+	LastSeen    time.Time
+	RefererHost string
+}
+
+// IndexNowLog records a batch submission attempt to api.indexnow.org.
+type IndexNowLog struct {
+	ID         int64
+	URLCount   int
+	StatusCode int
+	Result     string
+	CreatedAt  time.Time
+}
+
+// SearchTrafficSummary aggregates organic search engine referrers and top landing paths.
+type SearchTrafficSummary struct {
+	TotalSearchViews int64
+	SearchSharePct   float64
+	Engines          []NameCount
+	TopLandingPaths  []PathStat
 }

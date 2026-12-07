@@ -191,3 +191,80 @@ func (r *AnalyticsRepo) queryNameCounts(ctx context.Context, query string, since
 	}
 	return out, rows.Err()
 }
+
+// GetSearchTraffic aggregates organic search visits from Google, Bing, Yandex, and DuckDuckGo referrers.
+func (r *AnalyticsRepo) GetSearchTraffic(ctx context.Context, since time.Time) (*domain.SearchTrafficSummary, error) {
+	sinceStr := formatTime(since)
+	out := &domain.SearchTrafficSummary{}
+
+	var totalViews int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM analytics_events WHERE created_at >= ?", sinceStr).Scan(&totalViews); err != nil {
+		return nil, mapSQLiteError(err)
+	}
+
+	const searchFilter = `(
+		referrer LIKE '%google.%' OR
+		referrer LIKE '%bing.com%' OR
+		referrer LIKE '%yandex.%' OR
+		referrer LIKE '%ya.ru%' OR
+		referrer LIKE '%duckduckgo.com%'
+	)`
+
+	rows, err := r.db.QueryContext(ctx, `
+SELECT
+  CASE
+    WHEN referrer LIKE '%google.%' THEN 'Google'
+    WHEN referrer LIKE '%bing.com%' THEN 'Bing'
+    WHEN referrer LIKE '%yandex.%' OR referrer LIKE '%ya.ru%' THEN 'Yandex'
+    WHEN referrer LIKE '%duckduckgo.com%' THEN 'DuckDuckGo'
+    ELSE 'Other'
+  END AS engine,
+  COUNT(*) AS cnt
+FROM analytics_events
+WHERE created_at >= ? AND `+searchFilter+`
+GROUP BY engine
+ORDER BY cnt DESC
+`, sinceStr)
+	if err != nil {
+		return nil, mapSQLiteError(err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var nc domain.NameCount
+		if err := rows.Scan(&nc.Name, &nc.Count); err != nil {
+			return nil, err
+		}
+		out.TotalSearchViews += nc.Count
+		out.Engines = append(out.Engines, nc)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	if totalViews > 0 {
+		out.SearchSharePct = (float64(out.TotalSearchViews) / float64(totalViews)) * 100.0
+	}
+
+	pathRows, err := r.db.QueryContext(ctx, `
+SELECT path, COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS uniq
+FROM analytics_events
+WHERE created_at >= ? AND `+searchFilter+`
+GROUP BY path
+ORDER BY views DESC, path ASC
+LIMIT 10
+`, sinceStr)
+	if err != nil {
+		return nil, mapSQLiteError(err)
+	}
+	defer pathRows.Close()
+
+	for pathRows.Next() {
+		var ps domain.PathStat
+		if err := pathRows.Scan(&ps.Path, &ps.Views, &ps.Unique); err != nil {
+			return nil, err
+		}
+		out.TopLandingPaths = append(out.TopLandingPaths, ps)
+	}
+	return out, pathRows.Err()
+}

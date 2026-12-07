@@ -85,15 +85,24 @@
         cmdLine.textContent = "guest@node:~$ " + cmd;
         cliOutput.appendChild(cmdLine);
 
+        var headers = { "Content-Type": "application/json" };
+        if (window.SimpleCMSTurnstile && typeof window.SimpleCMSTurnstile.getToken === "function") {
+          var tsTok = window.SimpleCMSTurnstile.getToken("cli");
+          if (tsTok) headers["X-Turnstile-Token"] = tsTok;
+        }
+
         fetch("/api/cli", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: headers,
           body: JSON.stringify({ command: cmd })
         })
           .then(function (res) {
             return res.json();
           })
           .then(function (data) {
+            if (window.SimpleCMSTurnstile && typeof window.SimpleCMSTurnstile.reset === "function") {
+              window.SimpleCMSTurnstile.reset();
+            }
             if (data.theme && applyTheme(data.theme, true)) {
               // Theme applied
             }

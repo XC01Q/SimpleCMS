@@ -13,6 +13,7 @@ import (
 
 	"github.com/simplecms/simplecms/internal/analytics"
 	"github.com/simplecms/simplecms/internal/auth"
+	"github.com/simplecms/simplecms/internal/cloudflare"
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/config"
 	"github.com/simplecms/simplecms/internal/domain"
@@ -20,6 +21,8 @@ import (
 	"github.com/simplecms/simplecms/internal/handler"
 	"github.com/simplecms/simplecms/internal/metrics"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
+	"github.com/simplecms/simplecms/internal/security"
+	"github.com/simplecms/simplecms/internal/turnstile"
 	"github.com/simplecms/simplecms/web"
 )
 
@@ -40,6 +43,10 @@ type Server struct {
 	userRepo      domain.UserRepository
 	sessionRepo   domain.SessionRepository
 	analyticsRepo domain.AnalyticsRepository
+	auditRepo     domain.AuditRepository
+	vault         *security.Vault
+	cfMgr         *cloudflare.Manager
+	turnstileSvc  *turnstile.Service
 	authMgr       *auth.Manager
 	csrfMgr       *auth.CSRFManager
 	setupSvc      *cms.SetupService
@@ -95,6 +102,31 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		s.userRepo = userRepo
 		s.sessionRepo = sessionRepo
 		s.analyticsRepo = analyticsRepo
+		s.auditRepo = sqlite.NewAuditRepo(db)
+
+		vault, vErr := security.NewVault(cfg.Secret)
+		if vErr != nil {
+			logger.Warn("secret vault disabled", "reason", vErr)
+			vault, _ = security.NewVault("")
+		}
+		s.vault = vault
+
+		cfMode := cfg.CloudflareMode
+		if cfMode == cloudflare.ModeOff {
+			if dbMode, err := settingsRepo.Get(context.Background(), "cf_mode"); err == nil && dbMode != "" {
+				cfMode = dbMode
+			}
+		}
+		cfOriginLock := cfg.CloudflareOriginLock
+		if !cfOriginLock {
+			if dbLock, err := settingsRepo.Get(context.Background(), "cf_origin_lock"); err == nil && dbLock == "true" {
+				cfOriginLock = true
+			}
+		}
+		s.cfMgr = cloudflare.NewManager(cfMode, cfOriginLock, cfg.CloudflareTrustedProxies)
+		auth.SetClientIPResolver(s.cfMgr.ClientIP)
+
+		s.turnstileSvc = turnstile.NewService(cfg, settingsRepo, vault, s.auditRepo)
 		s.authMgr = auth.NewManager(sessionRepo, userRepo, settingsRepo, cfg.SecureCookies)
 		s.csrfMgr = auth.NewCSRFManager(settingsRepo, cfg.SecureCookies)
 		s.setupSvc = cms.NewSetupService(context.Background(), settingsRepo, userRepo)
@@ -115,7 +147,16 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		coreHandler = AnalyticsMiddleware(s.tracker, s.settingsRepo, s.authMgr)(coreHandler)
 		coreHandler = s.setupSvc.SetupGuardMiddleware(coreHandler)
 	}
-	coreHandler = SecurityHeaders(RequestLogger(logger, bus, s.collector)(Recoverer(logger)(coreHandler)))
+	if s.cfMgr != nil {
+		coreHandler = s.cfMgr.OriginLockMiddleware(coreHandler)
+	}
+	var tsCheck func(*http.Request) bool
+	if s.turnstileSvc != nil {
+		tsCheck = func(r *http.Request) bool {
+			return s.turnstileSvc.IsAnyEnabled(r.Context())
+		}
+	}
+	coreHandler = SecurityHeadersWithTurnstile(tsCheck)(RequestLogger(logger, bus, s.collector)(Recoverer(logger)(coreHandler)))
 
 	s.httpSrv = &http.Server{
 		Addr:              cfg.Addr,
@@ -136,8 +177,10 @@ func (s *Server) SetupService() *cms.SetupService     { return s.setupSvc }
 func (s *Server) PostService() *cms.PostService       { return s.postSvc }
 func (s *Server) ConstructService() *cms.ConstructService { return s.constructSvc }
 func (s *Server) MediaService() *cms.MediaService     { return s.mediaSvc }
-func (s *Server) AuthManager() *auth.Manager          { return s.authMgr }
-func (s *Server) AnalyticsTracker() *analytics.Tracker { return s.tracker }
+func (s *Server) AuthManager() *auth.Manager             { return s.authMgr }
+func (s *Server) AnalyticsTracker() *analytics.Tracker    { return s.tracker }
+func (s *Server) TurnstileService() *turnstile.Service    { return s.turnstileSvc }
+func (s *Server) CloudflareManager() *cloudflare.Manager  { return s.cfMgr }
 
 func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
@@ -154,11 +197,11 @@ func (s *Server) registerRoutes() {
 	setupLimiter := auth.NewRateLimiter(1.0, 10)
 	cliLimiter := auth.NewRateLimiter(4.0, 20)
 
-	setupH := handler.NewSetupHandler(s.renderer, s.setupSvc, s.mediaSvc, s.csrfMgr)
+	setupH := handler.NewSetupHandler(s.renderer, s.setupSvc, s.mediaSvc, s.csrfMgr, s.turnstileSvc)
 	s.mux.HandleFunc("GET /setup", setupH.HandleGet)
-	s.mux.Handle("POST /setup", setupLimiter.Middleware(http.HandlerFunc(setupH.HandlePost)))
+	s.mux.Handle("POST /setup", setupLimiter.Middleware(s.turnstileSvc.RequireTurnstile("setup", http.HandlerFunc(setupH.HandlePost))))
 
-	publicH := handler.NewPublicHandler(s.renderer, s.settingsRepo, s.postSvc, s.constructSvc, s.mediaSvc, s.collector)
+	publicH := handler.NewPublicHandler(s.renderer, s.settingsRepo, s.postSvc, s.constructSvc, s.mediaSvc, s.collector, s.turnstileSvc)
 	s.mux.HandleFunc("GET /", publicH.HandleHome)
 	s.mux.HandleFunc("GET /datalogs", publicH.HandleDatalogs)
 	s.mux.HandleFunc("GET /datalogs/{slug}", publicH.HandleDatalogDetail)
@@ -167,7 +210,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /favicon.ico", publicH.HandleFavicon)
 
 	cliH := handler.NewCLIHandler(s.settingsRepo, s.postSvc, s.constructSvc, s.collector)
-	s.mux.Handle("POST /api/cli", cliLimiter.Middleware(http.HandlerFunc(cliH.Handle)))
+	s.mux.Handle("POST /api/cli", cliLimiter.Middleware(s.turnstileSvc.RequireTurnstile("cli", http.HandlerFunc(cliH.Handle))))
 
 	sseH := handler.NewSSEHandler(s.settingsRepo, s.bus, s.collector)
 	s.mux.HandleFunc("GET /api/sse/metrics", sseH.HandlePublicMetrics)
@@ -193,10 +236,11 @@ func (s *Server) registerRoutes() {
 		s.tracker,
 		s.collector,
 		s.bus,
+		s.turnstileSvc,
 	)
 
 	s.mux.HandleFunc("GET /_sysadmin/login", adminH.HandleLoginGet)
-	s.mux.Handle("POST /_sysadmin/login", loginLimiter.Middleware(http.HandlerFunc(adminH.HandleLoginPost)))
+	s.mux.Handle("POST /_sysadmin/login", loginLimiter.Middleware(s.turnstileSvc.RequireTurnstile("login", http.HandlerFunc(adminH.HandleLoginPost))))
 	s.mux.Handle("POST /_sysadmin/logout", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleLogout))))
 
 	s.mux.Handle("GET /_sysadmin", adminH.RequireAuth(http.HandlerFunc(adminH.HandleDashboard)))

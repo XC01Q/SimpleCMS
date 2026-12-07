@@ -135,6 +135,12 @@ type SiteContext struct {
 	FeatureCLI        bool
 	FeatureTelemetry  bool
 	FeatureAnalytics  bool
+
+	TurnstileAnyEnabled bool
+	TurnstileEnabled    bool
+	TurnstileCLIEnabled bool
+	TurnstileSiteKey    string
+	TurnstileWidgetMode string
 }
 
 // LoadSiteContext loads runtime settings and resolves avatar/banner media URLs.

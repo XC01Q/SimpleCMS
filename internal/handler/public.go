@@ -11,6 +11,7 @@ import (
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/metrics"
+	"github.com/simplecms/simplecms/internal/turnstile"
 )
 
 // PublicHandler serves public pages (/, /datalogs, /constructs, /media/*).
@@ -21,6 +22,7 @@ type PublicHandler struct {
 	constructs *cms.ConstructService
 	media      *cms.MediaService
 	metrics    *metrics.Collector
+	turnstile  *turnstile.Service
 }
 
 // NewPublicHandler creates a PublicHandler.
@@ -31,6 +33,7 @@ func NewPublicHandler(
 	constructs *cms.ConstructService,
 	media *cms.MediaService,
 	collector *metrics.Collector,
+	ts *turnstile.Service,
 ) *PublicHandler {
 	return &PublicHandler{
 		renderer:   renderer,
@@ -39,6 +42,7 @@ func NewPublicHandler(
 		constructs: constructs,
 		media:      media,
 		metrics:    collector,
+		turnstile:  ts,
 	}
 }
 
@@ -50,6 +54,13 @@ func (h *PublicHandler) siteContext(r *http.Request) SiteContext {
 	}
 	_ = mediaRepo
 	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	if h.turnstile != nil {
+		cliTS := h.turnstile.PublicConfig(r.Context(), "cli")
+		sc.TurnstileAnyEnabled = h.turnstile.IsAnyEnabled(r.Context())
+		sc.TurnstileCLIEnabled = cliTS.Enabled
+		sc.TurnstileSiteKey = cliTS.SiteKey
+		sc.TurnstileWidgetMode = cliTS.WidgetMode
+	}
 	if h.media != nil {
 		all, _ := h.settings.GetAll(r.Context())
 		if id := all["owner_avatar_id"]; id != "" {

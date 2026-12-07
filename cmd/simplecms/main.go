@@ -11,6 +11,7 @@ import (
 	"github.com/simplecms/simplecms/internal/eventbus"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
 	"github.com/simplecms/simplecms/internal/server"
+	"github.com/simplecms/simplecms/internal/turnstile"
 )
 
 func main() {
@@ -20,6 +21,26 @@ func main() {
 	slog.SetDefault(logger)
 
 	cfg := config.Load()
+
+	if len(os.Args) >= 3 && os.Args[1] == "turnstile" && os.Args[2] == "disable" {
+		ctx := context.Background()
+		db, err := sqlite.Open(ctx, cfg.DBPath)
+		if err != nil {
+			logger.Error("failed to open sqlite database", "error", err, "path", cfg.DBPath)
+			os.Exit(1)
+		}
+		defer db.Close()
+		if err := db.Migrate(ctx); err != nil {
+			logger.Error("failed to migrate database", "error", err)
+			os.Exit(1)
+		}
+		if err := turnstile.DisableInDB(ctx, sqlite.NewSettingsRepo(db), sqlite.NewAuditRepo(db)); err != nil {
+			logger.Error("failed to disable turnstile", "error", err)
+			os.Exit(1)
+		}
+		logger.Info("turnstile disabled in database", "db", cfg.DBPath)
+		return
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

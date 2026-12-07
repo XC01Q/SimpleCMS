@@ -17,6 +17,7 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
 	"github.com/simplecms/simplecms/internal/metrics"
+	"github.com/simplecms/simplecms/internal/turnstile"
 )
 
 type ctxKey int
@@ -41,6 +42,7 @@ type AdminHandler struct {
 	tracker    *analytics.Tracker
 	collector  *metrics.Collector
 	bus        *eventbus.Bus
+	turnstile  *turnstile.Service
 }
 
 // NewAdminHandler creates an AdminHandler.
@@ -58,6 +60,7 @@ func NewAdminHandler(
 	tracker *analytics.Tracker,
 	collector *metrics.Collector,
 	bus *eventbus.Bus,
+	ts *turnstile.Service,
 ) *AdminHandler {
 	return &AdminHandler{
 		renderer:   renderer,
@@ -73,6 +76,7 @@ func NewAdminHandler(
 		tracker:    tracker,
 		collector:  collector,
 		bus:        bus,
+		turnstile:  ts,
 	}
 }
 
@@ -147,6 +151,13 @@ func (h *AdminHandler) HandleLoginGet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	if h.turnstile != nil {
+		tsCfg := h.turnstile.PublicConfig(r.Context(), "login")
+		sc.TurnstileAnyEnabled = h.turnstile.IsAnyEnabled(r.Context())
+		sc.TurnstileEnabled = tsCfg.Enabled
+		sc.TurnstileSiteKey = tsCfg.SiteKey
+		sc.TurnstileWidgetMode = tsCfg.WidgetMode
+	}
 	h.renderer.RenderPage(w, http.StatusOK, "admin_login.html", AdminViewData{
 		SiteContext: sc,
 		PageTitle:   "Admin Login",
@@ -188,6 +199,13 @@ func (h *AdminHandler) renderLoginError(w http.ResponseWriter, r *http.Request, 
 	tok, _ := h.csrfMgr.GenerateToken()
 	_ = h.csrfMgr.SetFormCookie(r.Context(), w, tok)
 	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	if h.turnstile != nil {
+		tsCfg := h.turnstile.PublicConfig(r.Context(), "login")
+		sc.TurnstileAnyEnabled = h.turnstile.IsAnyEnabled(r.Context())
+		sc.TurnstileEnabled = tsCfg.Enabled
+		sc.TurnstileSiteKey = tsCfg.SiteKey
+		sc.TurnstileWidgetMode = tsCfg.WidgetMode
+	}
 	h.renderer.RenderPage(w, http.StatusUnauthorized, "admin_login.html", AdminViewData{
 		SiteContext: sc,
 		PageTitle:   "Admin Login",

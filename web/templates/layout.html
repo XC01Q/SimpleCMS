@@ -16,6 +16,10 @@
   <link rel="alternate" type="application/rss+xml" title="{{.SiteName}} RSS" href="/rss.xml">
   <script src="/static/js/htmx.min.js" defer></script>
   <script src="/static/js/app.js" defer></script>
+  {{if .TurnstileAnyEnabled}}
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+  <script src="/static/js/turnstile.js" defer></script>
+  {{end}}
 </head>
 <body>
   <div class="pcb-bg" aria-hidden="true">

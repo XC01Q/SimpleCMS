@@ -7,23 +7,26 @@ import (
 	"github.com/simplecms/simplecms/internal/auth"
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/turnstile"
 )
 
 // SetupHandler handles the first-run installation wizard (/setup).
 type SetupHandler struct {
-	renderer *TemplateRenderer
-	setup    *cms.SetupService
-	media    *cms.MediaService
-	csrf     *auth.CSRFManager
+	renderer  *TemplateRenderer
+	setup     *cms.SetupService
+	media     *cms.MediaService
+	csrf      *auth.CSRFManager
+	turnstile *turnstile.Service
 }
 
 // NewSetupHandler creates a SetupHandler.
-func NewSetupHandler(renderer *TemplateRenderer, setup *cms.SetupService, media *cms.MediaService, csrf *auth.CSRFManager) *SetupHandler {
+func NewSetupHandler(renderer *TemplateRenderer, setup *cms.SetupService, media *cms.MediaService, csrf *auth.CSRFManager, ts *turnstile.Service) *SetupHandler {
 	return &SetupHandler{
-		renderer: renderer,
-		setup:    setup,
-		media:    media,
-		csrf:     csrf,
+		renderer:  renderer,
+		setup:     setup,
+		media:     media,
+		csrf:      csrf,
+		turnstile: ts,
 	}
 }
 
@@ -39,12 +42,21 @@ func (h *SetupHandler) HandleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	sc := SiteContext{
+		SiteName:     "SimpleCMS",
+		Lang:         "RU",
+		DefaultTheme: "gnome-dark",
+	}
+	if h.turnstile != nil {
+		tsCfg := h.turnstile.PublicConfig(r.Context(), "setup")
+		sc.TurnstileAnyEnabled = h.turnstile.IsAnyEnabled(r.Context())
+		sc.TurnstileEnabled = tsCfg.Enabled
+		sc.TurnstileSiteKey = tsCfg.SiteKey
+		sc.TurnstileWidgetMode = tsCfg.WidgetMode
+	}
+
 	data := PageViewData{
-		SiteContext: SiteContext{
-			SiteName:     "SimpleCMS",
-			Lang:         "RU",
-			DefaultTheme: "gnome-dark",
-		},
+		SiteContext:     sc,
 		PageTitle:       "Setup Wizard",
 		PageDescription: "Initialize SimpleCMS Node",
 		IsSetupPage:     true,

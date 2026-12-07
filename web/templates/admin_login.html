@@ -23,6 +23,9 @@
         <label for="password" class="mono">PASSWORD</label>
         <input type="password" id="password" name="password" autocomplete="current-password" required>
       </div>
+      {{if .TurnstileEnabled}}
+      <div class="js-cf-turnstile" data-sitekey="{{.TurnstileSiteKey}}" data-mode="{{.TurnstileWidgetMode}}" data-action="login"></div>
+      {{end}}
       <div>
         <button type="submit" class="btn mono" style="width:100%;">[AUTHENTICATE]</button>
       </div>

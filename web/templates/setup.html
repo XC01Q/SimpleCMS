@@ -110,6 +110,10 @@
         </div>
       </div>
 
+      {{if .TurnstileEnabled}}
+      <div class="js-cf-turnstile" style="margin-bottom:0.85rem;" data-sitekey="{{.TurnstileSiteKey}}" data-mode="{{.TurnstileWidgetMode}}" data-action="setup"></div>
+      {{end}}
+
       <div style="display:flex; justify-content:flex-end;">
         <button type="submit" class="btn btn-success mono">[INITIALIZE_NODE]</button>
       </div>

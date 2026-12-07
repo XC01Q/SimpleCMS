@@ -106,6 +106,9 @@
                 <span class="cli-prompt">guest@node:~$</span>
                 <input id="cli-input" class="cli-input" type="text" placeholder="help | ls logs | theme blueprint-cyan" aria-label="CLI command">
               </form>
+              {{if .TurnstileCLIEnabled}}
+              <div class="js-cf-turnstile" style="margin-top:0.5rem;" data-sitekey="{{.TurnstileSiteKey}}" data-mode="{{.TurnstileWidgetMode}}" data-action="cli"></div>
+              {{end}}
             </div>
           </div>
         </div>

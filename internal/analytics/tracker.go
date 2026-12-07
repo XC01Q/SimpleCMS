@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -240,9 +239,6 @@ func (t *Tracker) dailySalt(ctx context.Context, now time.Time) string {
 			t.saltDate = today
 			t.salt = storedSalt
 			return t.salt
-		}
-		if errD != nil && !errors.Is(errD, domain.ErrNotFound) {
-			// Fall through to ephemeral salt in memory
 		}
 	}
 

@@ -47,12 +47,6 @@ func NewPublicHandler(
 }
 
 func (h *PublicHandler) siteContext(r *http.Request) SiteContext {
-	var mediaRepo domain.MediaRepository
-	if h.media != nil {
-		// LoadSiteContext uses mediaRepo only if passed; let's pass nil or wrap via GetByID?
-		// Wait: PublicHandler can hold mediaRepo directly or resolve via MediaService.GetByID!
-	}
-	_ = mediaRepo
 	sc := LoadSiteContext(r.Context(), h.settings, nil)
 	if h.turnstile != nil {
 		cliTS := h.turnstile.PublicConfig(r.Context(), "cli")

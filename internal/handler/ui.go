@@ -339,7 +339,7 @@ func buildTopologySVG(cards []ConstructCard) template.HTML {
 	cx, cy := float64(w)/2, float64(h)/2
 
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf(`<svg class="topology-svg" viewBox="0 0 %d %d" role="img" aria-label="Constructs topology">`, w, h))
+	fmt.Fprintf(&b, `<svg class="topology-svg" viewBox="0 0 %d %d" role="img" aria-label="Constructs topology">`, w, h)
 
 	n := len(cards)
 	radius := 76.0
@@ -354,12 +354,12 @@ func buildTopologySVG(cards []ConstructCard) template.HTML {
 		nx := cx + radius*1.8*math.Cos(angle)
 		ny := cy + radius*math.Sin(angle)
 		nodes = append(nodes, pt{x: nx, y: ny, name: c.Construct.Name, st: c.Construct.Status})
-		b.WriteString(fmt.Sprintf(`<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="var(--border-strong)" stroke-width="1.2"/>`, cx, cy, nx, ny))
+		fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="var(--border-strong)" stroke-width="1.2"/>`, cx, cy, nx, ny)
 	}
 
 	// Center hub node
-	b.WriteString(fmt.Sprintf(`<circle cx="%.1f" cy="%.1f" r="14" fill="var(--panel-alt)" stroke="var(--accent)" stroke-width="2"/>`, cx, cy))
-	b.WriteString(fmt.Sprintf(`<text x="%.1f" y="%.1f" text-anchor="middle" fill="var(--text)" font-size="10" font-family="monospace">NODE</text>`, cx, cy+26))
+	fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="14" fill="var(--panel-alt)" stroke="var(--accent)" stroke-width="2"/>`, cx, cy)
+	fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="middle" fill="var(--text)" font-size="10" font-family="monospace">NODE</text>`, cx, cy+26)
 
 	for _, nd := range nodes {
 		stroke := "var(--text-muted)"
@@ -371,8 +371,8 @@ func buildTopologySVG(cards []ConstructCard) template.HTML {
 		case domain.ConstructStatusOffline:
 			stroke = "var(--danger)"
 		}
-		b.WriteString(fmt.Sprintf(`<circle cx="%.1f" cy="%.1f" r="9" fill="var(--bg)" stroke="%s" stroke-width="2"/>`, nd.x, nd.y, stroke))
-		b.WriteString(fmt.Sprintf(`<text x="%.1f" y="%.1f" text-anchor="middle" fill="var(--text)" font-size="10" font-family="monospace">%s</text>`, nd.x, nd.y+20, html.EscapeString(nd.name)))
+		fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="9" fill="var(--bg)" stroke="%s" stroke-width="2"/>`, nd.x, nd.y, stroke)
+		fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="middle" fill="var(--text)" font-size="10" font-family="monospace">%s</text>`, nd.x, nd.y+20, html.EscapeString(nd.name))
 	}
 
 	b.WriteString(`</svg>`)
@@ -408,12 +408,12 @@ func buildAnalyticsChartSVG(series []domain.DailyPoint) template.HTML {
 	}
 
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf(`<svg class="chart-svg" viewBox="0 0 %d %d" role="img" aria-label="Traffic chart">`, w, h))
+	fmt.Fprintf(&b, `<svg class="chart-svg" viewBox="0 0 %d %d" role="img" aria-label="Traffic chart">`, w, h)
 
 	padL, padR, padT, padB := 30.0, 14.0, 14.0, 26.0
 	plotW := float64(w) - padL - padR
 	plotH := float64(h) - padT - padB
-	b.WriteString(fmt.Sprintf(`<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="var(--border-strong)" stroke-width="1"/>`, padL, padT+plotH, padL+plotW, padT+plotH))
+	fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="var(--border-strong)" stroke-width="1"/>`, padL, padT+plotH, padL+plotW, padT+plotH)
 
 	n := len(series)
 	slot := plotW / float64(n)
@@ -426,19 +426,19 @@ func buildAnalyticsChartSVG(series []domain.DailyPoint) template.HTML {
 		vy := padT + plotH - vh
 		uy := padT + plotH - uh
 
-		b.WriteString(fmt.Sprintf(`<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="2" fill="var(--accent)" opacity="0.78"><title>%s: %d views</title></rect>`,
-			x, vy, barW, math.Max(2, vh), html.EscapeString(pt.Date), pt.Views))
+		fmt.Fprintf(&b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="2" fill="var(--accent)" opacity="0.78"><title>%s: %d views</title></rect>`,
+			x, vy, barW, math.Max(2, vh), html.EscapeString(pt.Date), pt.Views)
 		if pt.Unique > 0 {
-			b.WriteString(fmt.Sprintf(`<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="2" fill="var(--success)"><title>%s: %d unique</title></rect>`,
-				x+barW*0.2, uy, math.Max(2, barW*0.6), math.Max(2, uh), html.EscapeString(pt.Date), pt.Unique))
+			fmt.Fprintf(&b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="2" fill="var(--success)"><title>%s: %d unique</title></rect>`,
+				x+barW*0.2, uy, math.Max(2, barW*0.6), math.Max(2, uh), html.EscapeString(pt.Date), pt.Unique)
 		}
 		if n <= 14 || i == 0 || i == n-1 || i%3 == 0 {
 			lbl := pt.Date
 			if len(lbl) >= 10 {
 				lbl = lbl[5:10]
 			}
-			b.WriteString(fmt.Sprintf(`<text x="%.1f" y="%.1f" text-anchor="middle" fill="var(--text-muted)" font-size="9" font-family="monospace">%s</text>`,
-				x+barW/2, float64(h)-8, html.EscapeString(lbl)))
+			fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="middle" fill="var(--text-muted)" font-size="9" font-family="monospace">%s</text>`,
+				x+barW/2, float64(h)-8, html.EscapeString(lbl))
 		}
 	}
 

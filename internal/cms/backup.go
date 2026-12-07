@@ -116,23 +116,23 @@ func (s *BackupService) WriteMarkdownExportZip(ctx context.Context, w io.Writer)
 func formatMarkdownFrontmatter(p domain.Post) string {
 	var b strings.Builder
 	b.WriteString("---\n")
-	b.WriteString(fmt.Sprintf("title: %q\n", p.Title))
-	b.WriteString(fmt.Sprintf("slug: %q\n", p.Slug))
-	b.WriteString(fmt.Sprintf("status: %q\n", string(p.Status)))
+	fmt.Fprintf(&b, "title: %q\n", p.Title)
+	fmt.Fprintf(&b, "slug: %q\n", p.Slug)
+	fmt.Fprintf(&b, "status: %q\n", string(p.Status))
 	if p.Summary != "" {
-		b.WriteString(fmt.Sprintf("summary: %q\n", p.Summary))
+		fmt.Fprintf(&b, "summary: %q\n", p.Summary)
 	}
 	if len(p.Tags) > 0 {
 		b.WriteString("tags:\n")
 		for _, t := range p.Tags {
-			b.WriteString(fmt.Sprintf("  - %q\n", t))
+			fmt.Fprintf(&b, "  - %q\n", t)
 		}
 	}
 	if p.PublishedAt != nil {
-		b.WriteString(fmt.Sprintf("published_at: %q\n", p.PublishedAt.UTC().Format(time.RFC3339)))
+		fmt.Fprintf(&b, "published_at: %q\n", p.PublishedAt.UTC().Format(time.RFC3339))
 	}
-	b.WriteString(fmt.Sprintf("revision_sha: %q\n", p.RevisionSHA))
-	b.WriteString(fmt.Sprintf("reading_time_min: %d\n", p.ReadingTimeMin))
+	fmt.Fprintf(&b, "revision_sha: %q\n", p.RevisionSHA)
+	fmt.Fprintf(&b, "reading_time_min: %d\n", p.ReadingTimeMin)
 	b.WriteString("---\n\n")
 	b.WriteString(p.BodyMD)
 	if !strings.HasSuffix(p.BodyMD, "\n") {

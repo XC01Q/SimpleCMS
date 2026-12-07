@@ -61,7 +61,14 @@ Caddy terminates TLS automatically and disables buffering (`flush_interval -1`) 
 | `SIMPLECMS_DB_PATH` | `./data/simplecms.db` | SQLite database file path (WAL mode) |
 | `SIMPLECMS_MEDIA_DIR` | `./data/media` | Uploaded and dithered media directory |
 | `SIMPLECMS_BASE_URL` | `http://localhost:8080` | Canonical base URL for RSS & Sitemap |
+| `SIMPLECMS_SECRET` | `""` | Master secret (min 16 chars) for HKDF+AES-256-GCM encryption of Cloudflare API tokens and Turnstile secrets |
 | `SIMPLECMS_SECURE_COOKIES` | `false` | Set `true` behind HTTPS/Caddy |
+| `SIMPLECMS_CF_MODE` | `off` | Cloudflare networking mode: `off`, `proxy`, or `tunnel` |
+| `SIMPLECMS_CF_ORIGIN_LOCK` | `false` | Require `CF-Ray` and trusted Cloudflare/proxy source IP when `SIMPLECMS_CF_MODE != off` |
+| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8` | Trusted local reverse-proxy / `cloudflared` CIDRs |
+| `SIMPLECMS_TURNSTILE_SITEKEY` | `""` | Optional Turnstile Site Key (overrides DB) |
+| `SIMPLECMS_TURNSTILE_SECRET` | `""` | Optional Turnstile Secret Key (overrides DB) |
+| `CLOUDFLARE_TUNNEL_TOKEN` | `""` | Connector token for `docker compose --profile tunnel up -d` |
 | `SIMPLECMS_METRICS_TOKEN` | `""` | Enables `/metrics` when non-empty (`Authorization: Bearer`) |
 | `SIMPLECMS_HEALTHCHECK_INTERVAL` | `5m` | Construct health probe interval |
 | `SIMPLECMS_AUTO_SETUP` | `false` | Enable headless initial installation |
@@ -103,6 +110,14 @@ make test-race   # Run tests with Go race detector (CGO_ENABLED=1)
 make lint        # Run golangci-lint
 make sec-check   # Run govulncheck and gosec
 ```
+
+### Cloudflare Integration & Emergency Turnstile Recovery
+
+- Open `/_sysadmin/cloudflare` to configure Cloudflare mode (`off` / `proxy` / `tunnel`), Origin Lock, encrypted API Token storage (requires `SIMPLECMS_SECRET`), read-only **Plan** + **Apply** auto-provisioning (Tunnel, Proxy DNS, SSL/TLS, Turnstile, Origin CA, optional WAF `/_sysadmin*` rule), and DNS IP-leak checks.
+- If Cloudflare Turnstile is unreachable and locks out `/_sysadmin/login`, disable it locally against SQLite:
+  ```bash
+  ./simplecms turnstile disable
+  ```
 
 ## License
 

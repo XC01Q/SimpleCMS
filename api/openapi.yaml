@@ -31,6 +31,13 @@ paths:
     post:
       summary: Execute an interactive cyber-terminal command
       operationId: execCLI
+      parameters:
+        - name: X-Turnstile-Token
+          in: header
+          required: false
+          description: Required only when Turnstile protection mode is set to login+cli+setup
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -51,6 +58,8 @@ paths:
                 $ref: "#/components/schemas/CLIResponse"
         "400":
           description: Invalid request body
+        "403":
+          description: Turnstile verification failed (when Turnstile login+cli+setup mode is active)
         "404":
           description: CLI module disabled
         "429":

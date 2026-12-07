@@ -47,6 +47,7 @@ type Server struct {
 	vault         *security.Vault
 	cfMgr         *cloudflare.Manager
 	turnstileSvc  *turnstile.Service
+	cfHandler     *handler.CloudflareHandler
 	authMgr       *auth.Manager
 	csrfMgr       *auth.CSRFManager
 	setupSvc      *cms.SetupService
@@ -181,6 +182,7 @@ func (s *Server) AuthManager() *auth.Manager             { return s.authMgr }
 func (s *Server) AnalyticsTracker() *analytics.Tracker    { return s.tracker }
 func (s *Server) TurnstileService() *turnstile.Service    { return s.turnstileSvc }
 func (s *Server) CloudflareManager() *cloudflare.Manager  { return s.cfMgr }
+func (s *Server) CloudflareHandler() *handler.CloudflareHandler { return s.cfHandler }
 
 func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
@@ -263,6 +265,28 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /_sysadmin/backup.zip", adminH.RequireAuth(http.HandlerFunc(adminH.HandleBackupZip)))
 	s.mux.Handle("GET /_sysadmin/export-md.zip", adminH.RequireAuth(http.HandlerFunc(adminH.HandleExportMarkdownZip)))
 	s.mux.Handle("GET /_sysadmin/sse/logs", adminH.RequireAuth(http.HandlerFunc(adminH.HandleSSELogs)))
+
+	// Cloudflare & Turnstile Control Center (/_sysadmin/cloudflare*)
+	cfLimiter := auth.NewRateLimiter(2.0, 15)
+	s.cfHandler = handler.NewCloudflareHandler(
+		s.cfg,
+		s.renderer,
+		s.settingsRepo,
+		s.userRepo,
+		s.auditRepo,
+		s.vault,
+		s.cfMgr,
+		s.turnstileSvc,
+	)
+	s.mux.Handle("GET /_sysadmin/cloudflare", adminH.RequireAuth(http.HandlerFunc(s.cfHandler.HandlePage)))
+	s.mux.Handle("POST /_sysadmin/cloudflare/network", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleNetworkUpdate)))))
+	s.mux.Handle("POST /_sysadmin/cloudflare/refresh-ranges", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleRefreshRanges)))))
+	s.mux.Handle("POST /_sysadmin/cloudflare/connect", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTokenConnect)))))
+	s.mux.Handle("POST /_sysadmin/cloudflare/verify", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTokenVerify)))))
+	s.mux.Handle("POST /_sysadmin/cloudflare/disconnect", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTokenDisconnect)))))
+	s.mux.Handle("POST /_sysadmin/cloudflare/turnstile", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTurnstileSave)))))
+	s.mux.Handle("POST /_sysadmin/cloudflare/plan", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandlePlan)))))
+	s.mux.Handle("POST /_sysadmin/cloudflare/apply", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleApply)))))
 }
 
 // StartBackgroundWorkers launches headless setup (if configured), analytics batching,
@@ -285,7 +309,28 @@ func (s *Server) StartBackgroundWorkers(ctx context.Context) error {
 	if s.postSvc != nil || s.sessionRepo != nil {
 		go s.runMaintenanceLoop(ctx)
 	}
+	if s.cfMgr != nil {
+		go s.runCloudflareRefreshLoop(ctx)
+	}
 	return nil
+}
+
+func (s *Server) runCloudflareRefreshLoop(ctx context.Context) {
+	if s.cfMgr.Snapshot().Mode != cloudflare.ModeOff {
+		_ = s.cfMgr.RefreshRanges(ctx)
+	}
+	ticker := time.NewTicker(24 * time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if s.cfMgr.Snapshot().Mode != cloudflare.ModeOff {
+				_ = s.cfMgr.RefreshRanges(ctx)
+			}
+		}
+	}
 }
 
 func (s *Server) runMaintenanceLoop(ctx context.Context) {

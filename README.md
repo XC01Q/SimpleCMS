@@ -1,5 +1,7 @@
 # SimpleCMS
 
+[![CI](https://github.com/XC01Q/SimpleCMS/actions/workflows/ci.yml/badge.svg)](https://github.com/XC01Q/SimpleCMS/actions/workflows/ci.yml)
+
 Fast, zero-bloat, single-binary open-source CMS built in **Go** + **SQLite (WAL, pure Go)** + **HTMX** with a Cyber-GNOME terminal UI, first-run Setup Wizard, privacy-first analytics, and built-in telemetry.
 
 ---

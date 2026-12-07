@@ -11,13 +11,15 @@ linters:
     - ineffassign
     - unused
     - misspell
-    - gosec
+    # gosec runs as a dedicated SARIF-producing step in the CI security job and `make sec-check`
+    # to avoid duplicating findings between lint and security-events.
   exclusions:
     rules:
+      # Test files intentionally ignore cleanup/write errors and use mock servers/test fixtures.
       - path: _test\.go
         linters:
           - errcheck
-          - gosec
+      # Best-effort response/stream/temp-file cleanup where errors cannot alter the already-sent response.
       - linters:
           - errcheck
         text: "Error return value of `.*\\.(Close|Write|Encode|Flush|Rollback|Remove|SetMany)`"

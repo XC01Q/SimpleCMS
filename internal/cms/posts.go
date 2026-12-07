@@ -11,8 +11,9 @@ import (
 
 // PostService provides high-level datalog post management with Markdown rendering and revisions.
 type PostService struct {
-	repo     domain.PostRepository
-	renderer *MarkdownRenderer
+	repo         domain.PostRepository
+	renderer     *MarkdownRenderer
+	onSlugChange func(ctx context.Context, oldSlug, newSlug string)
 }
 
 // NewPostService creates a PostService.
@@ -24,6 +25,11 @@ func NewPostService(repo domain.PostRepository, renderer *MarkdownRenderer) *Pos
 		repo:     repo,
 		renderer: renderer,
 	}
+}
+
+// SetSlugChangeHook registers a callback invoked when a post's slug changes on update.
+func (s *PostService) SetSlugChangeHook(fn func(ctx context.Context, oldSlug, newSlug string)) {
+	s.onSlugChange = fn
 }
 
 // Create validates, renders, and persists a new post along with its initial revision snapshot.
@@ -53,6 +59,9 @@ func (s *PostService) Update(ctx context.Context, post *domain.Post) error {
 	}
 	if err := s.repo.Update(ctx, post); err != nil {
 		return err
+	}
+	if existing.Slug != "" && existing.Slug != post.Slug && s.onSlugChange != nil {
+		s.onSlugChange(ctx, existing.Slug, post.Slug)
 	}
 	if existing.RevisionSHA != post.RevisionSHA {
 		return s.repo.AddRevision(ctx, &domain.PostRevision{

@@ -1,0 +1,115 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">03 // SYS_ADMIN // DATALOGS_EDITOR</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  {{template "admin_nav" .}}
+
+  <div class="window-body">
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
+
+    <div class="grid-2" style="grid-template-columns: 340px minmax(0, 1fr);">
+      <!-- Post List -->
+      <aside class="subpanel">
+        <div class="subpanel-header mono">
+          <span>ENTRIES ({{len .Posts}})</span>
+          <a href="/_sysadmin/posts">[+ NEW]</a>
+        </div>
+        <div class="subpanel-body">
+          <div class="datalog-list">
+            {{range .Posts}}
+            <div class="datalog-item {{if and $.EditPost (eq $.EditPost.ID .ID)}}active{{end}}">
+              <a href="/_sysadmin/posts?id={{.ID}}" style="display:block; color:inherit;">
+                <div class="datalog-item-title mono">{{.Title}}</div>
+                <div class="datalog-item-meta mono">[{{.Status}}] · /{{.Slug}}</div>
+              </a>
+            </div>
+            {{else}}
+            <div class="kv-key mono">No posts yet.</div>
+            {{end}}
+          </div>
+        </div>
+      </aside>
+
+      <!-- Editor -->
+      <div class="subpanel">
+        <div class="subpanel-header mono">
+          <span>{{if .EditPost}}EDIT_ENTRY #{{.EditPost.ID}}{{else}}NEW_ENTRY{{end}}</span>
+          {{if .EditPost}}<span class="kv-key">SHA: {{.EditPost.RevisionSHA}}</span>{{end}}
+        </div>
+        <div class="subpanel-body">
+          <form method="POST" action="/_sysadmin/posts/save" class="form-grid">
+            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+            <input type="hidden" name="id" value="{{if .EditPost}}{{.EditPost.ID}}{{end}}">
+
+            <div class="field">
+              <label for="post_title">Заголовок *</label>
+              <input type="text" id="post_title" name="title" value="{{if .EditPost}}{{.EditPost.Title}}{{end}}" required>
+            </div>
+            <div class="field">
+              <label for="post_slug">Slug (авто если пусто)</label>
+              <input type="text" id="post_slug" name="slug" value="{{if .EditPost}}{{.EditPost.Slug}}{{end}}" placeholder="auto-generated-slug">
+            </div>
+            <div class="field">
+              <label for="post_status">Статус</label>
+              <select id="post_status" name="status">
+                <option value="draft" {{if and .EditPost (eq .EditPost.Status "draft")}}selected{{end}}>draft</option>
+                <option value="published" {{if and .EditPost (eq .EditPost.Status "published")}}selected{{end}}>published</option>
+                <option value="scheduled" {{if and .EditPost (eq .EditPost.Status "scheduled")}}selected{{end}}>scheduled</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="post_published_at">Published At (UTC, для scheduled)</label>
+              <input type="text" id="post_published_at" name="published_at" value="{{if .EditPost}}{{formatDateInput .EditPost.PublishedAt}}{{end}}" placeholder="2026-12-31T12:00">
+            </div>
+            <div class="field full">
+              <label for="post_tags">Теги (через запятую)</label>
+              <input type="text" id="post_tags" name="tags" value="{{if .EditPost}}{{join .EditPost.Tags ", "}}{{end}}" placeholder="go, sqlite, htmx">
+            </div>
+            <div class="field full">
+              <label for="post_summary">Краткое описание</label>
+              <input type="text" id="post_summary" name="summary" value="{{if .EditPost}}{{.EditPost.Summary}}{{end}}">
+            </div>
+            <div class="field full">
+              <label for="post_body_md">Markdown</label>
+              <textarea id="post_body_md" name="body_md" rows="12" class="mono">{{if .EditPost}}{{.EditPost.BodyMD}}{{end}}</textarea>
+            </div>
+
+            <div class="field full" style="flex-direction:row; justify-content:space-between; align-items:center;">
+              <button type="submit" class="btn btn-success mono">[SAVE_TO_SQLITE]</button>
+              {{if and .EditPost (eq .EditPost.Status "published")}}
+              <a class="btn btn-secondary mono" href="/datalogs/{{.EditPost.Slug}}" target="_blank">[VIEW_PUBLIC]</a>
+              {{end}}
+            </div>
+          </form>
+
+          {{if .EditPost}}
+          <form method="POST" action="/_sysadmin/posts/{{.EditPost.ID}}/delete" style="margin-top:0.85rem;">
+            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+            <button type="submit" class="btn btn-danger mono">[DELETE_POST]</button>
+          </form>
+          {{end}}
+
+          {{if .Revisions}}
+          <div style="margin-top:1rem; padding-top:0.75rem; border-top:1px solid var(--border);">
+            <div class="kv-key mono" style="margin-bottom:0.4rem;">REVISIONS:</div>
+            <div class="tag-cloud mono">
+              {{range .Revisions}}
+              <span class="tag-chip">{{.RevisionSHA}} · {{formatDateTime .CreatedAt}}</span>
+              {{end}}
+            </div>
+          </div>
+          {{end}}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{{end}}

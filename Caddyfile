@@ -1,0 +1,13 @@
+{$SIMPLECMS_DOMAIN:localhost} {
+	encode zstd gzip
+
+	# Disable response buffering for Server-Sent Events (SSE)
+	@sse {
+		path /api/sse/* /_sysadmin/sse/*
+	}
+	reverse_proxy @sse simplecms:8080 {
+		flush_interval -1
+	}
+
+	reverse_proxy simplecms:8080
+}

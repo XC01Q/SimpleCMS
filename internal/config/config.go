@@ -1,0 +1,72 @@
+package config
+
+import (
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config holds runtime configuration loaded from environment variables.
+type Config struct {
+	Addr                string
+	DBPath              string
+	MediaDir            string
+	MetricsToken        string
+	BaseURL             string
+	SecureCookies       bool
+	HealthcheckInterval time.Duration
+
+	// Headless auto-setup options
+	AutoSetup     bool
+	AutoAdminUser string
+	AutoAdminPass string
+	AutoSiteName  string
+}
+
+// Load reads configuration from environment variables with safe defaults.
+func Load() Config {
+	return Config{
+		Addr:                getEnv("SIMPLECMS_ADDR", ":8080"),
+		DBPath:              getEnv("SIMPLECMS_DB_PATH", "./data/simplecms.db"),
+		MediaDir:            getEnv("SIMPLECMS_MEDIA_DIR", "./data/media"),
+		MetricsToken:        getEnv("SIMPLECMS_METRICS_TOKEN", ""),
+		BaseURL:             strings.TrimRight(getEnv("SIMPLECMS_BASE_URL", "http://localhost:8080"), "/"),
+		SecureCookies:       getEnvBool("SIMPLECMS_SECURE_COOKIES", false),
+		HealthcheckInterval: getEnvDuration("SIMPLECMS_HEALTHCHECK_INTERVAL", 5*time.Minute),
+		AutoSetup:           getEnvBool("SIMPLECMS_AUTO_SETUP", false),
+		AutoAdminUser:       getEnv("SIMPLECMS_ADMIN_USER", ""),
+		AutoAdminPass:       getEnv("SIMPLECMS_ADMIN_PASS", ""),
+		AutoSiteName:        getEnv("SIMPLECMS_SITE_NAME", "SimpleCMS"),
+	}
+}
+
+func getEnv(key, fallback string) string {
+	if v, ok := os.LookupEnv(key); ok {
+		v = strings.TrimSpace(v)
+		if v != "" {
+			return v
+		}
+	}
+	return fallback
+}
+
+func getEnvBool(key string, fallback bool) bool {
+	if v, ok := os.LookupEnv(key); ok {
+		parsed, err := strconv.ParseBool(strings.TrimSpace(v))
+		if err == nil {
+			return parsed
+		}
+	}
+	return fallback
+}
+
+func getEnvDuration(key string, fallback time.Duration) time.Duration {
+	if v, ok := os.LookupEnv(key); ok {
+		parsed, err := time.ParseDuration(strings.TrimSpace(v))
+		if err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return fallback
+}

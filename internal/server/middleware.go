@@ -1,0 +1,152 @@
+package server
+
+import (
+	"fmt"
+	"log/slog"
+	"net/http"
+	"runtime/debug"
+	"strings"
+	"time"
+
+	"github.com/simplecms/simplecms/internal/analytics"
+	"github.com/simplecms/simplecms/internal/auth"
+	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/eventbus"
+	"github.com/simplecms/simplecms/internal/metrics"
+)
+
+const defaultCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+
+// SecurityHeaders attaches strict HTTP security headers to every response.
+func SecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", defaultCSP)
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Recoverer catches panics in HTTP handlers and returns a 500 Internal Server Error.
+func Recoverer(logger *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				if rec := recover(); rec != nil {
+					logger.Error("http handler panic",
+						"panic", rec,
+						"method", r.Method,
+						"path", r.URL.Path,
+						"stack", string(debug.Stack()),
+					)
+					http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+				}
+			}()
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// statusRecorder captures the HTTP status code while preserving http.Flusher for SSE.
+type statusRecorder struct {
+	http.ResponseWriter
+	status      int
+	wroteHeader bool
+}
+
+func (sr *statusRecorder) WriteHeader(code int) {
+	if !sr.wroteHeader {
+		sr.status = code
+		sr.wroteHeader = true
+	}
+	sr.ResponseWriter.WriteHeader(code)
+}
+
+func (sr *statusRecorder) Write(b []byte) (int, error) {
+	if !sr.wroteHeader {
+		sr.status = http.StatusOK
+		sr.wroteHeader = true
+	}
+	return sr.ResponseWriter.Write(b)
+}
+
+func (sr *statusRecorder) Flush() {
+	if f, ok := sr.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (sr *statusRecorder) Unwrap() http.ResponseWriter {
+	return sr.ResponseWriter
+}
+
+// RequestLogger logs requests via slog, updates telemetry latency, and publishes to EventBus "logs".
+func RequestLogger(logger *slog.Logger, bus *eventbus.Bus, collector *metrics.Collector) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			rec := &statusRecorder{
+				ResponseWriter: w,
+				status:         http.StatusOK,
+			}
+
+			next.ServeHTTP(rec, r)
+
+			dur := time.Since(start)
+			if collector != nil && !strings.Contains(r.URL.Path, "/sse/") {
+				collector.RecordHTTP(dur)
+			}
+
+			logger.Info("http request",
+				"method", r.Method,
+				"path", r.URL.Path,
+				"status", rec.status,
+				"duration_ms", dur.Milliseconds(),
+			)
+
+			if bus != nil {
+				bus.Publish(eventbus.Event{
+					Topic:     "logs",
+					Type:      "http",
+					Timestamp: time.Now().UTC(),
+					Payload: map[string]any{
+						"method":      r.Method,
+						"path":        r.URL.Path,
+						"status":      rec.status,
+						"duration_ms": dur.Milliseconds(),
+						"line":        fmt.Sprintf("[HTTP %d] %s %s (%dms)", rec.status, r.Method, r.URL.Path, dur.Milliseconds()),
+					},
+				})
+			}
+		})
+	}
+}
+
+// AnalyticsMiddleware records privacy-first page views for public GET requests when enabled.
+func AnalyticsMiddleware(tracker *analytics.Tracker, settings domain.SettingsRepository, authMgr *auth.Manager) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if tracker != nil && r.Method == http.MethodGet {
+				enabled := true
+				if settings != nil {
+					if v, err := settings.Get(r.Context(), "feature_analytics"); err == nil && v == "false" {
+						enabled = false
+					}
+				}
+				if enabled {
+					isAdmin := false
+					if authMgr != nil && authMgr.HasSessionCookie(r) {
+						if _, _, err := authMgr.Authenticate(r); err == nil {
+							isAdmin = true
+						}
+					}
+					tracker.Track(r, isAdmin)
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}

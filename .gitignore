@@ -1,0 +1,23 @@
+# Binaries
+/simplecms
+/simplecms.exe
+*.exe
+*.test
+*.out
+coverage.out
+
+# Local data & SQLite files
+*.db
+*.db-wal
+*.db-shm
+data/
+
+# Environment files
+.env
+.env.local
+
+# IDE / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

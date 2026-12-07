@@ -1,0 +1,170 @@
+package domain
+
+import "time"
+
+// Setting represents a dynamic runtime configuration key-value pair.
+type Setting struct {
+	Key       string
+	Value     string
+	UpdatedAt time.Time
+}
+
+// User represents an administrator or operator account.
+type User struct {
+	ID           int64
+	Username     string
+	PasswordHash string
+	Role         string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+// Session represents an authenticated admin session with a bound CSRF token.
+type Session struct {
+	ID        string
+	UserID    int64
+	CSRFToken string
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
+// Media represents an uploaded asset and its optional Floyd-Steinberg dithered variant.
+type Media struct {
+	ID           string
+	OriginalName string
+	StoredName   string
+	DitheredName string
+	MimeType     string
+	SizeBytes    int64
+	Width        int
+	Height       int
+	CreatedAt    time.Time
+}
+
+// PostStatus enumerates publication states for a datalog post.
+type PostStatus string
+
+const (
+	PostStatusDraft     PostStatus = "draft"
+	PostStatusPublished PostStatus = "published"
+	PostStatusScheduled PostStatus = "scheduled"
+)
+
+// Post represents a datalog entry authored in Markdown.
+type Post struct {
+	ID             int64
+	Slug           string
+	Title          string
+	Summary        string
+	BodyMD         string
+	BodyHTML       string
+	Status         PostStatus
+	Tags           []string
+	ReadingTimeMin int
+	RevisionSHA    string
+	PublishedAt    *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+// PostFilter specifies query constraints when listing datalog posts.
+type PostFilter struct {
+	Status PostStatus
+	Tag    string
+	Query  string
+	Limit  int
+	Offset int
+}
+
+// PostRevision stores an immutable snapshot of a post edit.
+type PostRevision struct {
+	ID          int64
+	PostID      int64
+	RevisionSHA string
+	Title       string
+	BodyMD      string
+	CreatedAt   time.Time
+}
+
+// ConstructStatus represents the health state of a tracked project/daemon.
+type ConstructStatus string
+
+const (
+	ConstructStatusOnline   ConstructStatus = "online"
+	ConstructStatusDegraded ConstructStatus = "degraded"
+	ConstructStatusOffline  ConstructStatus = "offline"
+	ConstructStatusSleeping ConstructStatus = "sleeping"
+	ConstructStatusUnknown  ConstructStatus = "unknown"
+)
+
+// Construct represents a portfolio project or monitored service/daemon.
+type Construct struct {
+	ID             int64
+	Slug           string
+	Name           string
+	Description    string
+	StackTags      []string
+	RepoURL        string
+	LiveURL        string
+	HealthcheckURL string
+	Status         ConstructStatus
+	LastLatencyMS  int
+	LastCheckedAt  *time.Time
+	IconMediaID    *string
+	SortOrder      int
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+// ConstructHealthCheck records a single health probe sample for sparkline rendering.
+type ConstructHealthCheck struct {
+	ID          int64
+	ConstructID int64
+	Status      ConstructStatus
+	LatencyMS   int
+	StatusCode  int
+	CheckedAt   time.Time
+}
+
+// AnalyticsEvent represents a single privacy-first page view event without raw IP storage.
+type AnalyticsEvent struct {
+	ID          int64
+	Path        string
+	VisitorHash string
+	Referrer    string
+	OS          string
+	Browser     string
+	IsUnique    bool
+	CreatedAt   time.Time
+}
+
+// PathStat aggregates views for a specific route path.
+type PathStat struct {
+	Path   string
+	Views  int64
+	Unique int64
+}
+
+// NameCount represents a label-count pair for referrer, OS, or browser distributions.
+type NameCount struct {
+	Name  string
+	Count int64
+}
+
+// DailyPoint represents aggregated traffic for a single UTC day.
+type DailyPoint struct {
+	Date   string
+	Views  int64
+	Unique int64
+}
+
+// AnalyticsSummary holds aggregated web analytics for a time window.
+type AnalyticsSummary struct {
+	TotalViews     int64
+	UniqueVisitors int64
+	TopPaths       []PathStat
+	TopReferrers   []NameCount
+	OSStats        []NameCount
+	BrowserStats   []NameCount
+	DailySeries    []DailyPoint
+}

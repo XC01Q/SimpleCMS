@@ -1,0 +1,77 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">01 // DATALOGS</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+  <div class="window-body">
+    <div class="datalogs-split">
+      <!-- Left: Archive + Search + Tags -->
+      <aside class="subpanel">
+        <div class="subpanel-header mono">DATALOGS // {{t .Lang "archive"}}</div>
+        <div class="subpanel-body">
+          <input
+            type="search"
+            name="q"
+            value="{{.Query}}"
+            class="datalog-search mono"
+            placeholder="{{t .Lang "search_placeholder"}}"
+            hx-get="/datalogs"
+            hx-trigger="keyup changed delay:250ms, search"
+            hx-target="#datalog-list-container"
+            hx-swap="innerHTML"
+            aria-label="Search datalogs"
+          >
+
+          {{if .AllTags}}
+          <div class="tag-cloud mono">
+            <a class="tag-chip {{if eq .ActiveTag ""}}active{{end}}"
+               href="/datalogs"
+               hx-get="/datalogs"
+               hx-target="#datalog-list-container"
+               hx-push-url="true">ALL</a>
+            {{range .AllTags}}
+            <a class="tag-chip {{if eq $.ActiveTag .Name}}active{{end}}"
+               href="/datalogs?tag={{.Name}}"
+               hx-get="/datalogs?tag={{.Name}}"
+               hx-target="#datalog-list-container"
+               hx-push-url="true">#{{.Name}} ({{.Count}})</a>
+            {{end}}
+          </div>
+          {{end}}
+
+          <div id="datalog-list-container">
+            {{template "datalog_list" .}}
+          </div>
+        </div>
+      </aside>
+
+      <!-- Center: Active Article -->
+      <article id="datalog-article-container">
+        {{template "datalog_article" .}}
+      </article>
+
+      <!-- Right: Metadata Sidebar -->
+      <aside class="subpanel">
+        <div class="subpanel-header mono">META // COMMIT</div>
+        <div class="subpanel-body mono">
+          {{if .ActivePost}}
+          <div class="kv-list">
+            <span class="kv-key">SLUG:</span><span class="kv-val">{{.ActivePost.Slug}}</span>
+            <span class="kv-key">READ:</span><span class="kv-val">{{.ActivePost.ReadingTimeMin}} min</span>
+            <span class="kv-key">DATE:</span><span class="kv-val">{{formatDate .ActivePost.PublishedAt}}</span>
+            <span class="kv-key">SHA:</span><span class="kv-val">{{.ActivePost.RevisionSHA}}</span>
+          </div>
+          {{else}}
+          <div class="kv-key">{{t .Lang "select_entry"}}</div>
+          {{end}}
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+{{end}}

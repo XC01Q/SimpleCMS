@@ -1,0 +1,32 @@
+{{define "content"}}
+<section class="window" style="max-width:480px; margin:2rem auto;">
+  <div class="window-header">
+    <div class="window-title mono">03 // SYS_ADMIN // AUTH_GATE</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+  <div class="window-body">
+    {{if .Error}}
+    <div class="alert mono">{{.Error}}</div>
+    {{end}}
+
+    <form method="POST" action="/_sysadmin/login" class="form-grid" style="grid-template-columns:1fr;">
+      <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+      <div class="field">
+        <label for="username" class="mono">USERNAME</label>
+        <input type="text" id="username" name="username" autocomplete="username" required>
+      </div>
+      <div class="field">
+        <label for="password" class="mono">PASSWORD</label>
+        <input type="password" id="password" name="password" autocomplete="current-password" required>
+      </div>
+      <div>
+        <button type="submit" class="btn mono" style="width:100%;">[AUTHENTICATE]</button>
+      </div>
+    </form>
+  </div>
+</section>
+{{end}}

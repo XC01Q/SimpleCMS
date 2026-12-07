@@ -1,0 +1,168 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">00 // IDENT_NODE</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+  <div class="window-body">
+    <div class="node-banner">
+      {{if .BannerURL}}
+        <img src="{{.BannerURL}}" alt="{{.SiteName}} banner">
+      {{else}}
+        <div class="node-banner-fallback mono">
+          <div>
+            <div style="font-size:1.25rem; font-weight:700;">{{.SiteName}}</div>
+            <div class="kv-key">{{if .SiteSubtitle}}{{.SiteSubtitle}}{{else}}AUTONOMOUS GO + SQLITE NODE{{end}}</div>
+          </div>
+          <svg width="110" height="72" viewBox="0 0 110 72" aria-hidden="true">
+            <rect x="6" y="10" width="98" height="52" rx="4" fill="none" stroke="var(--accent)" stroke-width="1.5"/>
+            <path d="M16,44 L34,28 L52,38 L74,20 L94,32" fill="none" stroke="var(--success)" stroke-width="2"/>
+            <circle cx="34" cy="28" r="2.5" fill="var(--accent)"/>
+            <circle cx="74" cy="20" r="2.5" fill="var(--warn)"/>
+          </svg>
+        </div>
+      {{end}}
+    </div>
+
+    <div class="grid-2">
+      <!-- Left: Identity + Telemetry HUD -->
+      <div class="subpanel">
+        <div class="subpanel-header mono">
+          <span>IDENTITY // {{t .Lang "identity_sub"}}</span>
+          <span class="status-badge status-online">ONLINE</span>
+        </div>
+        <div class="subpanel-body">
+          <div class="identity-row">
+            <div class="avatar-frame">
+              {{if .AvatarURL}}
+                <img src="{{.AvatarURL}}" alt="{{.OwnerName}} avatar">
+              {{else}}
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.5" aria-hidden="true">
+                  <rect x="4" y="4" width="16" height="16" rx="2"/>
+                  <path d="M8 10h2M14 10h2M9 15h6"/>
+                </svg>
+              {{end}}
+            </div>
+            <div class="kv-list mono">
+              <span class="kv-key">USER:</span><span class="kv-val">{{.OwnerName}}</span>
+              <span class="kv-key">ROLE:</span><span class="kv-val">{{if .OwnerRole}}{{.OwnerRole}}{{else}}Operator{{end}}</span>
+              <span class="kv-key">NODE:</span><span class="kv-val">{{.SiteName}}</span>
+              <span class="kv-key">LANG:</span><span class="kv-val">{{.Lang}}</span>
+            </div>
+          </div>
+
+          {{if .FeatureTelemetry}}
+          <div class="telemetry-row">
+            <div class="meter-group mono">
+              <div>
+                <div class="meter-label"><span>RAM_HEAP</span><span id="hud-ram">{{printf "%.1f" .MemMB}} MB</span></div>
+                <div class="meter-bar"><div id="hud-ram-bar" class="meter-fill" style="width: 24%;"></div></div>
+              </div>
+              <div>
+                <div class="meter-label"><span>UPTIME</span><span id="hud-uptime">{{.Metrics.UptimeSec}}s</span></div>
+                <div class="meter-bar"><div class="meter-fill warn" style="width: 68%;"></div></div>
+              </div>
+              <div class="meter-label">
+                <span>READERS_LIVE: <strong id="hud-readers">{{.Metrics.ActiveReaders}}</strong></span>
+                <span>GOROUTINES: <strong>{{.Metrics.Goroutines}}</strong></span>
+              </div>
+            </div>
+            <div class="wireframe-box mono">
+              <span>SYS_STATUS</span>
+              <svg width="68" height="54" viewBox="0 0 68 54" aria-hidden="true">
+                <polygon points="10,44 22,12 34,36 46,12 58,44" fill="none" stroke="var(--warn)" stroke-width="1.6"/>
+                <line x1="10" y1="44" x2="58" y2="44" stroke="var(--border-strong)" stroke-width="1"/>
+              </svg>
+            </div>
+          </div>
+          {{end}}
+        </div>
+      </div>
+
+      <!-- Right: Bio + Direct Access CLI -->
+      <div style="display:flex; flex-direction:column; gap:1rem;">
+        <div class="subpanel">
+          <div class="subpanel-header mono">{{t .Lang "bio_title"}}</div>
+          <div class="subpanel-body">
+            {{if .OwnerBio}}
+              <p style="margin:0; white-space:pre-line;">{{.OwnerBio}}</p>
+            {{else}}
+              <p class="kv-key" style="margin:0;">{{t .Lang "bio_empty"}}</p>
+            {{end}}
+          </div>
+        </div>
+
+        {{if .FeatureCLI}}
+        <div class="subpanel">
+          <div class="subpanel-header mono">DIRECT_ACCESS (CLI)</div>
+          <div class="subpanel-body">
+            <div class="cli-window mono">
+              <div id="cli-output" class="cli-output">SimpleCMS terminal ready. Type "help" for commands.</div>
+              <form id="cli-form" class="cli-form" autocomplete="off">
+                <span class="cli-prompt">guest@node:~$</span>
+                <input id="cli-input" class="cli-input" type="text" placeholder="help | ls logs | theme blueprint-cyan" aria-label="CLI command">
+              </form>
+            </div>
+          </div>
+        </div>
+        {{end}}
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="grid-2">
+  {{if .FeatureDatalogs}}
+  <section class="window">
+    <div class="window-header">
+      <div class="window-title mono">01 // RECENT_DATALOGS</div>
+      <a class="mono" href="/datalogs">[ALL &rarr;]</a>
+    </div>
+    <div class="window-body">
+      {{if .RecentPosts}}
+      <div class="datalog-list">
+        {{range .RecentPosts}}
+        <a class="datalog-item" href="/datalogs/{{.Slug}}">
+          <div class="datalog-item-title">{{.Title}}</div>
+          <div class="datalog-item-meta mono">{{formatDate .PublishedAt}} · {{.ReadingTimeMin}} min · {{join .Tags ", "}}</div>
+        </a>
+        {{end}}
+      </div>
+      {{else}}
+      <div class="kv-key mono">{{t .Lang "no_posts"}}</div>
+      {{end}}
+    </div>
+  </section>
+  {{end}}
+
+  {{if .FeatureConstructs}}
+  <section class="window">
+    <div class="window-header">
+      <div class="window-title mono">02 // CONSTRUCTS</div>
+      <a class="mono" href="/constructs">[ALL &rarr;]</a>
+    </div>
+    <div class="window-body">
+      {{if .Constructs}}
+      <div class="datalog-list">
+        {{range .Constructs}}
+        <div class="construct-card">
+          <div class="construct-head">
+            <strong class="mono">{{.Name}}</strong>
+            <span class="status-badge status-{{.Status}} mono">{{.Status}}{{if gt .LastLatencyMS 0}} // {{.LastLatencyMS}}ms{{end}}</span>
+          </div>
+          <div class="kv-key">{{.Description}}</div>
+        </div>
+        {{end}}
+      </div>
+      {{else}}
+      <div class="kv-key mono">{{t .Lang "no_constructs"}}</div>
+      {{end}}
+    </div>
+  </section>
+  {{end}}
+</div>
+{{end}}

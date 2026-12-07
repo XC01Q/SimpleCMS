@@ -1,0 +1,120 @@
+/* SimpleCMS 5-Theme Engine — Default: gnome-dark (Adwaita Dark) */
+
+:root,
+[data-theme="gnome-dark"] {
+  --bg: #161618;
+  --bg-elevated: #1c1c1f;
+  --panel: #242424;
+  --panel-alt: #2b2b2e;
+  --border: #38383a;
+  --border-strong: #4e4e52;
+  --text: #ebebeb;
+  --text-muted: #9a9996;
+  --accent: #3584e4;
+  --accent-soft: rgba(53, 132, 228, 0.16);
+  --success: #2ec27e;
+  --warn: #ff7800;
+  --danger: #e01b24;
+  --trace-color: rgba(53, 132, 228, 0.14);
+  --trace-node: rgba(46, 194, 126, 0.25);
+  --scanline: rgba(255, 255, 255, 0.015);
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="blueprint-cyan"] {
+  --bg: #060d18;
+  --bg-elevated: #081322;
+  --panel: #0b182b;
+  --panel-alt: #10223c;
+  --border: #1b3b66;
+  --border-strong: #2b5a99;
+  --text: #e2f1ff;
+  --text-muted: #7ea6d6;
+  --accent: #00e5ff;
+  --accent-soft: rgba(0, 229, 255, 0.14);
+  --success: #3b82f6;
+  --warn: #38bdf8;
+  --danger: #ff2a55;
+  --trace-color: rgba(0, 229, 255, 0.18);
+  --trace-node: rgba(59, 130, 246, 0.32);
+  --scanline: rgba(0, 229, 255, 0.025);
+  --shadow: 0 12px 34px rgba(0, 8, 22, 0.7);
+}
+
+[data-theme="gits-phosphor"] {
+  --bg: #070b0a;
+  --bg-elevated: #0a100e;
+  --panel: #0d1412;
+  --panel-alt: #121d1a;
+  --border: #1b332c;
+  --border-strong: #295246;
+  --text: #dcfff5;
+  --text-muted: #7fb3a5;
+  --accent: #00f0b5;
+  --accent-soft: rgba(0, 240, 181, 0.14);
+  --success: #14b8a6;
+  --warn: #f2c94c;
+  --danger: #fb7185;
+  --trace-color: rgba(0, 240, 181, 0.16);
+  --trace-node: rgba(242, 201, 76, 0.28);
+  --scanline: rgba(0, 240, 181, 0.022);
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+}
+
+[data-theme="dedsec-crimson"] {
+  --bg: #09090b;
+  --bg-elevated: #0e0e12;
+  --panel: #121216;
+  --panel-alt: #1a1a21;
+  --border: #2c242b;
+  --border-strong: #4d2834;
+  --text: #ffffff;
+  --text-muted: #a1a1aa;
+  --accent: #ff2a4b;
+  --accent-soft: rgba(255, 42, 75, 0.16);
+  --success: #22c55e;
+  --warn: #facc15;
+  --danger: #ff2a4b;
+  --trace-color: rgba(255, 42, 75, 0.18);
+  --trace-node: rgba(250, 204, 21, 0.25);
+  --scanline: rgba(255, 255, 255, 0.02);
+  --shadow: 0 12px 34px rgba(0, 0, 0, 0.72);
+}
+
+[data-theme="night-city"] {
+  --bg: #0b0a08;
+  --bg-elevated: #100e0a;
+  --panel: #15120d;
+  --panel-alt: #1f1b13;
+  --border: #3d341a;
+  --border-strong: #6b5a22;
+  --text: #faf6e8;
+  --text-muted: #bfb48f;
+  --accent: #fcee0a;
+  --accent-soft: rgba(252, 238, 10, 0.14);
+  --success: #00f0ff;
+  --warn: #fcee0a;
+  --danger: #ff003c;
+  --trace-color: rgba(252, 238, 10, 0.16);
+  --trace-node: rgba(0, 240, 255, 0.28);
+  --scanline: rgba(252, 238, 10, 0.018);
+  --shadow: 0 12px 34px rgba(0, 0, 0, 0.75);
+}
+
+/* Chroma Syntax Highlighting mapped to theme variables */
+.chroma {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.9rem 1rem;
+  overflow-x: auto;
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+.chroma .c, .chroma .c1, .chroma .cm { color: var(--text-muted); font-style: italic; }
+.chroma .k, .chroma .kd, .chroma .kn, .chroma .kp, .chroma .kr, .chroma .kt { color: var(--accent); font-weight: 600; }
+.chroma .s, .chroma .s1, .chroma .s2, .chroma .sa, .chroma .sb, .chroma .sc { color: var(--success); }
+.chroma .mi, .chroma .mf, .chroma .mh, .chroma .mo, .chroma .nb { color: var(--warn); }
+.chroma .nf, .chroma .fm, .chroma .nc { color: var(--text); font-weight: 600; }
+.chroma .err { color: var(--danger); }

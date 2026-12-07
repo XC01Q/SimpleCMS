@@ -1,0 +1,48 @@
+services:
+  simplecms:
+    build: .
+    container_name: simplecms
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      SIMPLECMS_ADDR: ":8080"
+      SIMPLECMS_DB_PATH: "/data/simplecms.db"
+      SIMPLECMS_MEDIA_DIR: "/data/media"
+    volumes:
+      - simplecms_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: simplecms-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SIMPLECMS_DOMAIN: "${SIMPLECMS_DOMAIN:-localhost}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      simplecms:
+        condition: service_healthy
+
+volumes:
+  simplecms_data:
+  caddy_data:
+  caddy_config:

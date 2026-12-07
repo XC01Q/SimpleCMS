@@ -1,0 +1,80 @@
+package domain
+
+import (
+	"context"
+	"time"
+)
+
+// SettingsRepository persists dynamic site configuration settings.
+type SettingsRepository interface {
+	Get(ctx context.Context, key string) (string, error)
+	Set(ctx context.Context, key, value string) error
+	SetMany(ctx context.Context, values map[string]string) error
+	GetAll(ctx context.Context) (map[string]string, error)
+	IsInstalled(ctx context.Context) (bool, error)
+}
+
+// UserRepository manages administrator accounts.
+type UserRepository interface {
+	Create(ctx context.Context, user *User) error
+	GetByUsername(ctx context.Context, username string) (*User, error)
+	GetByID(ctx context.Context, id int64) (*User, error)
+	UpdatePassword(ctx context.Context, id int64, passwordHash string) error
+	Count(ctx context.Context) (int64, error)
+}
+
+// SessionRepository manages authenticated admin sessions.
+type SessionRepository interface {
+	Create(ctx context.Context, session *Session) error
+	Get(ctx context.Context, id string) (*Session, error)
+	Delete(ctx context.Context, id string) error
+	DeleteExpired(ctx context.Context) (int64, error)
+}
+
+// PostRepository manages datalog posts and their revision history.
+type PostRepository interface {
+	Create(ctx context.Context, post *Post) error
+	Update(ctx context.Context, post *Post) error
+	Delete(ctx context.Context, id int64) error
+	GetByID(ctx context.Context, id int64) (*Post, error)
+	GetBySlug(ctx context.Context, slug string) (*Post, error)
+	List(ctx context.Context, filter PostFilter) ([]Post, error)
+	ListAllTags(ctx context.Context) ([]NameCount, error)
+	PublishScheduled(ctx context.Context, now time.Time) (int64, error)
+	AddRevision(ctx context.Context, rev *PostRevision) error
+	ListRevisions(ctx context.Context, postID int64) ([]PostRevision, error)
+}
+
+// ConstructRepository manages constructs (projects) and their health probe history.
+type ConstructRepository interface {
+	Create(ctx context.Context, c *Construct) error
+	Update(ctx context.Context, c *Construct) error
+	Delete(ctx context.Context, id int64) error
+	GetByID(ctx context.Context, id int64) (*Construct, error)
+	GetBySlug(ctx context.Context, slug string) (*Construct, error)
+	List(ctx context.Context) ([]Construct, error)
+	RecordHealthCheck(ctx context.Context, check *ConstructHealthCheck) error
+	ListHealthChecks(ctx context.Context, constructID int64, limit int) ([]ConstructHealthCheck, error)
+	PruneHealthChecks(ctx context.Context, olderThan time.Time) (int64, error)
+}
+
+// MediaRepository manages uploaded media metadata.
+type MediaRepository interface {
+	Create(ctx context.Context, media *Media) error
+	GetByID(ctx context.Context, id string) (*Media, error)
+	List(ctx context.Context) ([]Media, error)
+	Delete(ctx context.Context, id string) error
+}
+
+// AnalyticsRepository persists and aggregates privacy-first page view events.
+type AnalyticsRepository interface {
+	InsertBatch(ctx context.Context, events []AnalyticsEvent) error
+	HasVisitorToday(ctx context.Context, visitorHash string, since time.Time) (bool, error)
+	GetSummary(ctx context.Context, since time.Time) (*AnalyticsSummary, error)
+}
+
+// BackupStore provides consistent SQLite snapshot and size inspection capabilities.
+type BackupStore interface {
+	VacuumInto(ctx context.Context, destPath string) error
+	DBSizeBytes(ctx context.Context) (int64, error)
+}

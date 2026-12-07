@@ -1,0 +1,119 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">00 // SYSTEM_INITIALIZATION_WIZARD</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+  <div class="window-body">
+    <p class="kv-key" style="margin-top:0;">
+      Первичная инициализация узла. После завершения установки маршрут <code>/setup</code> будет навсегда заблокирован (404).
+    </p>
+
+    {{if .Error}}
+    <div class="alert mono">{{.Error}}</div>
+    {{end}}
+
+    <form method="POST" action="/setup" enctype="multipart/form-data">
+      <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+
+      <div class="subpanel" style="margin-bottom:1rem;">
+        <div class="subpanel-header mono">1. Узел и локализация</div>
+        <div class="subpanel-body form-grid">
+          <div class="field">
+            <label for="site_name">Название сайта *</label>
+            <input type="text" id="site_name" name="site_name" value="{{.Form.SiteName}}" placeholder="CyberNode // Lab" required>
+          </div>
+          <div class="field">
+            <label for="site_domain">Домен / Base URL</label>
+            <input type="text" id="site_domain" name="site_domain" value="{{.Form.SiteDomain}}" placeholder="https://example.org">
+          </div>
+          <div class="field">
+            <label for="site_subtitle">Подзаголовок</label>
+            <input type="text" id="site_subtitle" name="site_subtitle" value="{{.Form.SiteSubtitle}}" placeholder="Systems &amp; Datalogs">
+          </div>
+          <div class="field">
+            <label for="site_lang">Язык интерфейса</label>
+            <select id="site_lang" name="site_lang">
+              <option value="RU" {{if eq .Form.SiteLang "RU"}}selected{{end}}>RU (Русский)</option>
+              <option value="EN" {{if eq .Form.SiteLang "EN"}}selected{{end}}>EN (English)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="subpanel" style="margin-bottom:1rem;">
+        <div class="subpanel-header mono">2. Профиль владельца</div>
+        <div class="subpanel-body form-grid">
+          <div class="field">
+            <label for="owner_name">Ник / Имя *</label>
+            <input type="text" id="owner_name" name="owner_name" value="{{.Form.OwnerName}}" placeholder="Operator" required>
+          </div>
+          <div class="field">
+            <label for="owner_role">Роль / Стек</label>
+            <input type="text" id="owner_role" name="owner_role" value="{{.Form.OwnerRole}}" placeholder="Go / Linux / Security">
+          </div>
+          <div class="field full">
+            <label for="owner_bio">Краткое био (отображается в блоке IDENT_NODE)</label>
+            <textarea id="owner_bio" name="owner_bio" rows="3" placeholder="Краткая заметка о себе и этом узле...">{{.Form.OwnerBio}}</textarea>
+          </div>
+          <div class="field">
+            <label for="avatar_file">Аватар (PNG/JPG/GIF, до 5 MB)</label>
+            <input type="file" id="avatar_file" name="avatar_file" accept="image/png,image/jpeg,image/gif">
+            <label class="check-pill" style="margin-top:0.4rem;">
+              <input type="checkbox" name="avatar_dither" value="true" checked>
+              <span>Dither Filter (Floyd-Steinberg)</span>
+            </label>
+          </div>
+          <div class="field">
+            <label for="banner_file">Баннер узла (PNG/JPG/GIF, до 5 MB)</label>
+            <input type="file" id="banner_file" name="banner_file" accept="image/png,image/jpeg,image/gif">
+          </div>
+        </div>
+      </div>
+
+      <div class="subpanel" style="margin-bottom:1rem;">
+        <div class="subpanel-header mono">3. Администратор и тема</div>
+        <div class="subpanel-body form-grid">
+          <div class="field">
+            <label for="admin_user">Логин администратора (мин. 3 символа) *</label>
+            <input type="text" id="admin_user" name="admin_user" value="{{.Form.AdminUser}}" minlength="3" required>
+          </div>
+          <div class="field">
+            <label for="admin_pass">Пароль (мин. 10 симв., A-Z, a-z, 0-9) *</label>
+            <input type="password" id="admin_pass" name="admin_pass" minlength="10" required>
+          </div>
+          <div class="field full">
+            <label for="setup-default-theme">Тема по умолчанию (мгновенный предпросмотр)</label>
+            <select id="setup-default-theme" name="default_theme">
+              <option value="gnome-dark" {{if eq .Form.DefaultTheme "gnome-dark"}}selected{{end}}>gnome-dark (Default — Adwaita Dark)</option>
+              <option value="blueprint-cyan" {{if eq .Form.DefaultTheme "blueprint-cyan"}}selected{{end}}>blueprint-cyan (Blue Blueprint)</option>
+              <option value="gits-phosphor" {{if eq .Form.DefaultTheme "gits-phosphor"}}selected{{end}}>gits-phosphor (Ghost Phosphor)</option>
+              <option value="dedsec-crimson" {{if eq .Form.DefaultTheme "dedsec-crimson"}}selected{{end}}>dedsec-crimson (Crimson Noir)</option>
+              <option value="night-city" {{if eq .Form.DefaultTheme "night-city"}}selected{{end}}>night-city (Cyber Amber)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="subpanel" style="margin-bottom:1rem;">
+        <div class="subpanel-header mono">4. Модули (Feature Flags)</div>
+        <div class="subpanel-body checkbox-row">
+          <label class="check-pill"><input type="checkbox" name="feature_datalogs" value="true" checked><span>01_DATALOGS (Блог)</span></label>
+          <label class="check-pill"><input type="checkbox" name="feature_constructs" value="true" checked><span>02_CONSTRUCTS (Проекты)</span></label>
+          <label class="check-pill"><input type="checkbox" name="feature_cli" value="true" checked><span>CLI (Терминал)</span></label>
+          <label class="check-pill"><input type="checkbox" name="feature_telemetry" value="true" checked><span>Публичная телеметрия (HUD)</span></label>
+          <label class="check-pill"><input type="checkbox" name="feature_analytics" value="true" checked><span>Веб-аналитика (Privacy-First)</span></label>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end;">
+        <button type="submit" class="btn btn-success mono">[INITIALIZE_NODE]</button>
+      </div>
+    </form>
+  </div>
+</section>
+{{end}}

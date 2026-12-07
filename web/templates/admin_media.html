@@ -1,0 +1,57 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">03 // SYS_ADMIN // MEDIA_MANAGER</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  {{template "admin_nav" .}}
+
+  <div class="window-body">
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
+
+    <div class="subpanel" style="margin-bottom:1rem;">
+      <div class="subpanel-header mono">UPLOAD_IMAGE (MAX 5 MB // MAGIC BYTES CHECK)</div>
+      <div class="subpanel-body">
+        <form method="POST" action="/_sysadmin/media/upload" enctype="multipart/form-data" style="display:flex; flex-wrap:wrap; gap:0.85rem; align-items:center;">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <input type="file" name="file" accept="image/png,image/jpeg,image/gif" required>
+          <label class="check-pill">
+            <input type="checkbox" name="dither" value="true" checked>
+            <span>Generate Floyd-Steinberg Dither</span>
+          </label>
+          <button type="submit" class="btn btn-success mono">[ATTACH_IMAGE]</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="media-grid">
+      {{range .MediaList}}
+      <div class="media-card mono">
+        <img class="media-thumb" src="/media/{{if .DitheredName}}{{.DitheredName}}{{else}}{{.StoredName}}{{end}}" alt="{{.OriginalName}}">
+        <div class="media-meta">
+          <strong style="word-break:break-all;">{{.OriginalName}}</strong>
+          <span class="kv-key">{{.Width}}x{{.Height}} · {{formatBytes .SizeBytes}}</span>
+          <span class="kv-key">ID: {{.ID}}</span>
+          <div>
+            <a href="/media/{{.StoredName}}" target="_blank">[ORIG]</a>
+            {{if .DitheredName}} · <a href="/media/{{.DitheredName}}" target="_blank">[DITHER]</a>{{end}}
+          </div>
+          <form method="POST" action="/_sysadmin/media/{{.ID}}/delete" style="margin-top:0.25rem;">
+            <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+            <button type="submit" class="btn btn-danger" style="width:100%; padding:0.25rem; font-size:0.75rem;">[DELETE]</button>
+          </form>
+        </div>
+      </div>
+      {{else}}
+      <div class="kv-key mono">No media files uploaded yet.</div>
+      {{end}}
+    </div>
+  </div>
+</section>
+{{end}}

@@ -1,0 +1,21 @@
+{{define "datalog_article"}}
+{{if .ActivePost}}
+<div class="article-body">
+  <div class="kv-key mono" style="margin-bottom:0.4rem;">
+    // {{.ActivePost.Slug}}.md · {{formatDate .ActivePost.PublishedAt}} · {{.ActivePost.ReadingTimeMin}} min · rev:{{.ActivePost.RevisionSHA}}
+  </div>
+  <h1 style="margin-top:0.2rem;">{{.ActivePost.Title}}</h1>
+  {{if .ActivePost.Tags}}
+  <div class="tag-cloud mono">
+    {{range .ActivePost.Tags}}<span class="tag-chip">#{{.}}</span>{{end}}
+  </div>
+  {{end}}
+  <hr style="border:none; border-top:1px solid var(--border); margin:0.9rem 0;">
+  <div class="markdown-content">
+    {{safeHTML .ActivePost.BodyHTML}}
+  </div>
+</div>
+{{else}}
+<div class="article-body mono kv-key">{{t .Lang "no_posts"}}</div>
+{{end}}
+{{end}}

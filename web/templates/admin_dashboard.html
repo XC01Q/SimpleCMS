@@ -1,0 +1,127 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">03 // SYS_ADMIN // CMS CONTROL</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  {{template "admin_nav" .}}
+
+  <div class="window-body">
+    <div class="admin-grid">
+      <!-- Left: System Telemetry & Backups -->
+      <aside class="subpanel">
+        <div class="subpanel-header mono">TELEMETRY &amp; BACKUP</div>
+        <div class="subpanel-body mono">
+          <div class="kv-list" style="margin-bottom:0.85rem;">
+            <span class="kv-key">SQLITE:</span><span class="kv-val">{{.DBSizeStr}}</span>
+            <span class="kv-key">RAM:</span><span class="kv-val">{{printf "%.1f" .MemMB}} MB</span>
+            <span class="kv-key">UPTIME:</span><span class="kv-val">{{.Metrics.UptimeSec}}s</span>
+            <span class="kv-key">GOROUTINES:</span><span class="kv-val">{{.Metrics.Goroutines}}</span>
+            <span class="kv-key">HTTP_REQS:</span><span class="kv-val">{{.Metrics.HTTPRequests}}</span>
+            <span class="kv-key">AVG_LAT:</span><span class="kv-val">{{printf "%.2f" .Metrics.AvgLatencyMS}}ms</span>
+            <span class="kv-key">DROPPED:</span><span class="kv-val">{{.Metrics.AnalyticsDropped}}</span>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:0.5rem;">
+            <a class="btn btn-success" href="/_sysadmin/backup.zip">[BACKUP .ZIP]</a>
+            <a class="btn btn-secondary" href="/_sysadmin/export-md.zip">[EXPORT .MD]</a>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Center: Privacy Analytics Dashboard -->
+      <div>
+        <div class="stat-grid mono">
+          <div class="stat-card">
+            <div class="stat-label">VIEWS (30D)</div>
+            <div class="stat-value">{{if .Analytics}}{{.Analytics.TotalViews}}{{else}}0{{end}}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">UNIQUE (30D)</div>
+            <div class="stat-value">{{if .Analytics}}{{.Analytics.UniqueVisitors}}{{else}}0{{end}}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">READERS_LIVE</div>
+            <div class="stat-value">{{.Metrics.ActiveReaders}}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">SSE_CLIENTS</div>
+            <div class="stat-value">{{.Metrics.SSESubscribers}}</div>
+          </div>
+        </div>
+
+        <div class="subpanel" style="margin-bottom:1rem;">
+          <div class="subpanel-header mono">TRAFFIC // DAILY VIEWS &amp; UNIQUES (30D)</div>
+          <div class="subpanel-body">
+            {{if .Analytics}}
+              {{analyticsChartSVG .Analytics.DailySeries}}
+            {{else}}
+              {{analyticsChartSVG nil}}
+            {{end}}
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="subpanel">
+            <div class="subpanel-header mono">TOP_PATHS</div>
+            <div class="subpanel-body">
+              <table class="data-table mono">
+                <thead><tr><th>PATH</th><th>VIEWS</th><th>UNIQ</th></tr></thead>
+                <tbody>
+                  {{if and .Analytics .Analytics.TopPaths}}
+                    {{range .Analytics.TopPaths}}
+                    <tr><td>{{.Path}}</td><td>{{.Views}}</td><td>{{.Unique}}</td></tr>
+                    {{end}}
+                  {{else}}
+                    <tr><td colspan="3" class="kv-key">No events yet</td></tr>
+                  {{end}}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="subpanel">
+            <div class="subpanel-header mono">OS &amp; BROWSERS</div>
+            <div class="subpanel-body">
+              <table class="data-table mono">
+                <thead><tr><th>CLIENT</th><th>COUNT</th></tr></thead>
+                <tbody>
+                  {{if .Analytics}}
+                    {{range .Analytics.OSStats}}
+                    <tr><td>OS: {{.Name}}</td><td>{{.Count}}</td></tr>
+                    {{end}}
+                    {{range .Analytics.BrowserStats}}
+                    <tr><td>BR: {{.Name}}</td><td>{{.Count}}</td></tr>
+                    {{end}}
+                  {{end}}
+                  {{if or (not .Analytics) (and (not .Analytics.OSStats) (not .Analytics.BrowserStats))}}
+                    <tr><td colspan="2" class="kv-key">No client stats yet</td></tr>
+                  {{end}}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Live SSE Backend Log Terminal -->
+      <aside class="subpanel">
+        <div class="subpanel-header mono">
+          <span>SSE_LOG_STREAM</span>
+          <span class="status-badge status-online">LIVE</span>
+        </div>
+        <div class="subpanel-body">
+          <div id="admin-sse-logs" class="admin-terminal mono">
+            <div class="admin-log-line ok">[SSE] connected to /_sysadmin/sse/logs</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+{{end}}

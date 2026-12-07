@@ -1,0 +1,588 @@
+package handler
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/simplecms/simplecms/internal/analytics"
+	"github.com/simplecms/simplecms/internal/auth"
+	"github.com/simplecms/simplecms/internal/cms"
+	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/eventbus"
+	"github.com/simplecms/simplecms/internal/metrics"
+)
+
+type ctxKey int
+
+const (
+	ctxSessionKey ctxKey = iota + 1
+	ctxUserKey
+)
+
+// AdminHandler serves the /_sysadmin Control Center, CRUD editors, backups, and SSE logs.
+type AdminHandler struct {
+	renderer   *TemplateRenderer
+	settings   domain.SettingsRepository
+	users      domain.UserRepository
+	authMgr    *auth.Manager
+	csrfMgr    *auth.CSRFManager
+	posts      *cms.PostService
+	constructs *cms.ConstructService
+	media      *cms.MediaService
+	backup     *cms.BackupService
+	analytics  domain.AnalyticsRepository
+	tracker    *analytics.Tracker
+	collector  *metrics.Collector
+	bus        *eventbus.Bus
+}
+
+// NewAdminHandler creates an AdminHandler.
+func NewAdminHandler(
+	renderer *TemplateRenderer,
+	settings domain.SettingsRepository,
+	users domain.UserRepository,
+	authMgr *auth.Manager,
+	csrfMgr *auth.CSRFManager,
+	posts *cms.PostService,
+	constructs *cms.ConstructService,
+	media *cms.MediaService,
+	backup *cms.BackupService,
+	analyticsRepo domain.AnalyticsRepository,
+	tracker *analytics.Tracker,
+	collector *metrics.Collector,
+	bus *eventbus.Bus,
+) *AdminHandler {
+	return &AdminHandler{
+		renderer:   renderer,
+		settings:   settings,
+		users:      users,
+		authMgr:    authMgr,
+		csrfMgr:    csrfMgr,
+		posts:      posts,
+		constructs: constructs,
+		media:      media,
+		backup:     backup,
+		analytics:  analyticsRepo,
+		tracker:    tracker,
+		collector:  collector,
+		bus:        bus,
+	}
+}
+
+// RequireAuth enforces valid signed admin session cookies.
+func (h *AdminHandler) RequireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess, user, err := h.authMgr.Authenticate(r)
+		if err != nil {
+			if strings.HasPrefix(r.URL.Path, "/_sysadmin/sse/") {
+				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				return
+			}
+			http.Redirect(w, r, "/_sysadmin/login", http.StatusFound)
+			return
+		}
+		ctx := context.WithValue(r.Context(), ctxSessionKey, sess)
+		ctx = context.WithValue(ctx, ctxUserKey, user)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// RequireCSRF validates the session-bound CSRF token on non-safe HTTP methods.
+func (h *AdminHandler) RequireCSRF(next http.Handler) http.Handler {
+	return auth.RequireSessionCSRF(next, func(r *http.Request) (*domain.Session, bool) {
+		sess, ok := r.Context().Value(ctxSessionKey).(*domain.Session)
+		return sess, ok
+	})
+}
+
+func currentSession(r *http.Request) (*domain.Session, *domain.User) {
+	sess, _ := r.Context().Value(ctxSessionKey).(*domain.Session)
+	user, _ := r.Context().Value(ctxUserKey).(*domain.User)
+	return sess, user
+}
+
+func (h *AdminHandler) baseData(r *http.Request, adminNav, pageTitle string) AdminViewData {
+	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	sess, user := currentSession(r)
+	var csrfTok, username string
+	if sess != nil {
+		csrfTok = sess.CSRFToken
+	}
+	if user != nil {
+		username = user.Username
+	}
+	return AdminViewData{
+		SiteContext:   sc,
+		PageTitle:     pageTitle,
+		ActiveNav:     "admin",
+		AdminNav:      adminNav,
+		CSRFToken:     csrfTok,
+		Username:      username,
+		AllowedThemes: cms.AllowedThemes,
+	}
+}
+
+// HandleLoginGet renders the /_sysadmin/login gate.
+func (h *AdminHandler) HandleLoginGet(w http.ResponseWriter, r *http.Request) {
+	if _, _, err := h.authMgr.Authenticate(r); err == nil {
+		http.Redirect(w, r, "/_sysadmin", http.StatusFound)
+		return
+	}
+
+	tok, err := h.csrfMgr.GenerateToken()
+	if err != nil {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+	if err := h.csrfMgr.SetFormCookie(r.Context(), w, tok); err != nil {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	h.renderer.RenderPage(w, http.StatusOK, "admin_login.html", AdminViewData{
+		SiteContext: sc,
+		PageTitle:   "Admin Login",
+		ActiveNav:   "admin",
+		CSRFToken:   tok,
+	})
+}
+
+// HandleLoginPost verifies form CSRF + Argon2id credentials and creates a signed session cookie.
+func (h *AdminHandler) HandleLoginPost(w http.ResponseWriter, r *http.Request) {
+	if err := h.csrfMgr.VerifyFormToken(r); err != nil {
+		http.Error(w, "Invalid CSRF token", http.StatusForbidden)
+		return
+	}
+
+	username := strings.TrimSpace(r.FormValue("username"))
+	password := r.FormValue("password")
+
+	user, err := h.users.GetByUsername(r.Context(), username)
+	if err != nil {
+		h.renderLoginError(w, r, "Invalid username or password")
+		return
+	}
+	ok, err := auth.VerifyPassword(password, user.PasswordHash)
+	if err != nil || !ok {
+		h.renderLoginError(w, r, "Invalid username or password")
+		return
+	}
+
+	if _, err := h.authMgr.CreateSession(r.Context(), w, user.ID); err != nil {
+		http.Error(w, "Failed to create session", http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/_sysadmin", http.StatusSeeOther)
+}
+
+func (h *AdminHandler) renderLoginError(w http.ResponseWriter, r *http.Request, msg string) {
+	tok, _ := h.csrfMgr.GenerateToken()
+	_ = h.csrfMgr.SetFormCookie(r.Context(), w, tok)
+	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	h.renderer.RenderPage(w, http.StatusUnauthorized, "admin_login.html", AdminViewData{
+		SiteContext: sc,
+		PageTitle:   "Admin Login",
+		ActiveNav:   "admin",
+		CSRFToken:   tok,
+		Error:       msg,
+	})
+}
+
+// HandleLogout destroys the current session and redirects to /.
+func (h *AdminHandler) HandleLogout(w http.ResponseWriter, r *http.Request) {
+	_ = h.authMgr.DestroySession(r.Context(), w, r)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// HandleDashboard renders /_sysadmin with analytics SVG chart, telemetry, and SSE log stream.
+func (h *AdminHandler) HandleDashboard(w http.ResponseWriter, r *http.Request) {
+	data := h.baseData(r, "dashboard", "03 // SYS_ADMIN")
+	if h.collector != nil {
+		snap := h.collector.Snapshot(r.Context())
+		data.Metrics = snap
+		data.MemMB = float64(snap.MemAllocBytes) / (1024 * 1024)
+		data.DBSizeStr = formatBytes(snap.DBSizeBytes)
+	}
+	if h.analytics != nil {
+		since := time.Now().UTC().Add(-30 * 24 * time.Hour)
+		if summary, err := h.analytics.GetSummary(r.Context(), since); err == nil {
+			data.Analytics = summary
+		}
+	}
+	h.renderer.RenderPage(w, http.StatusOK, "admin_dashboard.html", data)
+}
+
+// HandlePosts lists all posts and optionally loads a selected post for editing.
+func (h *AdminHandler) HandlePosts(w http.ResponseWriter, r *http.Request) {
+	data := h.baseData(r, "posts", "03 // DATALOGS_EDITOR")
+	posts, err := h.posts.List(r.Context(), domain.PostFilter{Limit: 100})
+	if err == nil {
+		data.Posts = posts
+	}
+	if idStr := r.URL.Query().Get("id"); idStr != "" {
+		if id, err := strconv.ParseInt(idStr, 10, 64); err == nil && id > 0 {
+			if p, err := h.posts.GetByID(r.Context(), id); err == nil {
+				data.EditPost = p
+				revs, _ := h.posts.ListRevisions(r.Context(), p.ID)
+				data.Revisions = revs
+			}
+		}
+	}
+	if r.URL.Query().Get("saved") == "1" {
+		data.Success = "Post saved to SQLite."
+	}
+	h.renderer.RenderPage(w, http.StatusOK, "admin_posts.html", data)
+}
+
+// HandlePostSave creates or updates a datalog post.
+func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
+	idStr := strings.TrimSpace(r.FormValue("id"))
+	var tags []string
+	for _, t := range strings.Split(r.FormValue("tags"), ",") {
+		t = strings.TrimSpace(t)
+		if t != "" {
+			tags = append(tags, t)
+		}
+	}
+
+	var pubAt *time.Time
+	if rawPub := strings.TrimSpace(r.FormValue("published_at")); rawPub != "" {
+		for _, layout := range []string{time.RFC3339, "2006-01-02T15:04", "2006-01-02 15:04"} {
+			if parsed, err := time.Parse(layout, rawPub); err == nil {
+				utc := parsed.UTC()
+				pubAt = &utc
+				break
+			}
+		}
+	}
+
+	post := &domain.Post{
+		Slug:        r.FormValue("slug"),
+		Title:       r.FormValue("title"),
+		Summary:     r.FormValue("summary"),
+		BodyMD:      r.FormValue("body_md"),
+		Status:      domain.PostStatus(r.FormValue("status")),
+		Tags:        tags,
+		PublishedAt: pubAt,
+	}
+
+	var err error
+	if idStr != "" {
+		id, pErr := strconv.ParseInt(idStr, 10, 64)
+		if pErr != nil || id <= 0 {
+			err = domain.ErrValidation
+		} else {
+			post.ID = id
+			err = h.posts.Update(r.Context(), post)
+		}
+	} else {
+		err = h.posts.Create(r.Context(), post)
+	}
+
+	if err != nil {
+		data := h.baseData(r, "posts", "03 // DATALOGS_EDITOR")
+		data.Posts, _ = h.posts.List(r.Context(), domain.PostFilter{Limit: 100})
+		data.EditPost = post
+		data.Error = err.Error()
+		h.renderer.RenderPage(w, http.StatusUnprocessableEntity, "admin_posts.html", data)
+		return
+	}
+
+	http.Redirect(w, r, fmt.Sprintf("/_sysadmin/posts?id=%d&saved=1", post.ID), http.StatusSeeOther)
+}
+
+// HandlePostDelete deletes a post by ID.
+func (h *AdminHandler) HandlePostDelete(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	if err := h.posts.Delete(r.Context(), id); err != nil && !errors.Is(err, domain.ErrNotFound) {
+		http.Error(w, "Delete failed", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/_sysadmin/posts", http.StatusSeeOther)
+}
+
+// HandleConstructs lists constructs and renders the construct form.
+func (h *AdminHandler) HandleConstructs(w http.ResponseWriter, r *http.Request) {
+	data := h.baseData(r, "constructs", "03 // CONSTRUCTS_MANAGER")
+	data.Constructs, _ = h.constructs.List(r.Context())
+	if idStr := r.URL.Query().Get("id"); idStr != "" {
+		if id, err := strconv.ParseInt(idStr, 10, 64); err == nil && id > 0 {
+			if c, err := h.constructs.GetByID(r.Context(), id); err == nil {
+				data.EditConstruct = c
+			}
+		}
+	}
+	if r.URL.Query().Get("saved") == "1" {
+		data.Success = "Construct saved."
+	}
+	h.renderer.RenderPage(w, http.StatusOK, "admin_constructs.html", data)
+}
+
+// HandleConstructSave creates or updates a construct.
+func (h *AdminHandler) HandleConstructSave(w http.ResponseWriter, r *http.Request) {
+	idStr := strings.TrimSpace(r.FormValue("id"))
+	var stack []string
+	for _, t := range strings.Split(r.FormValue("stack_tags"), ",") {
+		t = strings.TrimSpace(t)
+		if t != "" {
+			stack = append(stack, t)
+		}
+	}
+
+	c := &domain.Construct{
+		Slug:           r.FormValue("slug"),
+		Name:           r.FormValue("name"),
+		Description:    r.FormValue("description"),
+		StackTags:      stack,
+		RepoURL:        r.FormValue("repo_url"),
+		LiveURL:        r.FormValue("live_url"),
+		HealthcheckURL: r.FormValue("healthcheck_url"),
+	}
+
+	var err error
+	if idStr != "" {
+		id, pErr := strconv.ParseInt(idStr, 10, 64)
+		if pErr != nil || id <= 0 {
+			err = domain.ErrValidation
+		} else {
+			existing, getErr := h.constructs.GetByID(r.Context(), id)
+			if getErr != nil {
+				err = getErr
+			} else {
+				c.ID = id
+				c.Status = existing.Status
+				c.LastLatencyMS = existing.LastLatencyMS
+				c.LastCheckedAt = existing.LastCheckedAt
+				c.IconMediaID = existing.IconMediaID
+				err = h.constructs.Update(r.Context(), c)
+			}
+		}
+	} else {
+		err = h.constructs.Create(r.Context(), c)
+	}
+
+	if err != nil {
+		data := h.baseData(r, "constructs", "03 // CONSTRUCTS_MANAGER")
+		data.Constructs, _ = h.constructs.List(r.Context())
+		data.EditConstruct = c
+		data.Error = err.Error()
+		h.renderer.RenderPage(w, http.StatusUnprocessableEntity, "admin_constructs.html", data)
+		return
+	}
+
+	http.Redirect(w, r, "/_sysadmin/constructs?saved=1", http.StatusSeeOther)
+}
+
+// HandleConstructProbe triggers an immediate healthcheck probe for a construct.
+func (h *AdminHandler) HandleConstructProbe(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	c, err := h.constructs.GetByID(r.Context(), id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	_, _ = h.constructs.ProbeConstruct(r.Context(), c)
+	http.Redirect(w, r, "/_sysadmin/constructs", http.StatusSeeOther)
+}
+
+// HandleConstructDelete deletes a construct by ID.
+func (h *AdminHandler) HandleConstructDelete(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	_ = h.constructs.Delete(r.Context(), id)
+	http.Redirect(w, r, "/_sysadmin/constructs", http.StatusSeeOther)
+}
+
+// HandleMedia renders the Media Manager gallery.
+func (h *AdminHandler) HandleMedia(w http.ResponseWriter, r *http.Request) {
+	data := h.baseData(r, "media", "03 // MEDIA_MANAGER")
+	data.MediaList, _ = h.media.List(r.Context())
+	if r.URL.Query().Get("uploaded") == "1" {
+		data.Success = "Media uploaded and verified."
+	}
+	h.renderer.RenderPage(w, http.StatusOK, "admin_media.html", data)
+}
+
+// HandleMediaUpload validates, resizes, optionally dithers, and stores an uploaded image.
+func (h *AdminHandler) HandleMediaUpload(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+	// #nosec G120 -- request body bounded by MaxBytesReader above
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		h.renderMediaError(w, r, "Invalid multipart upload")
+		return
+	}
+	file, hdr, err := r.FormFile("file")
+	if err != nil {
+		h.renderMediaError(w, r, "File is required")
+		return
+	}
+	defer file.Close()
+
+	dither := r.FormValue("dither") == "true"
+	if _, err := h.media.Upload(r.Context(), hdr.Filename, file, dither); err != nil {
+		h.renderMediaError(w, r, err.Error())
+		return
+	}
+	http.Redirect(w, r, "/_sysadmin/media?uploaded=1", http.StatusSeeOther)
+}
+
+func (h *AdminHandler) renderMediaError(w http.ResponseWriter, r *http.Request, msg string) {
+	data := h.baseData(r, "media", "03 // MEDIA_MANAGER")
+	data.MediaList, _ = h.media.List(r.Context())
+	data.Error = msg
+	h.renderer.RenderPage(w, http.StatusUnprocessableEntity, "admin_media.html", data)
+}
+
+// HandleMediaDelete deletes a media file and DB record.
+func (h *AdminHandler) HandleMediaDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		http.NotFound(w, r)
+		return
+	}
+	_ = h.media.Delete(r.Context(), id)
+	http.Redirect(w, r, "/_sysadmin/media", http.StatusSeeOther)
+}
+
+// HandleSettingsGet renders the runtime settings editor.
+func (h *AdminHandler) HandleSettingsGet(w http.ResponseWriter, r *http.Request) {
+	data := h.baseData(r, "settings", "03 // RUNTIME_SETTINGS")
+	data.Settings, _ = h.settings.GetAll(r.Context())
+	if r.URL.Query().Get("saved") == "1" {
+		data.Success = "Runtime settings saved."
+	}
+	h.renderer.RenderPage(w, http.StatusOK, "admin_settings.html", data)
+}
+
+// HandleSettingsPost updates runtime site configuration and feature flags.
+func (h *AdminHandler) HandleSettingsPost(w http.ResponseWriter, r *http.Request) {
+	siteName := strings.TrimSpace(r.FormValue("site_name"))
+	theme := strings.TrimSpace(r.FormValue("default_theme"))
+	if siteName == "" || !cms.IsValidTheme(theme) {
+		data := h.baseData(r, "settings", "03 // RUNTIME_SETTINGS")
+		data.Settings, _ = h.settings.GetAll(r.Context())
+		data.Error = "Invalid site name or theme"
+		h.renderer.RenderPage(w, http.StatusUnprocessableEntity, "admin_settings.html", data)
+		return
+	}
+
+	lang := strings.ToUpper(strings.TrimSpace(r.FormValue("site_lang")))
+	if lang != "RU" && lang != "EN" {
+		lang = "RU"
+	}
+
+	analyticsEnabled := r.FormValue("feature_analytics") == "true"
+	updates := map[string]string{
+		"site_name":          siteName,
+		"site_domain":        strings.TrimSpace(r.FormValue("site_domain")),
+		"site_subtitle":      strings.TrimSpace(r.FormValue("site_subtitle")),
+		"site_lang":          lang,
+		"owner_name":         strings.TrimSpace(r.FormValue("owner_name")),
+		"owner_role":         strings.TrimSpace(r.FormValue("owner_role")),
+		"owner_bio":          strings.TrimSpace(r.FormValue("owner_bio")),
+		"owner_avatar_id":    strings.TrimSpace(r.FormValue("owner_avatar_id")),
+		"owner_banner_id":    strings.TrimSpace(r.FormValue("owner_banner_id")),
+		"default_theme":      theme,
+		"feature_datalogs":   strconv.FormatBool(r.FormValue("feature_datalogs") == "true"),
+		"feature_constructs": strconv.FormatBool(r.FormValue("feature_constructs") == "true"),
+		"feature_cli":        strconv.FormatBool(r.FormValue("feature_cli") == "true"),
+		"feature_telemetry":  strconv.FormatBool(r.FormValue("feature_telemetry") == "true"),
+		"feature_analytics":  strconv.FormatBool(analyticsEnabled),
+	}
+
+	if err := h.settings.SetMany(r.Context(), updates); err != nil {
+		http.Error(w, "Failed to save settings", http.StatusInternalServerError)
+		return
+	}
+	if h.tracker != nil {
+		h.tracker.SetEnabled(analyticsEnabled)
+	}
+
+	http.Redirect(w, r, "/_sysadmin/settings?saved=1", http.StatusSeeOther)
+}
+
+// HandleBackupZip streams a full SQLite VACUUM INTO + media .zip archive.
+func (h *AdminHandler) HandleBackupZip(w http.ResponseWriter, r *http.Request) {
+	var buf bytes.Buffer
+	if err := h.backup.WriteFullBackupZip(r.Context(), &buf); err != nil {
+		http.Error(w, "Failed to generate backup", http.StatusInternalServerError)
+		return
+	}
+	fname := fmt.Sprintf("simplecms-backup-%s.zip", time.Now().UTC().Format("20060102-150405"))
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, fname))
+	_, _ = w.Write(buf.Bytes())
+}
+
+// HandleExportMarkdownZip streams all posts as YAML-frontmatter .md files inside a .zip archive.
+func (h *AdminHandler) HandleExportMarkdownZip(w http.ResponseWriter, r *http.Request) {
+	var buf bytes.Buffer
+	if err := h.backup.WriteMarkdownExportZip(r.Context(), &buf); err != nil {
+		http.Error(w, "Failed to export markdown", http.StatusInternalServerError)
+		return
+	}
+	fname := fmt.Sprintf("simplecms-datalogs-%s.zip", time.Now().UTC().Format("20060102-150405"))
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, fname))
+	_, _ = w.Write(buf.Bytes())
+}
+
+// HandleSSELogs streams real-time backend HTTP/domain logs to the admin terminal.
+func (h *AdminHandler) HandleSSELogs(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	ch, unsub := h.bus.Subscribe("logs", 64)
+	defer unsub()
+
+	keepAlive := time.NewTicker(15 * time.Second)
+	defer keepAlive.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-keepAlive.C:
+			_, _ = fmt.Fprint(w, ": ping\n\n")
+			flusher.Flush()
+		case ev, open := <-ch:
+			if !open {
+				return
+			}
+			b, err := json.Marshal(ev.Payload)
+			if err != nil {
+				continue
+			}
+			_, _ = fmt.Fprintf(w, "event: log\ndata: %s\n\n", b)
+			flusher.Flush()
+		}
+	}
+}

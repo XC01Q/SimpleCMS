@@ -1,0 +1,208 @@
+package cms
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/eventbus"
+)
+
+// ConstructService manages portfolio constructs and periodic health probing.
+type ConstructService struct {
+	repo       domain.ConstructRepository
+	bus        *eventbus.Bus
+	httpClient *http.Client
+}
+
+// NewConstructService creates a ConstructService.
+func NewConstructService(repo domain.ConstructRepository, bus *eventbus.Bus) *ConstructService {
+	return &ConstructService{
+		repo: repo,
+		bus:  bus,
+		httpClient: &http.Client{
+			Timeout: 5 * time.Second,
+		},
+	}
+}
+
+// Create validates and creates a construct.
+func (s *ConstructService) Create(ctx context.Context, c *domain.Construct) error {
+	if err := prepareConstruct(c); err != nil {
+		return err
+	}
+	return s.repo.Create(ctx, c)
+}
+
+// Update validates and updates a construct.
+func (s *ConstructService) Update(ctx context.Context, c *domain.Construct) error {
+	if err := prepareConstruct(c); err != nil {
+		return err
+	}
+	return s.repo.Update(ctx, c)
+}
+
+func prepareConstruct(c *domain.Construct) error {
+	c.Name = strings.TrimSpace(c.Name)
+	if c.Name == "" {
+		return fmt.Errorf("%w: construct name is required", domain.ErrValidation)
+	}
+	if strings.TrimSpace(c.Slug) == "" {
+		c.Slug = Slugify(c.Name)
+	} else {
+		c.Slug = Slugify(c.Slug)
+	}
+	for _, u := range []string{c.RepoURL, c.LiveURL, c.HealthcheckURL} {
+		u = strings.TrimSpace(u)
+		if u == "" {
+			continue
+		}
+		parsed, err := url.Parse(u)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return fmt.Errorf("%w: invalid URL %q", domain.ErrValidation, u)
+		}
+	}
+	if c.Status == "" {
+		if c.HealthcheckURL == "" {
+			c.Status = domain.ConstructStatusSleeping
+		} else {
+			c.Status = domain.ConstructStatusUnknown
+		}
+	}
+	return nil
+}
+
+func (s *ConstructService) Delete(ctx context.Context, id int64) error {
+	return s.repo.Delete(ctx, id)
+}
+
+func (s *ConstructService) GetByID(ctx context.Context, id int64) (*domain.Construct, error) {
+	return s.repo.GetByID(ctx, id)
+}
+
+func (s *ConstructService) List(ctx context.Context) ([]domain.Construct, error) {
+	return s.repo.List(ctx)
+}
+
+func (s *ConstructService) ListHealthChecks(ctx context.Context, constructID int64, limit int) ([]domain.ConstructHealthCheck, error) {
+	return s.repo.ListHealthChecks(ctx, constructID, limit)
+}
+
+// ProbeConstruct executes an HTTP GET probe against c.HealthcheckURL and persists the sample.
+func (s *ConstructService) ProbeConstruct(ctx context.Context, c *domain.Construct) (*domain.ConstructHealthCheck, error) {
+	if strings.TrimSpace(c.HealthcheckURL) == "" {
+		return nil, nil
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, c.HealthcheckURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "SimpleCMS-Healthcheck/1.0")
+
+	start := time.Now()
+	resp, err := s.httpClient.Do(req)
+	latencyMS := int(time.Since(start).Milliseconds())
+
+	chk := &domain.ConstructHealthCheck{
+		ConstructID: c.ID,
+		LatencyMS:   latencyMS,
+		CheckedAt:   time.Now().UTC(),
+	}
+
+	if err != nil {
+		chk.Status = domain.ConstructStatusOffline
+		chk.StatusCode = 0
+	} else {
+		_ = resp.Body.Close()
+		chk.StatusCode = resp.StatusCode
+		switch {
+		case resp.StatusCode >= 200 && resp.StatusCode < 400:
+			if latencyMS >= 1500 {
+				chk.Status = domain.ConstructStatusDegraded
+			} else {
+				chk.Status = domain.ConstructStatusOnline
+			}
+		case resp.StatusCode >= 400 && resp.StatusCode < 500:
+			chk.Status = domain.ConstructStatusDegraded
+		default:
+			chk.Status = domain.ConstructStatusOffline
+		}
+	}
+
+	if err := s.repo.RecordHealthCheck(ctx, chk); err != nil {
+		return nil, err
+	}
+
+	if s.bus != nil {
+		s.bus.Publish(eventbus.Event{
+			Topic:     "constructs",
+			Type:      "healthcheck",
+			Timestamp: chk.CheckedAt,
+			Payload: map[string]any{
+				"construct_id": c.ID,
+				"slug":         c.Slug,
+				"status":       chk.Status,
+				"latency_ms":   chk.LatencyMS,
+				"status_code":  chk.StatusCode,
+			},
+		})
+	}
+
+	return chk, nil
+}
+
+// ProbeAll probes all constructs that define a HealthcheckURL and prunes checks older than 7 days.
+func (s *ConstructService) ProbeAll(ctx context.Context) error {
+	list, err := s.repo.List(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range list {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if strings.TrimSpace(list[i].HealthcheckURL) == "" {
+			continue
+		}
+		_, _ = s.ProbeConstruct(ctx, &list[i])
+	}
+	_, _ = s.repo.PruneHealthChecks(ctx, time.Now().UTC().Add(-7*24*time.Hour))
+	return nil
+}
+
+// StartHealthcheckWorker periodically probes construct healthcheck URLs until ctx is cancelled.
+func (s *ConstructService) StartHealthcheckWorker(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = 5 * time.Minute
+	}
+	go func() {
+		// Initial probe shortly after startup
+		timer := time.NewTimer(5 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+			_ = s.ProbeAll(ctx)
+		}
+
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				_ = s.ProbeAll(ctx)
+			}
+		}
+	}()
+}

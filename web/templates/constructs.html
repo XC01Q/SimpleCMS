@@ -1,0 +1,62 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">02 // CONSTRUCTS // {{t .Lang "daemons"}}</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+  <div class="window-body">
+    {{if .ConstructCards}}
+    <div class="grid-2" style="margin-bottom:1.1rem;">
+      {{range .ConstructCards}}
+      <article class="construct-card">
+        <div class="construct-head">
+          <div style="display:flex; align-items:center; gap:0.65rem;">
+            {{if .IconURL}}
+            <img src="{{.IconURL}}" alt="{{.Construct.Name}}" width="40" height="40" style="border-radius:6px; border:1px solid var(--border); image-rendering:pixelated;">
+            {{end}}
+            <strong class="mono" style="font-size:1rem;">{{.Construct.Name}}</strong>
+          </div>
+          <span class="status-badge status-{{.Construct.Status}} mono">
+            {{.Construct.Status}}{{if gt .Construct.LastLatencyMS 0}} // {{.Construct.LastLatencyMS}}ms{{end}}
+          </span>
+        </div>
+
+        <p style="margin:0; color:var(--text-muted);">{{.Construct.Description}}</p>
+
+        {{if .Construct.StackTags}}
+        <div class="tag-cloud mono" style="margin-bottom:0;">
+          {{range .Construct.StackTags}}<span class="tag-chip">{{.}}</span>{{end}}
+        </div>
+        {{end}}
+
+        <div>
+          {{sparklineSVG .SparkPoints}}
+        </div>
+
+        <div class="mono" style="display:flex; justify-content:space-between; font-size:0.78rem;">
+          <span>
+            {{if .Construct.RepoURL}}<a href="{{.Construct.RepoURL}}" target="_blank" rel="noopener noreferrer">[SRC]</a>{{end}}
+            {{if .Construct.LiveURL}} <a href="{{.Construct.LiveURL}}" target="_blank" rel="noopener noreferrer">[LIVE]</a>{{end}}
+          </span>
+          <span class="kv-key">SAMPLES: {{len .SparkPoints}}</span>
+        </div>
+      </article>
+      {{end}}
+    </div>
+
+    <div class="subpanel">
+      <div class="subpanel-header mono">TOPOLOGY_MAP // LIVE_NODES</div>
+      <div class="subpanel-body">
+        {{topologySVG .ConstructCards}}
+      </div>
+    </div>
+    {{else}}
+    <div class="kv-key mono">{{t .Lang "no_constructs"}}</div>
+    {{end}}
+  </div>
+</section>
+{{end}}

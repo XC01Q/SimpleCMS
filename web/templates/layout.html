@@ -1,0 +1,83 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="{{if eq .Lang "EN"}}en{{else}}ru{{end}}" data-theme="{{.DefaultTheme}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="default-theme" content="{{.DefaultTheme}}">
+  <title>{{.PageTitle}} // {{.SiteName}}</title>
+  <meta name="description" content="{{.PageDescription}}">
+  <meta property="og:title" content="{{.PageTitle}} // {{.SiteName}}">
+  <meta property="og:description" content="{{.PageDescription}}">
+  <meta property="og:type" content="{{if .OGType}}{{.OGType}}{{else}}website{{end}}">
+  {{if .CanonicalURL}}<meta property="og:url" content="{{.CanonicalURL}}">{{end}}
+  <script src="/static/js/theme-init.js"></script>
+  <link rel="stylesheet" href="/static/css/themes.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="alternate" type="application/rss+xml" title="{{.SiteName}} RSS" href="/rss.xml">
+  <script src="/static/js/htmx.min.js" defer></script>
+  <script src="/static/js/app.js" defer></script>
+</head>
+<body>
+  <div class="pcb-bg" aria-hidden="true">
+    <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+      <path class="pcb-trace" d="M0,120 H180 L220,160 H420 M120,0 V90 L160,130 V280 L210,330 H360" />
+      <path class="pcb-trace" d="M1440,140 H1220 L1170,190 H980 M1320,0 V110 L1270,160 V340" />
+      <path class="pcb-trace" d="M0,760 H210 L260,710 H520 M180,900 V790 L220,750" />
+      <path class="pcb-trace" d="M1440,780 H1180 L1120,720 H890 M1260,900 V810 L1210,760 V620" />
+      <circle class="pcb-pad" cx="420" cy="160" r="4" />
+      <circle class="pcb-pad" cx="360" cy="330" r="4" />
+      <circle class="pcb-pad" cx="980" cy="190" r="4" />
+      <circle class="pcb-pad" cx="1270" cy="340" r="4" />
+      <circle class="pcb-pad" cx="520" cy="710" r="4" />
+      <circle class="pcb-pad" cx="890" cy="720" r="4" />
+      <circle class="pcb-pad" cx="1210" cy="620" r="4" />
+    </svg>
+  </div>
+  <div class="scanline-overlay" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    {{if not .IsSetupPage}}
+    <header class="hud-bar">
+      <div class="hud-brand mono">
+        <span class="hud-dot" title="Node Online"></span>
+        <span>{{.SiteName}}</span>
+        {{if .SiteSubtitle}}<span class="kv-key">// {{.SiteSubtitle}}</span>{{end}}
+      </div>
+      <nav class="hud-nav mono" aria-label="Primary">
+        <a class="nav-pill {{if eq .ActiveNav "node"}}active{{end}}" href="/">[NODE]</a>
+        {{if .FeatureDatalogs}}
+        <a class="nav-pill {{if eq .ActiveNav "datalogs"}}active{{end}}" href="/datalogs">[DATALOGS]</a>
+        {{end}}
+        {{if .FeatureConstructs}}
+        <a class="nav-pill {{if eq .ActiveNav "constructs"}}active{{end}}" href="/constructs">[CONSTRUCTS]</a>
+        {{end}}
+        <a class="nav-pill {{if eq .ActiveNav "admin"}}active{{end}}" href="/_sysadmin">[ADMIN]</a>
+      </nav>
+      <div class="hud-controls">
+        <label for="theme-switcher" class="kv-key mono">THEME:</label>
+        <select id="theme-switcher" class="theme-select mono" aria-label="Select theme">
+          <option value="gnome-dark">gnome-dark</option>
+          <option value="blueprint-cyan">blueprint-cyan</option>
+          <option value="gits-phosphor">gits-phosphor</option>
+          <option value="dedsec-crimson">dedsec-crimson</option>
+          <option value="night-city">night-city</option>
+        </select>
+      </div>
+    </header>
+    {{end}}
+
+    <main>
+      {{template "content" .}}
+    </main>
+
+    <footer class="footer-bar mono">
+      <span>SimpleCMS // Go + SQLite (WAL) + HTMX</span>
+      <span>
+        <a href="/rss.xml">RSS</a> ·
+        <a href="/sitemap.xml">Sitemap</a> ·
+        <a href="/api/health">Health</a>
+      </span>
+    </footer>
+  </div>
+</body>
+</html>{{end}}

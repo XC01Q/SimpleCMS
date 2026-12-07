@@ -1,0 +1,18 @@
+{{define "datalog_list"}}
+{{if .Posts}}
+<div class="datalog-list">
+  {{range .Posts}}
+  <a class="datalog-item {{if and $.ActivePost (eq $.ActivePost.ID .ID)}}active{{end}}"
+     href="/datalogs/{{.Slug}}"
+     hx-get="/datalogs/{{.Slug}}"
+     hx-target="#datalog-article-container"
+     hx-push-url="true">
+    <div class="datalog-item-title mono">{{.Title}}</div>
+    <div class="datalog-item-meta mono">{{formatDate .PublishedAt}} · {{.ReadingTimeMin}}m{{if .Tags}} · {{join .Tags ", "}}{{end}}</div>
+  </a>
+  {{end}}
+</div>
+{{else}}
+<div class="kv-key mono">{{t .Lang "no_posts"}}</div>
+{{end}}
+{{end}}

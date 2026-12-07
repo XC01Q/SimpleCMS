@@ -1,0 +1,144 @@
+openapi: 3.1.0
+info:
+  title: SimpleCMS API
+  version: 0.1.0
+  description: >
+    Telemetry, interactive CLI, SSE event streams, and Prometheus metrics endpoints for SimpleCMS.
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+
+paths:
+  /api/health:
+    get:
+      summary: Node health check
+      operationId: getHealth
+      responses:
+        "200":
+          description: Node and SQLite database are healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: Database ping failed (degraded)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /api/cli:
+    post:
+      summary: Execute an interactive cyber-terminal command
+      operationId: execCLI
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [command]
+              properties:
+                command:
+                  type: string
+                  example: "theme blueprint-cyan"
+      responses:
+        "200":
+          description: Command result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CLIResponse"
+        "400":
+          description: Invalid request body
+        "404":
+          description: CLI module disabled
+        "429":
+          description: Rate limit exceeded
+
+  /api/sse/metrics:
+    get:
+      summary: Public real-time telemetry stream (SSE)
+      operationId: streamPublicMetrics
+      responses:
+        "200":
+          description: Server-Sent Events stream emitting `event: telemetry` JSON frames
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "404":
+          description: Public telemetry module disabled
+
+  /_sysadmin/sse/logs:
+    get:
+      summary: Admin real-time HTTP/domain log stream (SSE)
+      operationId: streamAdminLogs
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: Server-Sent Events stream emitting `event: log` JSON frames
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "401":
+          description: Unauthenticated session
+
+  /metrics:
+    get:
+      summary: Prometheus metrics exposition
+      operationId: getPrometheusMetrics
+      security:
+        - BearerMetricsToken: []
+      responses:
+        "200":
+          description: Prometheus text format metrics
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          description: Missing or invalid Bearer token
+        "404":
+          description: Disabled because SIMPLECMS_METRICS_TOKEN is empty
+
+components:
+  securitySchemes:
+    BearerMetricsToken:
+      type: http
+      scheme: bearer
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: simplecms_session
+
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status, version, uptime_sec, db]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        version:
+          type: string
+        uptime_sec:
+          type: integer
+          format: int64
+        db:
+          type: string
+          enum: [ok, error]
+
+    CLIResponse:
+      type: object
+      required: [output]
+      properties:
+        output:
+          type: string
+        theme:
+          type: string
+          enum: [gnome-dark, blueprint-cyan, gits-phosphor, dedsec-crimson, night-city]
+        navigate:
+          type: string

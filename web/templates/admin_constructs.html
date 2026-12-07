@@ -1,0 +1,100 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">03 // SYS_ADMIN // CONSTRUCTS_MANAGER</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  {{template "admin_nav" .}}
+
+  <div class="window-body">
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
+
+    <div class="grid-2">
+      <div class="subpanel">
+        <div class="subpanel-header mono">REGISTERED_CONSTRUCTS ({{len .Constructs}})</div>
+        <div class="subpanel-body">
+          <table class="data-table mono">
+            <thead><tr><th>NAME</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
+            <tbody>
+              {{range .Constructs}}
+              <tr>
+                <td>
+                  <a href="/_sysadmin/constructs?id={{.ID}}"><strong>{{.Name}}</strong></a>
+                  <div class="kv-key">{{join .StackTags ", "}}</div>
+                </td>
+                <td><span class="status-badge status-{{.Status}}">{{.Status}} {{.LastLatencyMS}}ms</span></td>
+                <td style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+                  {{if .HealthcheckURL}}
+                  <form method="POST" action="/_sysadmin/constructs/{{.ID}}/probe" style="margin:0;">
+                    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                    <button type="submit" class="btn btn-secondary" style="padding:0.2rem 0.45rem; font-size:0.74rem;">PROBE</button>
+                  </form>
+                  {{end}}
+                  <form method="POST" action="/_sysadmin/constructs/{{.ID}}/delete" style="margin:0;">
+                    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                    <button type="submit" class="btn btn-danger" style="padding:0.2rem 0.45rem; font-size:0.74rem;">DEL</button>
+                  </form>
+                </td>
+              </tr>
+              {{else}}
+              <tr><td colspan="3" class="kv-key">No constructs yet.</td></tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="subpanel">
+        <div class="subpanel-header mono">
+          <span>{{if .EditConstruct}}EDIT_CONSTRUCT #{{.EditConstruct.ID}}{{else}}ADD_CONSTRUCT{{end}}</span>
+          <a href="/_sysadmin/constructs">[NEW]</a>
+        </div>
+        <div class="subpanel-body">
+          <form method="POST" action="/_sysadmin/constructs/save" class="form-grid">
+            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+            <input type="hidden" name="id" value="{{if .EditConstruct}}{{.EditConstruct.ID}}{{end}}">
+
+            <div class="field">
+              <label for="c_name">Название *</label>
+              <input type="text" id="c_name" name="name" value="{{if .EditConstruct}}{{.EditConstruct.Name}}{{end}}" required>
+            </div>
+            <div class="field">
+              <label for="c_slug">Slug</label>
+              <input type="text" id="c_slug" name="slug" value="{{if .EditConstruct}}{{.EditConstruct.Slug}}{{end}}">
+            </div>
+            <div class="field full">
+              <label for="c_desc">Описание</label>
+              <textarea id="c_desc" name="description" rows="3">{{if .EditConstruct}}{{.EditConstruct.Description}}{{end}}</textarea>
+            </div>
+            <div class="field full">
+              <label for="c_stack">Стек (через запятую)</label>
+              <input type="text" id="c_stack" name="stack_tags" value="{{if .EditConstruct}}{{join .EditConstruct.StackTags ", "}}{{end}}" placeholder="Go, SQLite, HTMX">
+            </div>
+            <div class="field">
+              <label for="c_repo">Repo URL</label>
+              <input type="url" id="c_repo" name="repo_url" value="{{if .EditConstruct}}{{.EditConstruct.RepoURL}}{{end}}">
+            </div>
+            <div class="field">
+              <label for="c_live">Live URL</label>
+              <input type="url" id="c_live" name="live_url" value="{{if .EditConstruct}}{{.EditConstruct.LiveURL}}{{end}}">
+            </div>
+            <div class="field full">
+              <label for="c_hc">Healthcheck URL (HTTP GET пинг для спарклайна)</label>
+              <input type="url" id="c_hc" name="healthcheck_url" value="{{if .EditConstruct}}{{.EditConstruct.HealthcheckURL}}{{end}}" placeholder="https://example.org/health">
+            </div>
+            <div class="field full">
+              <button type="submit" class="btn btn-success mono">[SAVE_CONSTRUCT]</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{{end}}

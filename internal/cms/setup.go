@@ -1,0 +1,254 @@
+package cms
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/simplecms/simplecms/internal/auth"
+	"github.com/simplecms/simplecms/internal/config"
+	"github.com/simplecms/simplecms/internal/domain"
+)
+
+// AllowedThemes lists the 5 built-in Cyber-GNOME themes.
+var AllowedThemes = []string{
+	"gnome-dark",
+	"blueprint-cyan",
+	"gits-phosphor",
+	"dedsec-crimson",
+	"night-city",
+}
+
+// IsValidTheme returns true if theme is one of the 5 supported theme names.
+func IsValidTheme(theme string) bool {
+	for _, t := range AllowedThemes {
+		if t == theme {
+			return true
+		}
+	}
+	return false
+}
+
+// SetupInput represents the configuration submitted during initial setup.
+type SetupInput struct {
+	SiteName     string
+	SiteDomain   string
+	SiteSubtitle string
+	SiteLang     string
+	DefaultTheme string
+
+	OwnerName     string
+	OwnerRole     string
+	OwnerBio      string
+	OwnerAvatarID string
+	OwnerBannerID string
+
+	AdminUser string
+	AdminPass string
+
+	FeatureDatalogs   bool
+	FeatureConstructs bool
+	FeatureCLI        bool
+	FeatureTelemetry  bool
+	FeatureAnalytics  bool
+}
+
+// SetupService manages first-run installation and permanent lock of /setup*.
+type SetupService struct {
+	settings  domain.SettingsRepository
+	users     domain.UserRepository
+	mu        sync.Mutex
+	installed atomic.Bool
+}
+
+// NewSetupService creates a SetupService and loads initial install state if available.
+func NewSetupService(ctx context.Context, settings domain.SettingsRepository, users domain.UserRepository) *SetupService {
+	s := &SetupService{
+		settings: settings,
+		users:    users,
+	}
+	if ok, err := settings.IsInstalled(ctx); err == nil && ok {
+		s.installed.Store(true)
+	}
+	return s
+}
+
+// IsInstalled returns true once initial installation has completed.
+func (s *SetupService) IsInstalled(ctx context.Context) (bool, error) {
+	if s.installed.Load() {
+		return true, nil
+	}
+	ok, err := s.settings.IsInstalled(ctx)
+	if err != nil {
+		return false, err
+	}
+	if ok {
+		s.installed.Store(true)
+	}
+	return ok, nil
+}
+
+// CompleteSetup validates input, creates the initial admin account, persists settings, and locks setup.
+func (s *SetupService) CompleteSetup(ctx context.Context, input SetupInput) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.installed.Load() {
+		return domain.ErrLocked
+	}
+	if ok, err := s.settings.IsInstalled(ctx); err != nil {
+		return err
+	} else if ok {
+		s.installed.Store(true)
+		return domain.ErrLocked
+	}
+
+	input.SiteName = strings.TrimSpace(input.SiteName)
+	input.SiteDomain = strings.TrimSpace(input.SiteDomain)
+	input.SiteSubtitle = strings.TrimSpace(input.SiteSubtitle)
+	input.SiteLang = strings.ToUpper(strings.TrimSpace(input.SiteLang))
+	input.DefaultTheme = strings.TrimSpace(input.DefaultTheme)
+	input.OwnerName = strings.TrimSpace(input.OwnerName)
+	input.OwnerRole = strings.TrimSpace(input.OwnerRole)
+	input.OwnerBio = strings.TrimSpace(input.OwnerBio)
+	input.AdminUser = strings.TrimSpace(input.AdminUser)
+
+	if input.SiteName == "" {
+		return fmt.Errorf("%w: site name is required", domain.ErrValidation)
+	}
+	if input.AdminUser == "" || len(input.AdminUser) < 3 {
+		return fmt.Errorf("%w: admin username must be at least 3 characters", domain.ErrValidation)
+	}
+	if err := auth.ValidatePasswordStrength(input.AdminPass); err != nil {
+		return err
+	}
+	if input.DefaultTheme == "" {
+		input.DefaultTheme = "gnome-dark"
+	}
+	if !IsValidTheme(input.DefaultTheme) {
+		return fmt.Errorf("%w: invalid theme %q", domain.ErrValidation, input.DefaultTheme)
+	}
+	if input.SiteLang != "RU" && input.SiteLang != "EN" {
+		input.SiteLang = "RU"
+	}
+	if input.OwnerName == "" {
+		input.OwnerName = input.AdminUser
+	}
+
+	hash, err := auth.HashPassword(input.AdminPass)
+	if err != nil {
+		return err
+	}
+
+	userCount, err := s.users.Count(ctx)
+	if err != nil {
+		return err
+	}
+	if userCount == 0 {
+		if err := s.users.Create(ctx, &domain.User{
+			Username:     input.AdminUser,
+			PasswordHash: hash,
+			Role:         "admin",
+		}); err != nil {
+			return err
+		}
+	}
+
+	settingsMap := map[string]string{
+		"site_name":          input.SiteName,
+		"site_domain":        input.SiteDomain,
+		"site_subtitle":      input.SiteSubtitle,
+		"site_lang":          input.SiteLang,
+		"default_theme":      input.DefaultTheme,
+		"owner_name":         input.OwnerName,
+		"owner_role":         input.OwnerRole,
+		"owner_bio":          input.OwnerBio,
+		"owner_avatar_id":    strings.TrimSpace(input.OwnerAvatarID),
+		"owner_banner_id":    strings.TrimSpace(input.OwnerBannerID),
+		"feature_datalogs":   strconv.FormatBool(input.FeatureDatalogs),
+		"feature_constructs": strconv.FormatBool(input.FeatureConstructs),
+		"feature_cli":        strconv.FormatBool(input.FeatureCLI),
+		"feature_telemetry":  strconv.FormatBool(input.FeatureTelemetry),
+		"feature_analytics":  strconv.FormatBool(input.FeatureAnalytics),
+		"is_installed":       "true",
+	}
+
+	if err := s.settings.SetMany(ctx, settingsMap); err != nil {
+		return err
+	}
+
+	s.installed.Store(true)
+	return nil
+}
+
+// RunHeadlessAutoSetup performs automated initial setup from environment variables if enabled.
+func (s *SetupService) RunHeadlessAutoSetup(ctx context.Context, cfg config.Config) error {
+	if !cfg.AutoSetup {
+		return nil
+	}
+	installed, err := s.IsInstalled(ctx)
+	if err != nil {
+		return err
+	}
+	if installed {
+		return nil
+	}
+	if cfg.AutoAdminUser == "" || cfg.AutoAdminPass == "" {
+		return fmt.Errorf("%w: SIMPLECMS_ADMIN_USER and SIMPLECMS_ADMIN_PASS are required when SIMPLECMS_AUTO_SETUP=true", domain.ErrValidation)
+	}
+	siteName := cfg.AutoSiteName
+	if siteName == "" {
+		siteName = "SimpleCMS"
+	}
+
+	return s.CompleteSetup(ctx, SetupInput{
+		SiteName:          siteName,
+		SiteDomain:        cfg.BaseURL,
+		SiteSubtitle:      "Cyber-Terminal Node",
+		SiteLang:          "RU",
+		DefaultTheme:      "gnome-dark",
+		OwnerName:         cfg.AutoAdminUser,
+		OwnerRole:         "Operator",
+		AdminUser:         cfg.AutoAdminUser,
+		AdminPass:         cfg.AutoAdminPass,
+		FeatureDatalogs:   true,
+		FeatureConstructs: true,
+		FeatureCLI:        true,
+		FeatureTelemetry:  true,
+		FeatureAnalytics:  true,
+	})
+}
+
+// SetupGuardMiddleware redirects to /setup before installation and locks /setup* with 404 after installation.
+func (s *SetupService) SetupGuardMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		installed, err := s.IsInstalled(r.Context())
+		if err != nil {
+			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+			return
+		}
+
+		isSetupRoute := path == "/setup" || strings.HasPrefix(path, "/setup/")
+
+		if installed {
+			if isSetupRoute {
+				http.NotFound(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		if isSetupRoute || path == "/api/health" || strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/media/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		http.Redirect(w, r, "/setup", http.StatusFound)
+	})
+}

@@ -1,0 +1,88 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">03 // SYS_ADMIN // RUNTIME_SETTINGS</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  {{template "admin_nav" .}}
+
+  <div class="window-body">
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
+
+    <form method="POST" action="/_sysadmin/settings" class="form-grid">
+      <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+
+      <div class="field">
+        <label for="s_site_name">Название сайта</label>
+        <input type="text" id="s_site_name" name="site_name" value="{{index .Settings "site_name"}}" required>
+      </div>
+      <div class="field">
+        <label for="s_site_domain">Домен / Base URL</label>
+        <input type="text" id="s_site_domain" name="site_domain" value="{{index .Settings "site_domain"}}">
+      </div>
+      <div class="field">
+        <label for="s_site_subtitle">Подзаголовок</label>
+        <input type="text" id="s_site_subtitle" name="site_subtitle" value="{{index .Settings "site_subtitle"}}">
+      </div>
+      <div class="field">
+        <label for="s_site_lang">Язык</label>
+        <select id="s_site_lang" name="site_lang">
+          <option value="RU" {{if eq (index .Settings "site_lang") "RU"}}selected{{end}}>RU</option>
+          <option value="EN" {{if eq (index .Settings "site_lang") "EN"}}selected{{end}}>EN</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="s_owner_name">Имя владельца</label>
+        <input type="text" id="s_owner_name" name="owner_name" value="{{index .Settings "owner_name"}}">
+      </div>
+      <div class="field">
+        <label for="s_owner_role">Роль / Стек</label>
+        <input type="text" id="s_owner_role" name="owner_role" value="{{index .Settings "owner_role"}}">
+      </div>
+      <div class="field full">
+        <label for="s_owner_bio">Био владельца</label>
+        <textarea id="s_owner_bio" name="owner_bio" rows="3">{{index .Settings "owner_bio"}}</textarea>
+      </div>
+      <div class="field">
+        <label for="s_avatar_id">Avatar Media ID</label>
+        <input type="text" id="s_avatar_id" name="owner_avatar_id" value="{{index .Settings "owner_avatar_id"}}">
+      </div>
+      <div class="field">
+        <label for="s_banner_id">Banner Media ID</label>
+        <input type="text" id="s_banner_id" name="owner_banner_id" value="{{index .Settings "owner_banner_id"}}">
+      </div>
+
+      <div class="field full">
+        <label for="s_theme">Тема по умолчанию</label>
+        <select id="s_theme" name="default_theme">
+          {{range .AllowedThemes}}
+          <option value="{{.}}" {{if eq (index $.Settings "default_theme") .}}selected{{end}}>{{.}}</option>
+          {{end}}
+        </select>
+      </div>
+
+      <div class="field full">
+        <label>Модули (Feature Flags)</label>
+        <div class="checkbox-row">
+          <label class="check-pill"><input type="checkbox" name="feature_datalogs" value="true" {{if ne (index .Settings "feature_datalogs") "false"}}checked{{end}}><span>01_DATALOGS</span></label>
+          <label class="check-pill"><input type="checkbox" name="feature_constructs" value="true" {{if ne (index .Settings "feature_constructs") "false"}}checked{{end}}><span>02_CONSTRUCTS</span></label>
+          <label class="check-pill"><input type="checkbox" name="feature_cli" value="true" {{if ne (index .Settings "feature_cli") "false"}}checked{{end}}><span>CLI</span></label>
+          <label class="check-pill"><input type="checkbox" name="feature_telemetry" value="true" {{if ne (index .Settings "feature_telemetry") "false"}}checked{{end}}><span>Telemetry HUD</span></label>
+          <label class="check-pill"><input type="checkbox" name="feature_analytics" value="true" {{if ne (index .Settings "feature_analytics") "false"}}checked{{end}}><span>Privacy Analytics</span></label>
+        </div>
+      </div>
+
+      <div class="field full">
+        <button type="submit" class="btn btn-success mono">[SAVE_SETTINGS]</button>
+      </div>
+    </form>
+  </div>
+</section>
+{{end}}

@@ -244,7 +244,7 @@ func (s *SetupService) SetupGuardMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		if isSetupRoute || path == "/api/health" || strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/media/") {
+		if isSetupRoute || path == "/api/health" || path == "/favicon.ico" || strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/media/") {
 			next.ServeHTTP(w, r)
 			return
 		}

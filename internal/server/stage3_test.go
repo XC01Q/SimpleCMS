@@ -50,11 +50,16 @@ func TestSetupPublicPagesCLISeoAndEmbeddedStatic(t *testing.T) {
 		t.Fatalf("expected 302 -> /setup before install, got %d (%s)", recHomePre.Code, recHomePre.Header().Get("Location"))
 	}
 
-	// 2. Embedded static assets accessible before setup
+	// 2. Embedded static assets & favicon accessible before setup (must not redirect to /setup and overwrite CSRF)
 	recCSS := httptest.NewRecorder()
 	h.ServeHTTP(recCSS, httptest.NewRequest(http.MethodGet, "/static/css/themes.css", nil))
 	if recCSS.Code != http.StatusOK || !strings.Contains(recCSS.Body.String(), "gnome-dark") {
 		t.Fatalf("expected embedded themes.css 200 OK, got %d", recCSS.Code)
+	}
+	recFav := httptest.NewRecorder()
+	h.ServeHTTP(recFav, httptest.NewRequest(http.MethodGet, "/favicon.ico", nil))
+	if recFav.Code != http.StatusOK {
+		t.Fatalf("expected /favicon.ico 200 OK before setup, got %d", recFav.Code)
 	}
 
 	// 3. GET /setup returns form + CSRF token & cookie

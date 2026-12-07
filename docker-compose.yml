@@ -42,6 +42,18 @@ services:
       simplecms:
         condition: service_healthy
 
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: simplecms-cloudflared
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN:-}"
+    depends_on:
+      simplecms:
+        condition: service_healthy
+
 volumes:
   simplecms_data:
   caddy_data:

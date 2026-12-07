@@ -16,6 +16,14 @@ type Config struct {
 	BaseURL             string
 	SecureCookies       bool
 	HealthcheckInterval time.Duration
+	Secret              string
+
+	// Cloudflare & Turnstile
+	CloudflareMode           string
+	CloudflareOriginLock     bool
+	CloudflareTrustedProxies string
+	TurnstileSiteKey         string
+	TurnstileSecret          string
 
 	// Headless auto-setup options
 	AutoSetup     bool
@@ -32,9 +40,15 @@ func Load() Config {
 		MediaDir:            getEnv("SIMPLECMS_MEDIA_DIR", "./data/media"),
 		MetricsToken:        getEnv("SIMPLECMS_METRICS_TOKEN", ""),
 		BaseURL:             strings.TrimRight(getEnv("SIMPLECMS_BASE_URL", "http://localhost:8080"), "/"),
-		SecureCookies:       getEnvBool("SIMPLECMS_SECURE_COOKIES", false),
-		HealthcheckInterval: getEnvDuration("SIMPLECMS_HEALTHCHECK_INTERVAL", 5*time.Minute),
-		AutoSetup:           getEnvBool("SIMPLECMS_AUTO_SETUP", false),
+		SecureCookies:            getEnvBool("SIMPLECMS_SECURE_COOKIES", false),
+		HealthcheckInterval:      getEnvDuration("SIMPLECMS_HEALTHCHECK_INTERVAL", 5*time.Minute),
+		Secret:                   getEnv("SIMPLECMS_SECRET", ""),
+		CloudflareMode:           strings.ToLower(getEnv("SIMPLECMS_CF_MODE", "off")),
+		CloudflareOriginLock:     getEnvBool("SIMPLECMS_CF_ORIGIN_LOCK", false),
+		CloudflareTrustedProxies: getEnv("SIMPLECMS_TRUSTED_PROXIES", "127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8"),
+		TurnstileSiteKey:         getEnv("SIMPLECMS_TURNSTILE_SITEKEY", ""),
+		TurnstileSecret:          getEnv("SIMPLECMS_TURNSTILE_SECRET", ""),
+		AutoSetup:                getEnvBool("SIMPLECMS_AUTO_SETUP", false),
 		AutoAdminUser:       getEnv("SIMPLECMS_ADMIN_USER", ""),
 		AutoAdminPass:       getEnv("SIMPLECMS_ADMIN_PASS", ""),
 		AutoSiteName:        getEnv("SIMPLECMS_SITE_NAME", "SimpleCMS"),

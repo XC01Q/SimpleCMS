@@ -5,8 +5,18 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
+
+var customIPResolver atomic.Value // holds func(*http.Request) string
+
+// SetClientIPResolver installs a global client IP extractor (e.g., Cloudflare-aware resolver).
+func SetClientIPResolver(fn func(*http.Request) string) {
+	if fn != nil {
+		customIPResolver.Store(fn)
+	}
+}
 
 type bucket struct {
 	tokens   float64
@@ -95,8 +105,13 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	})
 }
 
-// ClientIP extracts the client IP from RemoteAddr (or X-Real-IP / X-Forwarded-For only if needed).
+// ClientIP extracts the client IP using the configured resolver or RemoteAddr fallback.
 func ClientIP(r *http.Request) string {
+	if v := customIPResolver.Load(); v != nil {
+		if fn, ok := v.(func(*http.Request) string); ok && fn != nil {
+			return fn(r)
+		}
+	}
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
 	if err == nil && host != "" {
 		return host

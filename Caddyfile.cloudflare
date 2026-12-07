@@ -1,0 +1,23 @@
+{$SIMPLECMS_DOMAIN:localhost} {
+	encode zstd gzip
+
+	# Origin TLS via Cloudflare Origin Certificate (when mounted at /etc/caddy/certs)
+	tls /etc/caddy/certs/origin.pem /etc/caddy/certs/origin.key
+
+	# Disable response buffering for Server-Sent Events (SSE)
+	@sse {
+		path /api/sse/* /_sysadmin/sse/*
+	}
+	reverse_proxy @sse simplecms:8080 {
+		flush_interval -1
+		header_up CF-Connecting-IP {http.request.header.CF-Connecting-IP}
+		header_up CF-Ray {http.request.header.CF-Ray}
+		header_up CF-IPCountry {http.request.header.CF-IPCountry}
+	}
+
+	reverse_proxy simplecms:8080 {
+		header_up CF-Connecting-IP {http.request.header.CF-Connecting-IP}
+		header_up CF-Ray {http.request.header.CF-Ray}
+		header_up CF-IPCountry {http.request.header.CF-IPCountry}
+	}
+}

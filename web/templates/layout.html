@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="default-theme" content="{{.DefaultTheme}}">
+  <meta name="default-anim" content="{{if .DefaultAnimations}}{{.DefaultAnimations}}{{else}}on{{end}}">
   <title>{{if .FullTitle}}{{.FullTitle}}{{else}}{{.PageTitle}} // {{.SiteName}}{{end}}</title>
   {{if .PageDescription}}<meta name="description" content="{{.PageDescription}}">{{end}}
   {{if .CanonicalURL}}<link rel="canonical" href="{{.CanonicalURL}}">{{end}}
@@ -40,6 +41,7 @@
   <script src="/static/js/theme-init.js"></script>
   <link rel="stylesheet" href="/static/css/themes.css">
   <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="/static/css/anim.css">
   <link rel="alternate" type="application/rss+xml" title="{{.SiteName}} RSS" href="/rss.xml">
   <link rel="alternate" type="application/atom+xml" title="{{.SiteName}} Atom" href="/atom.xml">
   {{range .JSONLDScripts}}
@@ -47,12 +49,13 @@
   {{end}}
   <script src="/static/js/htmx.min.js" defer></script>
   <script src="/static/js/app.js" defer></script>
+  <script src="/static/js/anim.js" defer></script>
   {{if .TurnstileAnyEnabled}}
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
   <script src="/static/js/turnstile.js" defer></script>
   {{end}}
 </head>
-<body>
+<body{{if eq .ActiveNav "admin"}} data-admin="true"{{end}}>
   <div class="pcb-bg" aria-hidden="true">
     <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
       <path class="pcb-trace" d="M0,120 H180 L220,160 H420 M120,0 V90 L160,130 V280 L210,330 H360" />
@@ -97,6 +100,7 @@
           <option value="dedsec-crimson">dedsec-crimson</option>
           <option value="night-city">night-city</option>
         </select>
+        <button id="anim-toggle" type="button" class="theme-select mono" aria-label="Toggle animations" aria-pressed="true">[ANIM: ON]</button>
       </div>
     </header>
     {{end}}

@@ -1,0 +1,225 @@
+/* SimpleCMS Cyber-GNOME Motion Layer (strictly <= 15 KB; transform/opacity/@property only) */
+@property --bg { syntax: "<color>"; inherits: true; initial-value: #161618; }
+@property --panel { syntax: "<color>"; inherits: true; initial-value: #242428; }
+@property --text { syntax: "<color>"; inherits: true; initial-value: #eeeeec; }
+@property --accent { syntax: "<color>"; inherits: true; initial-value: #3584e4; }
+
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+}
+::view-transition-old(root) { animation: vtOut 0.16s ease forwards; }
+::view-transition-new(root) { animation: vtIn 0.2s ease forwards; }
+@keyframes vtOut { to { opacity: 0; transform: translateY(-4px); } }
+@keyframes vtIn { from { opacity: 0; transform: translateY(4px); } }
+
+html[data-anim="on"] body {
+  transition: background-color 0.28s ease, color 0.28s ease;
+}
+
+.window, .subpanel, .construct-card, .stat-card, .btn, .nav-pill, .datalog-item {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease, box-shadow 0.24s ease, opacity 0.2s ease;
+}
+
+/* Stagger entrance (non-blocking, transform + opacity only) */
+html[data-anim="on"]:not([data-admin="true"]) .subpanel,
+html[data-anim="on"]:not([data-admin="true"]) .construct-card,
+html[data-anim="on"]:not([data-admin="true"]) .stat-card {
+  animation: scPanelIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+html[data-anim="on"]:not([data-admin="true"]) .subpanel:nth-child(2),
+html[data-anim="on"]:not([data-admin="true"]) .construct-card:nth-child(2),
+html[data-anim="on"]:not([data-admin="true"]) .stat-card:nth-child(2) { animation-delay: 45ms; }
+html[data-anim="on"]:not([data-admin="true"]) .subpanel:nth-child(3),
+html[data-anim="on"]:not([data-admin="true"]) .construct-card:nth-child(3),
+html[data-anim="on"]:not([data-admin="true"]) .stat-card:nth-child(3) { animation-delay: 90ms; }
+html[data-anim="on"]:not([data-admin="true"]) .subpanel:nth-child(4),
+html[data-anim="on"]:not([data-admin="true"]) .construct-card:nth-child(4),
+html[data-anim="on"]:not([data-admin="true"]) .stat-card:nth-child(4) { animation-delay: 135ms; }
+
+@keyframes scPanelIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Boot overlay (fixed, zero CLS) */
+.sc-boot-bar {
+  position: fixed;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 900;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 0.35rem 0.85rem;
+  font-size: 0.76rem;
+  color: var(--success);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  animation: scBootFade 0.95s ease forwards;
+}
+@keyframes scBootFade {
+  0% { opacity: 0; transform: translate(-50%, -8px); }
+  18% { opacity: 1; transform: translate(-50%, 0); }
+  78% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -6px); }
+}
+
+/* Header scanline & panel corner glow */
+.window-header, .subpanel { position: relative; }
+html[data-anim="on"] body:not([data-admin="true"]) .window-header { overflow: hidden; }
+html[data-anim="on"] body:not([data-admin="true"]) .window-header::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  opacity: 0.14;
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+html[data-anim="on"] body:not([data-admin="true"]) .window:hover .window-header::after {
+  animation: scScanSweep 1.1s ease;
+}
+@keyframes scScanSweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+html[data-anim="on"] .subpanel:hover { border-color: var(--accent); }
+
+/* PCB parallax transform readiness */
+.pcb-bg svg { transition: transform 0.25s ease-out; will-change: transform; }
+
+/* Card & list hover */
+html[data-anim="on"] .construct-card:hover,
+html[data-anim="on"] .datalog-item:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+}
+
+/* Button ripple feedback */
+.btn, .nav-pill { position: relative; overflow: hidden; }
+.sc-ripple {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.35;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(0);
+  animation: scRipple 0.42s ease-out forwards;
+}
+@keyframes scRipple {
+  to { opacity: 0; transform: translate(-50%, -50%) scale(12); }
+}
+
+/* Telemetry pulse, segmented meter & SVG stroke draw-in */
+.status-online { position: relative; }
+html[data-anim="on"] .status-online::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 1px solid var(--success);
+  opacity: 0;
+  pointer-events: none;
+  animation: scOnlinePulse 2.2s ease-out infinite;
+}
+@keyframes scOnlinePulse {
+  0% { opacity: 0.7; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.16); }
+}
+
+.meter-bar { position: relative; }
+.meter-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 8px, rgba(0, 0, 0, 0.35) 8px 10px);
+  pointer-events: none;
+}
+
+html[data-anim="on"] .sparkline-svg polyline,
+html[data-anim="on"] .node-banner-fallback svg path,
+html[data-anim="on"] .wireframe-box svg polygon {
+  stroke-dasharray: 420;
+  stroke-dashoffset: 420;
+  animation: scDrawLine 0.7s ease-out forwards;
+}
+@keyframes scDrawLine {
+  to { stroke-dashoffset: 0; }
+}
+
+/* Terminal cursor & HTMX states */
+.cli-prompt::after {
+  content: "▋";
+  display: inline-block;
+  margin-left: 3px;
+  color: var(--accent);
+}
+html[data-anim="on"] .cli-prompt::after {
+  animation: scBlink 1s steps(2, start) infinite;
+}
+@keyframes scBlink { 50% { opacity: 0; } }
+
+.htmx-swapping { opacity: 0; transform: translateY(4px); }
+.htmx-settling { animation: scPanelIn 0.22s ease-out; }
+
+.hud-dot.is-busy {
+  animation: scHudBusy 0.55s linear infinite alternate;
+}
+@keyframes scHudBusy {
+  from { opacity: 0.35; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1.25); }
+}
+
+/* Theme switch micro-glitch */
+html[data-anim="on"] body.sc-theme-glitch {
+  animation: scThemeGlitch 0.22s ease;
+}
+@keyframes scThemeGlitch {
+  0% { opacity: 0.85; transform: skewX(0.8deg); }
+  50% { opacity: 0.94; transform: skewX(-0.6deg); }
+  100% { opacity: 1; transform: none; }
+}
+
+/* Collapsible SEO panel & toast notifications */
+html[data-anim="on"] details.seo-panel[open] > div {
+  animation: scPanelIn 0.2s ease-out;
+}
+
+.sc-toast-stack {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  pointer-events: none;
+}
+.sc-toast {
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.76rem;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  animation: scPanelIn 0.2s ease-out;
+}
+
+/* Strict reduced-motion & HUD OFF switch */
+html[data-anim="off"] *,
+html[data-anim="off"] *::before,
+html[data-anim="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

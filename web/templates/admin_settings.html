@@ -59,12 +59,19 @@
         <input type="text" id="s_banner_id" name="owner_banner_id" value="{{index .Settings "owner_banner_id"}}">
       </div>
 
-      <div class="field full">
+      <div class="field">
         <label for="s_theme">Тема по умолчанию</label>
         <select id="s_theme" name="default_theme">
           {{range .AllowedThemes}}
           <option value="{{.}}" {{if eq (index $.Settings "default_theme") .}}selected{{end}}>{{.}}</option>
           {{end}}
+        </select>
+      </div>
+      <div class="field">
+        <label for="s_anim">Анимации интерфейса по умолчанию</label>
+        <select id="s_anim" name="default_animations">
+          <option value="on" {{if ne (index .Settings "default_animations") "off"}}selected{{end}}>on (включены)</option>
+          <option value="off" {{if eq (index .Settings "default_animations") "off"}}selected{{end}}>off (выключены)</option>
         </select>
       </div>
 

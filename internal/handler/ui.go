@@ -155,7 +155,8 @@ type SiteContext struct {
 	SiteDomain        string
 	SiteSubtitle      string
 	Lang              string
-	DefaultTheme      string
+	DefaultTheme        string
+	DefaultAnimations   string
 	OwnerName         string
 	OwnerRole         string
 	OwnerBio          string
@@ -198,6 +199,10 @@ func LoadSiteContext(ctx context.Context, settingsRepo domain.SettingsRepository
 	}
 	if !cms.IsValidTheme(sc.DefaultTheme) {
 		sc.DefaultTheme = "gnome-dark"
+	}
+	sc.DefaultAnimations = "on"
+	if strings.EqualFold(strings.TrimSpace(all["default_animations"]), "off") {
+		sc.DefaultAnimations = "off"
 	}
 
 	if mediaRepo != nil {

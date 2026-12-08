@@ -287,6 +287,7 @@ func (s *Service) Verify(ctx context.Context, token, remoteIP, expectedHostname,
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "Mozilla/5.0")
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {

@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"github.com/simplecms/simplecms/internal/cloudflare"
 	"github.com/simplecms/simplecms/internal/config"
 	"github.com/simplecms/simplecms/internal/eventbus"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
@@ -21,6 +23,16 @@ func main() {
 	slog.SetDefault(logger)
 
 	cfg := config.Load()
+
+	if len(os.Args) >= 2 && os.Args[1] == "origin-auth-token" {
+		tok := cloudflare.DeriveOriginAuthToken(cfg.Secret)
+		if tok == "" {
+			logger.Error("SIMPLECMS_SECRET is required to derive X-Origin-Auth token")
+			os.Exit(1)
+		}
+		fmt.Println(tok)
+		return
+	}
 
 	if len(os.Args) >= 3 && os.Args[1] == "turnstile" && os.Args[2] == "disable" {
 		ctx := context.Background()

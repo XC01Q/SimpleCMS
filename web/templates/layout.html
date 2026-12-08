@@ -86,7 +86,7 @@
         {{if .FeatureConstructs}}
         <a class="nav-pill {{if eq .ActiveNav "constructs"}}active{{end}}" href="/constructs">[CONSTRUCTS]</a>
         {{end}}
-        <a class="nav-pill {{if eq .ActiveNav "admin"}}active{{end}}" href="/_sysadmin">[ADMIN]</a>
+        <a class="nav-pill {{if eq .ActiveNav "admin"}}active{{end}}" href="{{.AdminPath}}">[ADMIN]</a>
       </nav>
       <div class="hud-controls">
         <label for="theme-switcher" class="kv-key mono">THEME:</label>

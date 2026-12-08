@@ -140,15 +140,13 @@ func (c *Collector) PrometheusHandler(token string) http.Handler {
 		authHdr := r.Header.Get("Authorization")
 		const prefix = "Bearer "
 		if !strings.HasPrefix(authHdr, prefix) {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="simplecms-metrics"`)
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			http.NotFound(w, r)
 			return
 		}
 
 		provided := strings.TrimPrefix(authHdr, prefix)
 		if len(provided) != len(token) || subtle.ConstantTimeCompare([]byte(provided), []byte(token)) != 1 {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="simplecms-metrics"`)
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			http.NotFound(w, r)
 			return
 		}
 

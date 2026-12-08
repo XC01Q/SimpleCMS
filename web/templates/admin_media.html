@@ -18,7 +18,7 @@
     <div class="subpanel" style="margin-bottom:1rem;">
       <div class="subpanel-header mono">UPLOAD_IMAGE (MAX 5 MB // MAGIC BYTES CHECK)</div>
       <div class="subpanel-body">
-        <form method="POST" action="/_sysadmin/media/upload" enctype="multipart/form-data" style="display:flex; flex-wrap:wrap; gap:0.85rem; align-items:center;">
+        <form method="POST" action="{{.AdminPath}}/media/upload" enctype="multipart/form-data" style="display:flex; flex-wrap:wrap; gap:0.85rem; align-items:center;">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <input type="file" name="file" accept="image/png,image/jpeg,image/gif" required>
           <label class="check-pill">
@@ -42,7 +42,7 @@
             <a href="/media/{{.StoredName}}" target="_blank">[ORIG]</a>
             {{if .DitheredName}} · <a href="/media/{{.DitheredName}}" target="_blank">[DITHER]</a>{{end}}
           </div>
-          <form method="POST" action="/_sysadmin/media/{{.ID}}/delete" style="margin-top:0.25rem;">
+          <form method="POST" action="{{$.AdminPath}}/media/{{.ID}}/delete" style="margin-top:0.25rem;">
             <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
             <button type="submit" class="btn btn-danger" style="width:100%; padding:0.25rem; font-size:0.75rem;">[DELETE]</button>
           </form>

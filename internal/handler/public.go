@@ -30,6 +30,7 @@ type PublicHandler struct {
 	ogGen      *seo.OGGenerator
 	notFound   *seo.NotFoundTracker
 	seoH       *SEOHandler
+	adminPath  string
 }
 
 // NewPublicHandler creates a PublicHandler.
@@ -60,9 +61,26 @@ func (h *PublicHandler) SetSEO(ogGen *seo.OGGenerator, notFound *seo.NotFoundTra
 	h.seoH = seoH
 }
 
+// SetAdminPath sets the admin route prefix rendered in layout navigation.
+func (h *PublicHandler) SetAdminPath(p string) {
+	p = strings.TrimRight(strings.TrimSpace(p), "/")
+	if p == "" {
+		p = "/_sysadmin"
+	}
+	h.adminPath = p
+}
+
+func (h *PublicHandler) adminBase() string {
+	if h.adminPath == "" {
+		return "/_sysadmin"
+	}
+	return h.adminPath
+}
+
 func (h *PublicHandler) siteContextWithSettings(r *http.Request) (SiteContext, seo.GlobalSettings) {
 	all, _ := h.settings.GetAll(r.Context())
 	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	sc.AdminPath = h.adminBase()
 	if h.turnstile != nil {
 		cliTS := h.turnstile.PublicConfig(r.Context(), "cli")
 		sc.TurnstileAnyEnabled = h.turnstile.IsAnyEnabled(r.Context())
@@ -242,6 +260,11 @@ func (h *PublicHandler) RenderErrorStatus(w http.ResponseWriter, r *http.Request
 	h.renderer.RenderPage(w, status, "error_status.html", data)
 }
 
+// RenderNotFound renders the standard styled 404 page (used both for unknown routes and disabled/locked routes).
+func (h *PublicHandler) RenderNotFound(w http.ResponseWriter, r *http.Request) {
+	h.RenderErrorStatus(w, r, http.StatusNotFound, "404 // SIGNAL_NOT_FOUND", "The requested node or path could not be located.")
+}
+
 // HandleHome renders 00 // IDENT_NODE (GET /), /{indexnow-key}.txt, or 404.
 func (h *PublicHandler) HandleHome(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
@@ -250,7 +273,7 @@ func (h *PublicHandler) HandleHome(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		h.RenderErrorStatus(w, r, http.StatusNotFound, "404 // SIGNAL_NOT_FOUND", "The requested node or path could not be located.")
+		h.RenderNotFound(w, r)
 		return
 	}
 

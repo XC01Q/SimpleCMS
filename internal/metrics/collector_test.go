@@ -39,19 +39,19 @@ func TestPrometheusHandlerAuth(t *testing.T) {
 
 	h := col.PrometheusHandler("secret-metrics-token")
 
-	// Missing / wrong token -> 401
+	// Missing / wrong token -> uniform 404 (stealth: does not leak /metrics existence or realm)
 	recNoAuth := httptest.NewRecorder()
 	h.ServeHTTP(recNoAuth, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	if recNoAuth.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 without Bearer token, got %d", recNoAuth.Code)
+	if recNoAuth.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 without Bearer token, got %d", recNoAuth.Code)
 	}
 
 	recWrong := httptest.NewRecorder()
 	reqWrong := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	reqWrong.Header.Set("Authorization", "Bearer wrong-token")
 	h.ServeHTTP(recWrong, reqWrong)
-	if recWrong.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 with wrong token, got %d", recWrong.Code)
+	if recWrong.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 with wrong token, got %d", recWrong.Code)
 	}
 
 	// Valid token -> 200 Prometheus exposition

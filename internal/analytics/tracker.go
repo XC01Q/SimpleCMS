@@ -29,9 +29,10 @@ type Tracker struct {
 	repo     domain.AnalyticsRepository
 	settings domain.SettingsRepository
 
-	ch      chan domain.AnalyticsEvent
-	dropped atomic.Int64
-	enabled atomic.Bool
+	ch        chan domain.AnalyticsEvent
+	dropped   atomic.Int64
+	enabled   atomic.Bool
+	adminPath string
 
 	saltMu   sync.Mutex
 	salt     string
@@ -63,6 +64,27 @@ func (t *Tracker) SetEnabled(v bool) {
 	t.enabled.Store(v)
 }
 
+// SetAdminPath configures the admin route prefix excluded from analytics.
+func (t *Tracker) SetAdminPath(p string) {
+	p = strings.TrimRight(strings.TrimSpace(p), "/")
+	if p == "" {
+		p = "/_sysadmin"
+	}
+	t.saltMu.Lock()
+	t.adminPath = p
+	t.saltMu.Unlock()
+}
+
+func (t *Tracker) adminBase() string {
+	t.saltMu.Lock()
+	p := t.adminPath
+	t.saltMu.Unlock()
+	if p == "" {
+		return "/_sysadmin"
+	}
+	return p
+}
+
 // Enabled reports whether analytics recording is active.
 func (t *Tracker) Enabled() bool {
 	return t.enabled.Load()
@@ -79,7 +101,7 @@ func (t *Tracker) Track(r *http.Request, isAdmin bool) {
 		return
 	}
 	path := r.URL.Path
-	if isExcludedPath(path) {
+	if isExcludedPath(path, t.adminBase()) {
 		return
 	}
 	ua := r.UserAgent()
@@ -262,8 +284,11 @@ func computeVisitorHash(salt, ip, ua string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func isExcludedPath(path string) bool {
-	if strings.HasPrefix(path, "/_sysadmin") ||
+func isExcludedPath(path, adminPrefix string) bool {
+	if adminPrefix == "" {
+		adminPrefix = "/_sysadmin"
+	}
+	if strings.HasPrefix(path, adminPrefix) ||
 		strings.HasPrefix(path, "/api/") ||
 		strings.HasPrefix(path, "/static/") ||
 		strings.HasPrefix(path, "/media/") ||

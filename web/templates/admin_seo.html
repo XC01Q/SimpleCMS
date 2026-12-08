@@ -64,7 +64,7 @@
     <section id="tab-settings" class="subpanel">
       <div class="subpanel-header mono"><span>2 // GLOBAL SEO SETTINGS</span></div>
       <div class="subpanel-body">
-        <form method="post" action="/_sysadmin/seo/settings" class="form-grid">
+        <form method="post" action="{{$.AdminPath}}/seo/settings" class="form-grid">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <div class="field">
             <label for="seo_title_template">Title Template (%title%, %site%)</label>
@@ -124,10 +124,10 @@
     <section id="tab-redirects" class="subpanel">
       <div class="subpanel-header mono">
         <span>3 // REDIRECTS (301 / 302 / 410)</span>
-        <a class="btn mono" href="/_sysadmin/seo/redirects/export">[EXPORT_CSV]</a>
+        <a class="btn mono" href="{{$.AdminPath}}/seo/redirects/export">[EXPORT_CSV]</a>
       </div>
       <div class="subpanel-body" style="display:flex; flex-direction:column; gap:0.85rem;">
-        <form method="post" action="/_sysadmin/seo/redirects/save" style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:flex-end;">
+        <form method="post" action="{{$.AdminPath}}/seo/redirects/save" style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:flex-end;">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <div class="field" style="flex:1; min-width:180px;">
             <label>From Path</label>
@@ -148,7 +148,7 @@
           <button type="submit" class="btn btn-success mono">[ADD_REDIRECT]</button>
         </form>
 
-        <form method="post" action="/_sysadmin/seo/redirects/import" enctype="multipart/form-data" style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;">
+        <form method="post" action="{{$.AdminPath}}/seo/redirects/import" enctype="multipart/form-data" style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <input type="file" name="csv_file" accept=".csv,text/csv">
           <button type="submit" class="btn mono">[IMPORT_CSV]</button>
@@ -165,7 +165,7 @@
                 <td>{{.Code}}</td>
                 <td>{{.Hits}}</td>
                 <td>
-                  <form method="post" action="/_sysadmin/seo/redirects/{{.ID}}/delete">
+                  <form method="post" action="{{$.AdminPath}}/seo/redirects/{{.ID}}/delete">
                     <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                     <button type="submit" class="btn btn-danger mono">[DEL]</button>
                   </form>
@@ -184,7 +184,7 @@
     <section id="tab-404" class="subpanel">
       <div class="subpanel-header mono">
         <span>4 // 404 MONITOR (NO PII / PRIVACY-SAFE)</span>
-        <form method="post" action="/_sysadmin/seo/404/clear">
+        <form method="post" action="{{$.AdminPath}}/seo/404/clear">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <button type="submit" class="btn btn-danger mono">[CLEAR_ALL]</button>
         </form>
@@ -200,7 +200,7 @@
                 <td>{{.Hits}}</td>
                 <td>{{if .RefererHost}}{{.RefererHost}}{{else}}-{{end}}</td>
                 <td>
-                  <form method="post" action="/_sysadmin/seo/redirects/save" style="display:flex; gap:0.35rem;">
+                  <form method="post" action="{{$.AdminPath}}/seo/redirects/save" style="display:flex; gap:0.35rem;">
                     <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                     <input type="hidden" name="from_path" value="{{.Path}}">
                     <input type="hidden" name="code" value="301">
@@ -209,7 +209,7 @@
                   </form>
                 </td>
                 <td>
-                  <form method="post" action="/_sysadmin/seo/404/dismiss">
+                  <form method="post" action="{{$.AdminPath}}/seo/404/dismiss">
                     <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                     <input type="hidden" name="path" value="{{.Path}}">
                     <button type="submit" class="btn mono">[X]</button>
@@ -229,7 +229,7 @@
     <section id="tab-sitemap" class="subpanel">
       <div class="subpanel-header mono">
         <span>5 // SITEMAP, ROBOTS &amp; INDEXNOW ({{.SiteURLCount}} URLs)</span>
-        <form method="post" action="/_sysadmin/seo/indexnow/ping">
+        <form method="post" action="{{$.AdminPath}}/seo/indexnow/ping">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <button type="submit" class="btn btn-success mono">[PING_ALL_URLS]</button>
         </form>
@@ -244,6 +244,7 @@
           {{if .GS.LLMsTxtEnabled}}<a href="/llms.txt" target="_blank" rel="noopener">/llms.txt</a>{{end}}
         </div>
         <pre class="cli-window mono" style="margin:0;">{{.RobotsPreview}}</pre>
+        <div class="kv-key mono" style="color:var(--warn);">[OPSEC] Исходящие пинги IndexNow выполняются напрямую с IP-адреса сервера к api.indexnow.org. Отключить автоматический пинг можно, очистив ключ IndexNow.</div>
         <table class="data-table mono">
           <thead><tr><th>TIME (UTC)</th><th>URLS</th><th>HTTP</th><th>RESULT</th></tr></thead>
           <tbody>
@@ -264,7 +265,7 @@
       <div class="subpanel-header mono"><span>6 // SEARCH ENGINE VERIFICATION</span></div>
       <div class="subpanel-body">
         <p class="kv-key" style="margin-top:0;">Вставьте только значение атрибута <code>content="..."</code> из HTML-тега верификации каждой консоли (и отправьте <code>{{.BaseURL}}/sitemap.xml</code>):</p>
-        <form method="post" action="/_sysadmin/seo/verify" class="form-grid">
+        <form method="post" action="{{$.AdminPath}}/seo/verify" class="form-grid">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <div class="field">
             <label for="seo_verify_google">Google Search Console (google-site-verification)</label>
@@ -290,14 +291,14 @@
     <section id="tab-cloudflare" class="subpanel">
       <div class="subpanel-header mono">
         <span>7 // CLOUDFLARE CDN CACHE PURGE</span>
-        <form method="post" action="/_sysadmin/seo/cf-purge">
+        <form method="post" action="{{$.AdminPath}}/seo/cf-purge">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <input type="hidden" name="purge_scope" value="core">
           <button type="submit" class="btn mono">[PURGE_CORE_ROUTES]</button>
         </form>
       </div>
       <div class="subpanel-body">
-        <form method="post" action="/_sysadmin/seo/cf-purge" class="form-grid">
+        <form method="post" action="{{$.AdminPath}}/seo/cf-purge" class="form-grid">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <div class="field full">
             <label for="cf_purge_urls">Paths or full URLs to purge (one per line)</label>

@@ -20,21 +20,44 @@ type RedirectService struct {
 	repo    domain.RedirectRepository
 	baseURL string
 
-	mu    sync.RWMutex
-	cache map[string]domain.Redirect
+	mu        sync.RWMutex
+	cache     map[string]domain.Redirect
+	adminPath string
 }
 
 // NewRedirectService creates a RedirectService and loads initial rules if DB is ready.
 func NewRedirectService(ctx context.Context, repo domain.RedirectRepository, baseURL string) *RedirectService {
 	s := &RedirectService{
-		repo:    repo,
-		baseURL: strings.TrimRight(baseURL, "/"),
-		cache:   make(map[string]domain.Redirect),
+		repo:      repo,
+		baseURL:   strings.TrimRight(baseURL, "/"),
+		cache:     make(map[string]domain.Redirect),
+		adminPath: "/_sysadmin",
 	}
 	if repo != nil {
 		_ = s.Refresh(ctx)
 	}
 	return s
+}
+
+// SetAdminPath sets the reserved admin route prefix that redirects may not shadow.
+func (s *RedirectService) SetAdminPath(p string) {
+	p = strings.TrimRight(strings.TrimSpace(p), "/")
+	if p == "" {
+		p = "/_sysadmin"
+	}
+	s.mu.Lock()
+	s.adminPath = p
+	s.mu.Unlock()
+}
+
+func (s *RedirectService) adminBase() string {
+	s.mu.RLock()
+	p := s.adminPath
+	s.mu.RUnlock()
+	if p == "" {
+		return "/_sysadmin"
+	}
+	return p
 }
 
 // Refresh reloads all redirect rules from SQLite into the in-memory map.
@@ -64,7 +87,7 @@ func (s *RedirectService) Upsert(ctx context.Context, fromPath, toURL string, co
 	if fromPath == "" || !strings.HasPrefix(fromPath, "/") {
 		return fmt.Errorf("%w: from_path must start with /", domain.ErrValidation)
 	}
-	if strings.HasPrefix(fromPath, "/_sysadmin") || strings.HasPrefix(fromPath, "/setup") {
+	if strings.HasPrefix(fromPath, s.adminBase()) || strings.HasPrefix(fromPath, "/setup") {
 		return fmt.Errorf("%w: cannot shadow reserved admin/setup paths", domain.ErrValidation)
 	}
 	if code != http.StatusMovedPermanently && code != http.StatusFound && code != http.StatusGone {
@@ -199,7 +222,7 @@ func (s *RedirectService) Middleware(onGone http.HandlerFunc) func(http.Handler)
 				return
 			}
 			p := normalizeRedirectPath(r.URL.Path)
-			if strings.HasPrefix(p, "/_sysadmin") || strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/static/") {
+			if strings.HasPrefix(p, s.adminBase()) || strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/static/") {
 				next.ServeHTTP(w, r)
 				return
 			}

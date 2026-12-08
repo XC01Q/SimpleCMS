@@ -30,9 +30,11 @@ type CloudflareViewData struct {
 	AdminViewData
 
 	// Block 1: Status
-	CFMode         string
-	CFOriginLock   bool
-	VisibleIP      string
+	CFMode          string
+	CFOriginLock    bool
+	OriginProtected bool
+	OriginWarning   string
+	VisibleIP       string
 	CFRay          string
 	CFIPCountry    string
 	RangesUpdated  string
@@ -73,6 +75,7 @@ type CloudflareHandler struct {
 	cfMgr      *cloudflare.Manager
 	turnstile  *turnstile.Service
 	apiBaseURL string
+	adminPath  string
 }
 
 // NewCloudflareHandler creates a CloudflareHandler.
@@ -101,6 +104,22 @@ func NewCloudflareHandler(
 // SetAPIBaseURLForTest overrides the Cloudflare API base URL for httptest-backed tests.
 func (h *CloudflareHandler) SetAPIBaseURLForTest(baseURL string) {
 	h.apiBaseURL = baseURL
+}
+
+// SetAdminPath sets the admin route prefix (default "/_sysadmin").
+func (h *CloudflareHandler) SetAdminPath(p string) {
+	p = strings.TrimRight(strings.TrimSpace(p), "/")
+	if p == "" {
+		p = "/_sysadmin"
+	}
+	h.adminPath = p
+}
+
+func (h *CloudflareHandler) adminBase() string {
+	if h.adminPath == "" {
+		return "/_sysadmin"
+	}
+	return h.adminPath
 }
 
 func (h *CloudflareHandler) newCFClient(token string) (cfapi.Client, error) {
@@ -140,6 +159,7 @@ func (h *CloudflareHandler) verifyAdminPassword(ctx context.Context, r *http.Req
 func (h *CloudflareHandler) buildViewData(r *http.Request) CloudflareViewData {
 	ctx := r.Context()
 	sc := LoadSiteContext(ctx, h.settings, nil)
+	sc.AdminPath = h.adminBase()
 	sess, user := currentSession(r)
 	var csrfTok, username string
 	if sess != nil {
@@ -160,18 +180,31 @@ func (h *CloudflareHandler) buildViewData(r *http.Request) CloudflareViewData {
 		domainVal = h.cfg.BaseURL
 	}
 
+	originProtected := h.cfMgr.IsOriginProtected()
+	var originWarning string
+	if !originProtected {
+		if !snap.OriginLock {
+			originWarning = "Cloudflare включён (" + snap.Mode + "), но Origin Lock выключен (SIMPLECMS_CF_ORIGIN_LOCK=false). Origin открыт для прямого доступа!"
+		} else if snap.Mode == cloudflare.ModeProxy && !h.cfMgr.HasOriginAuthToken() {
+			originWarning = "Включён режим proxy, но не задан SIMPLECMS_SECRET — проверка X-Origin-Auth не работает (fail-closed)!"
+		}
+	}
+
 	vd := CloudflareViewData{
 		AdminViewData: AdminViewData{
 			SiteContext: sc,
+			HeadSEO:     HeadSEO{RobotsMeta: "noindex, nofollow"},
 			PageTitle:   "03 // CLOUDFLARE",
 			ActiveNav:   "admin",
 			AdminNav:    "cloudflare",
 			CSRFToken:   csrfTok,
 			Username:    username,
 		},
-		CFMode:         snap.Mode,
-		CFOriginLock:   snap.OriginLock,
-		VisibleIP:      h.cfMgr.ClientIP(r),
+		CFMode:          snap.Mode,
+		CFOriginLock:    snap.OriginLock,
+		OriginProtected: originProtected,
+		OriginWarning:   originWarning,
+		VisibleIP:       h.cfMgr.ClientIP(r),
 		CFRay:          strings.TrimSpace(r.Header.Get("CF-Ray")),
 		CFIPCountry:    strings.TrimSpace(r.Header.Get("CF-IPCountry")),
 		RangesUpdated:  snap.LastUpdated.UTC().Format("2006-01-02 15:04 UTC"),

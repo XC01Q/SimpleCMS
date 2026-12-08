@@ -46,6 +46,31 @@ type AdminHandler struct {
 	turnstile  *turnstile.Service
 	indexNow   *seo.IndexNowService
 	cfPurgeFn  func(ctx context.Context, urls []string)
+	adminPath  string
+}
+
+var dummyPasswordHash string
+
+func init() {
+	if h, err := auth.HashPassword("simplecms-timing-equalizer-dummy-password"); err == nil {
+		dummyPasswordHash = h
+	}
+}
+
+// SetAdminPath sets the admin route prefix (default "/_sysadmin").
+func (h *AdminHandler) SetAdminPath(p string) {
+	p = strings.TrimRight(strings.TrimSpace(p), "/")
+	if p == "" {
+		p = "/_sysadmin"
+	}
+	h.adminPath = p
+}
+
+func (h *AdminHandler) adminBase() string {
+	if h.adminPath == "" {
+		return "/_sysadmin"
+	}
+	return h.adminPath
 }
 
 // NewAdminHandler creates an AdminHandler.
@@ -88,11 +113,11 @@ func (h *AdminHandler) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sess, user, err := h.authMgr.Authenticate(r)
 		if err != nil {
-			if strings.HasPrefix(r.URL.Path, "/_sysadmin/sse/") {
+			if strings.HasPrefix(r.URL.Path, h.adminBase()+"/sse/") {
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return
 			}
-			http.Redirect(w, r, "/_sysadmin/login", http.StatusFound)
+			http.Redirect(w, r, h.adminBase()+"/login", http.StatusFound)
 			return
 		}
 		ctx := context.WithValue(r.Context(), ctxSessionKey, sess)
@@ -117,6 +142,7 @@ func currentSession(r *http.Request) (*domain.Session, *domain.User) {
 
 func (h *AdminHandler) baseData(r *http.Request, adminNav, pageTitle string) AdminViewData {
 	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	sc.AdminPath = h.adminBase()
 	sess, user := currentSession(r)
 	var csrfTok, username string
 	if sess != nil {
@@ -143,10 +169,10 @@ func (h *AdminHandler) SetSEO(indexNow *seo.IndexNowService, cfPurgeFn func(ctx 
 	h.cfPurgeFn = cfPurgeFn
 }
 
-// HandleLoginGet renders the /_sysadmin/login gate.
+// HandleLoginGet renders the admin login gate.
 func (h *AdminHandler) HandleLoginGet(w http.ResponseWriter, r *http.Request) {
 	if _, _, err := h.authMgr.Authenticate(r); err == nil {
-		http.Redirect(w, r, "/_sysadmin", http.StatusFound)
+		http.Redirect(w, r, h.adminBase(), http.StatusFound)
 		return
 	}
 
@@ -161,6 +187,7 @@ func (h *AdminHandler) HandleLoginGet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	sc.AdminPath = h.adminBase()
 	if h.turnstile != nil {
 		tsCfg := h.turnstile.PublicConfig(r.Context(), "login")
 		sc.TurnstileAnyEnabled = h.turnstile.IsAnyEnabled(r.Context())
@@ -170,6 +197,7 @@ func (h *AdminHandler) HandleLoginGet(w http.ResponseWriter, r *http.Request) {
 	}
 	h.renderer.RenderPage(w, http.StatusOK, "admin_login.html", AdminViewData{
 		SiteContext: sc,
+		HeadSEO:     HeadSEO{RobotsMeta: "noindex, nofollow"},
 		PageTitle:   "Admin Login",
 		ActiveNav:   "admin",
 		CSRFToken:   tok,
@@ -188,6 +216,9 @@ func (h *AdminHandler) HandleLoginPost(w http.ResponseWriter, r *http.Request) {
 
 	user, err := h.users.GetByUsername(r.Context(), username)
 	if err != nil {
+		if dummyPasswordHash != "" {
+			_, _ = auth.VerifyPassword(password, dummyPasswordHash)
+		}
 		h.renderLoginError(w, r, "Invalid username or password")
 		return
 	}
@@ -202,13 +233,14 @@ func (h *AdminHandler) HandleLoginPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/_sysadmin", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase(), http.StatusSeeOther)
 }
 
 func (h *AdminHandler) renderLoginError(w http.ResponseWriter, r *http.Request, msg string) {
 	tok, _ := h.csrfMgr.GenerateToken()
 	_ = h.csrfMgr.SetFormCookie(r.Context(), w, tok)
 	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	sc.AdminPath = h.adminBase()
 	if h.turnstile != nil {
 		tsCfg := h.turnstile.PublicConfig(r.Context(), "login")
 		sc.TurnstileAnyEnabled = h.turnstile.IsAnyEnabled(r.Context())
@@ -218,6 +250,7 @@ func (h *AdminHandler) renderLoginError(w http.ResponseWriter, r *http.Request, 
 	}
 	h.renderer.RenderPage(w, http.StatusUnauthorized, "admin_login.html", AdminViewData{
 		SiteContext: sc,
+		HeadSEO:     HeadSEO{RobotsMeta: "noindex, nofollow"},
 		PageTitle:   "Admin Login",
 		ActiveNav:   "admin",
 		CSRFToken:   tok,
@@ -366,7 +399,7 @@ func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	http.Redirect(w, r, fmt.Sprintf("/_sysadmin/posts?id=%d&saved=1", post.ID), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/posts?id=%d&saved=1", h.adminBase(), post.ID), http.StatusSeeOther)
 }
 
 // HandlePostDelete deletes a post by ID.
@@ -392,7 +425,7 @@ func (h *AdminHandler) HandlePostDelete(w http.ResponseWriter, r *http.Request) 
 			h.cfPurgeFn(r.Context(), []string{postURL, siteBase + "/datalogs", siteBase + "/sitemap.xml"})
 		}
 	}
-	http.Redirect(w, r, "/_sysadmin/posts", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/posts", http.StatusSeeOther)
 }
 
 // HandleConstructs lists constructs and renders the construct form.
@@ -464,7 +497,7 @@ func (h *AdminHandler) HandleConstructSave(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	http.Redirect(w, r, "/_sysadmin/constructs?saved=1", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/constructs?saved=1", http.StatusSeeOther)
 }
 
 // HandleConstructProbe triggers an immediate healthcheck probe for a construct.
@@ -480,7 +513,7 @@ func (h *AdminHandler) HandleConstructProbe(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	_, _ = h.constructs.ProbeConstruct(r.Context(), c)
-	http.Redirect(w, r, "/_sysadmin/constructs", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/constructs", http.StatusSeeOther)
 }
 
 // HandleConstructDelete deletes a construct by ID.
@@ -491,7 +524,7 @@ func (h *AdminHandler) HandleConstructDelete(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	_ = h.constructs.Delete(r.Context(), id)
-	http.Redirect(w, r, "/_sysadmin/constructs", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/constructs", http.StatusSeeOther)
 }
 
 // HandleMedia renders the Media Manager gallery.
@@ -524,7 +557,7 @@ func (h *AdminHandler) HandleMediaUpload(w http.ResponseWriter, r *http.Request)
 		h.renderMediaError(w, r, err.Error())
 		return
 	}
-	http.Redirect(w, r, "/_sysadmin/media?uploaded=1", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/media?uploaded=1", http.StatusSeeOther)
 }
 
 func (h *AdminHandler) renderMediaError(w http.ResponseWriter, r *http.Request, msg string) {
@@ -542,7 +575,7 @@ func (h *AdminHandler) HandleMediaDelete(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	_ = h.media.Delete(r.Context(), id)
-	http.Redirect(w, r, "/_sysadmin/media", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/media", http.StatusSeeOther)
 }
 
 // HandleSettingsGet renders the runtime settings editor.
@@ -587,8 +620,9 @@ func (h *AdminHandler) HandleSettingsPost(w http.ResponseWriter, r *http.Request
 		"feature_datalogs":   strconv.FormatBool(r.FormValue("feature_datalogs") == "true"),
 		"feature_constructs": strconv.FormatBool(r.FormValue("feature_constructs") == "true"),
 		"feature_cli":        strconv.FormatBool(r.FormValue("feature_cli") == "true"),
-		"feature_telemetry":  strconv.FormatBool(r.FormValue("feature_telemetry") == "true"),
-		"feature_analytics":  strconv.FormatBool(analyticsEnabled),
+		"feature_telemetry":    strconv.FormatBool(r.FormValue("feature_telemetry") == "true"),
+		"feature_analytics":    strconv.FormatBool(analyticsEnabled),
+		"feature_healthchecks": strconv.FormatBool(r.FormValue("feature_healthchecks") == "true"),
 	}
 
 	if err := h.settings.SetMany(r.Context(), updates); err != nil {
@@ -599,7 +633,7 @@ func (h *AdminHandler) HandleSettingsPost(w http.ResponseWriter, r *http.Request
 		h.tracker.SetEnabled(analyticsEnabled)
 	}
 
-	http.Redirect(w, r, "/_sysadmin/settings?saved=1", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/settings?saved=1", http.StatusSeeOther)
 }
 
 // HandleBackupZip streams a full SQLite VACUUM INTO + media .zip archive.

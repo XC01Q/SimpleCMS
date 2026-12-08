@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,8 +66,14 @@ func TestHealthEndpointAndSecurityHeaders(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode health JSON: %v", err)
 	}
-	if body.Status != "ok" || body.DB != "ok" || body.Version == "" {
+	if body.Status != "ok" {
 		t.Fatalf("unexpected health body: %+v", body)
+	}
+	raw := rec.Body.String()
+	for _, leaked := range []string{"version", "uptime", "db"} {
+		if json.Valid(rec.Body.Bytes()) && (len(raw) > 0 && strings.Contains(raw, leaked)) {
+			t.Errorf("/api/health must not expose %q fingerprint: %s", leaked, raw)
+		}
 	}
 
 	select {

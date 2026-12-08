@@ -225,30 +225,41 @@ func (s *SetupService) RunHeadlessAutoSetup(ctx context.Context, cfg config.Conf
 
 // SetupGuardMiddleware redirects to /setup before installation and locks /setup* with 404 after installation.
 func (s *SetupService) SetupGuardMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path := r.URL.Path
-		installed, err := s.IsInstalled(r.Context())
-		if err != nil {
-			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-			return
-		}
+	return s.SetupGuardMiddlewareWithNotFound(nil)(next)
+}
 
-		isSetupRoute := path == "/setup" || strings.HasPrefix(path, "/setup/")
-
-		if installed {
-			if isSetupRoute {
-				http.NotFound(w, r)
+// SetupGuardMiddlewareWithNotFound delegates post-install /setup* hits to onNotFound so 404 responses match unknown paths.
+func (s *SetupService) SetupGuardMiddlewareWithNotFound(onNotFound http.HandlerFunc) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			path := r.URL.Path
+			installed, err := s.IsInstalled(r.Context())
+			if err != nil {
+				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 				return
 			}
-			next.ServeHTTP(w, r)
-			return
-		}
 
-		if isSetupRoute || path == "/api/health" || path == "/favicon.ico" || strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/media/") {
-			next.ServeHTTP(w, r)
-			return
-		}
+			isSetupRoute := path == "/setup" || strings.HasPrefix(path, "/setup/")
 
-		http.Redirect(w, r, "/setup", http.StatusFound)
-	})
+			if installed {
+				if isSetupRoute {
+					if onNotFound != nil {
+						onNotFound(w, r)
+						return
+					}
+					http.NotFound(w, r)
+					return
+				}
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			if isSetupRoute || path == "/api/health" || path == "/favicon.ico" || strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/media/") {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			http.Redirect(w, r, "/setup", http.StatusFound)
+		})
+	}
 }

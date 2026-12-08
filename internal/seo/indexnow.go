@@ -235,6 +235,7 @@ func (s *IndexNowService) SubmitNow(ctx context.Context, urls []string) (int, er
 			continue
 		}
 		req.Header.Set("Content-Type", "application/json; charset=utf-8")
+		req.Header.Set("User-Agent", "Mozilla/5.0")
 
 		resp, doErr := s.httpClient.Do(req)
 		if doErr != nil {

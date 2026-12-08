@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/analytics"
@@ -143,7 +144,23 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 			}
 		}
 		s.cfMgr = cloudflare.NewManager(cfMode, cfOriginLock, cfg.CloudflareTrustedProxies)
+		s.cfMgr.SetOriginAuthSecret(cfg.Secret)
 		auth.SetClientIPResolver(s.cfMgr.ClientIP)
+
+		if cfMode != cloudflare.ModeOff {
+			if !cfOriginLock {
+				logger.Warn("SECURITY WARNING: SIMPLECMS_CF_ORIGIN_LOCK is false while Cloudflare mode is enabled; origin is exposed to direct connections", "cf_mode", cfMode)
+			}
+			if strings.TrimSpace(cfg.Secret) == "" {
+				logger.Warn("SECURITY WARNING: SIMPLECMS_SECRET is empty while Cloudflare mode is enabled; X-Origin-Auth check is fail-closed", "cf_mode", cfMode)
+			}
+			if cfMode == cloudflare.ModeTunnel {
+				addrTrim := strings.TrimSpace(cfg.Addr)
+				if strings.HasPrefix(addrTrim, ":") || strings.HasPrefix(addrTrim, "0.0.0.0:") || strings.HasPrefix(addrTrim, "[::]:") {
+					logger.Warn("OPSEC WARNING: listening on wildcard address in Cloudflare tunnel mode; binding to 127.0.0.1:8080 or internal network is safer", "addr", cfg.Addr)
+				}
+			}
+		}
 
 		s.turnstileSvc = turnstile.NewService(cfg, settingsRepo, vault, s.auditRepo)
 		s.authMgr = auth.NewManager(sessionRepo, userRepo, settingsRepo, cfg.SecureCookies)
@@ -177,13 +194,17 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 	}
 	if s.setupSvc != nil {
 		coreHandler = AnalyticsMiddleware(s.tracker, s.settingsRepo, s.authMgr)(coreHandler)
-		coreHandler = s.setupSvc.SetupGuardMiddleware(coreHandler)
+		var notFoundFn http.HandlerFunc
+		if s.publicH != nil {
+			notFoundFn = s.publicH.RenderNotFound
+		}
+		coreHandler = s.setupSvc.SetupGuardMiddlewareWithNotFound(notFoundFn)(coreHandler)
 	}
 	if s.cfMgr != nil {
 		coreHandler = s.cfMgr.OriginLockMiddleware(coreHandler)
 	}
 	if s.settingsRepo != nil {
-		coreHandler = XRobotsMiddleware(s.settingsRepo)(coreHandler)
+		coreHandler = XRobotsMiddlewareWithAdminPath(s.settingsRepo, config.NormalizeAdminPath(s.cfg.AdminPath))(coreHandler)
 	}
 	var tsCheck func(*http.Request) bool
 	if s.turnstileSvc != nil {
@@ -239,8 +260,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /setup", setupH.HandleGet)
 	s.mux.Handle("POST /setup", setupLimiter.Middleware(s.turnstileSvc.RequireTurnstile("setup", http.HandlerFunc(setupH.HandlePost))))
 
+	adminPath := config.NormalizeAdminPath(s.cfg.AdminPath)
+	s.redirectSvc.SetAdminPath(adminPath)
+	s.tracker.SetAdminPath(adminPath)
+
 	seoH := handler.NewSEOHandler(s.cfg, s.settingsRepo, s.postSvc)
 	seoH.SetExtras(s.constructSvc, s.mediaSvc)
+	seoH.SetAdminPath(adminPath)
 	s.mux.HandleFunc("GET /rss.xml", seoH.HandleRSS)
 	s.mux.HandleFunc("GET /atom.xml", seoH.HandleAtom)
 	s.mux.HandleFunc("GET /sitemap.xml", seoH.HandleSitemap)
@@ -250,6 +276,7 @@ func (s *Server) registerRoutes() {
 
 	publicH := handler.NewPublicHandler(s.renderer, s.settingsRepo, s.postSvc, s.constructSvc, s.mediaSvc, s.collector, s.turnstileSvc)
 	publicH.SetSEO(s.ogGen, s.notFoundTrack, seoH)
+	publicH.SetAdminPath(adminPath)
 	s.publicH = publicH
 	s.mux.HandleFunc("GET /", publicH.HandleHome)
 	s.mux.HandleFunc("GET /datalogs", publicH.HandleDatalogs)
@@ -265,7 +292,7 @@ func (s *Server) registerRoutes() {
 	sseH := handler.NewSSEHandler(s.settingsRepo, s.bus, s.collector)
 	s.mux.HandleFunc("GET /api/sse/metrics", sseH.HandlePublicMetrics)
 
-	// Admin Control Center (/_sysadmin*)
+	// Admin Control Center (configurable SIMPLECMS_ADMIN_PATH)
 	loginLimiter := auth.NewRateLimiter(0.5, 8)
 	adminH := handler.NewAdminHandler(
 		s.renderer,
@@ -283,33 +310,34 @@ func (s *Server) registerRoutes() {
 		s.bus,
 		s.turnstileSvc,
 	)
+	adminH.SetAdminPath(adminPath)
 
-	s.mux.HandleFunc("GET /_sysadmin/login", adminH.HandleLoginGet)
-	s.mux.Handle("POST /_sysadmin/login", loginLimiter.Middleware(s.turnstileSvc.RequireTurnstile("login", http.HandlerFunc(adminH.HandleLoginPost))))
-	s.mux.Handle("POST /_sysadmin/logout", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleLogout))))
+	s.mux.HandleFunc("GET "+adminPath+"/login", adminH.HandleLoginGet)
+	s.mux.Handle("POST "+adminPath+"/login", loginLimiter.Middleware(s.turnstileSvc.RequireTurnstile("login", http.HandlerFunc(adminH.HandleLoginPost))))
+	s.mux.Handle("POST "+adminPath+"/logout", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleLogout))))
 
-	s.mux.Handle("GET /_sysadmin", adminH.RequireAuth(http.HandlerFunc(adminH.HandleDashboard)))
-	s.mux.Handle("GET /_sysadmin/posts", adminH.RequireAuth(http.HandlerFunc(adminH.HandlePosts)))
-	s.mux.Handle("POST /_sysadmin/posts/save", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandlePostSave))))
-	s.mux.Handle("POST /_sysadmin/posts/{id}/delete", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandlePostDelete))))
+	s.mux.Handle("GET "+adminPath, adminH.RequireAuth(http.HandlerFunc(adminH.HandleDashboard)))
+	s.mux.Handle("GET "+adminPath+"/posts", adminH.RequireAuth(http.HandlerFunc(adminH.HandlePosts)))
+	s.mux.Handle("POST "+adminPath+"/posts/save", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandlePostSave))))
+	s.mux.Handle("POST "+adminPath+"/posts/{id}/delete", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandlePostDelete))))
 
-	s.mux.Handle("GET /_sysadmin/constructs", adminH.RequireAuth(http.HandlerFunc(adminH.HandleConstructs)))
-	s.mux.Handle("POST /_sysadmin/constructs/save", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleConstructSave))))
-	s.mux.Handle("POST /_sysadmin/constructs/{id}/probe", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleConstructProbe))))
-	s.mux.Handle("POST /_sysadmin/constructs/{id}/delete", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleConstructDelete))))
+	s.mux.Handle("GET "+adminPath+"/constructs", adminH.RequireAuth(http.HandlerFunc(adminH.HandleConstructs)))
+	s.mux.Handle("POST "+adminPath+"/constructs/save", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleConstructSave))))
+	s.mux.Handle("POST "+adminPath+"/constructs/{id}/probe", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleConstructProbe))))
+	s.mux.Handle("POST "+adminPath+"/constructs/{id}/delete", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleConstructDelete))))
 
-	s.mux.Handle("GET /_sysadmin/media", adminH.RequireAuth(http.HandlerFunc(adminH.HandleMedia)))
-	s.mux.Handle("POST /_sysadmin/media/upload", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleMediaUpload))))
-	s.mux.Handle("POST /_sysadmin/media/{id}/delete", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleMediaDelete))))
+	s.mux.Handle("GET "+adminPath+"/media", adminH.RequireAuth(http.HandlerFunc(adminH.HandleMedia)))
+	s.mux.Handle("POST "+adminPath+"/media/upload", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleMediaUpload))))
+	s.mux.Handle("POST "+adminPath+"/media/{id}/delete", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleMediaDelete))))
 
-	s.mux.Handle("GET /_sysadmin/settings", adminH.RequireAuth(http.HandlerFunc(adminH.HandleSettingsGet)))
-	s.mux.Handle("POST /_sysadmin/settings", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleSettingsPost))))
+	s.mux.Handle("GET "+adminPath+"/settings", adminH.RequireAuth(http.HandlerFunc(adminH.HandleSettingsGet)))
+	s.mux.Handle("POST "+adminPath+"/settings", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleSettingsPost))))
 
-	s.mux.Handle("GET /_sysadmin/backup.zip", adminH.RequireAuth(http.HandlerFunc(adminH.HandleBackupZip)))
-	s.mux.Handle("GET /_sysadmin/export-md.zip", adminH.RequireAuth(http.HandlerFunc(adminH.HandleExportMarkdownZip)))
-	s.mux.Handle("GET /_sysadmin/sse/logs", adminH.RequireAuth(http.HandlerFunc(adminH.HandleSSELogs)))
+	s.mux.Handle("GET "+adminPath+"/backup.zip", adminH.RequireAuth(http.HandlerFunc(adminH.HandleBackupZip)))
+	s.mux.Handle("GET "+adminPath+"/export-md.zip", adminH.RequireAuth(http.HandlerFunc(adminH.HandleExportMarkdownZip)))
+	s.mux.Handle("GET "+adminPath+"/sse/logs", adminH.RequireAuth(http.HandlerFunc(adminH.HandleSSELogs)))
 
-	// Cloudflare & Turnstile Control Center (/_sysadmin/cloudflare*)
+	// Cloudflare & Turnstile Control Center
 	cfLimiter := auth.NewRateLimiter(2.0, 15)
 	s.cfHandler = handler.NewCloudflareHandler(
 		s.cfg,
@@ -321,17 +349,18 @@ func (s *Server) registerRoutes() {
 		s.cfMgr,
 		s.turnstileSvc,
 	)
-	s.mux.Handle("GET /_sysadmin/cloudflare", adminH.RequireAuth(http.HandlerFunc(s.cfHandler.HandlePage)))
-	s.mux.Handle("POST /_sysadmin/cloudflare/network", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleNetworkUpdate)))))
-	s.mux.Handle("POST /_sysadmin/cloudflare/refresh-ranges", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleRefreshRanges)))))
-	s.mux.Handle("POST /_sysadmin/cloudflare/connect", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTokenConnect)))))
-	s.mux.Handle("POST /_sysadmin/cloudflare/verify", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTokenVerify)))))
-	s.mux.Handle("POST /_sysadmin/cloudflare/disconnect", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTokenDisconnect)))))
-	s.mux.Handle("POST /_sysadmin/cloudflare/turnstile", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTurnstileSave)))))
-	s.mux.Handle("POST /_sysadmin/cloudflare/plan", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandlePlan)))))
-	s.mux.Handle("POST /_sysadmin/cloudflare/apply", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleApply)))))
+	s.cfHandler.SetAdminPath(adminPath)
+	s.mux.Handle("GET "+adminPath+"/cloudflare", adminH.RequireAuth(http.HandlerFunc(s.cfHandler.HandlePage)))
+	s.mux.Handle("POST "+adminPath+"/cloudflare/network", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleNetworkUpdate)))))
+	s.mux.Handle("POST "+adminPath+"/cloudflare/refresh-ranges", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleRefreshRanges)))))
+	s.mux.Handle("POST "+adminPath+"/cloudflare/connect", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTokenConnect)))))
+	s.mux.Handle("POST "+adminPath+"/cloudflare/verify", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTokenVerify)))))
+	s.mux.Handle("POST "+adminPath+"/cloudflare/disconnect", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTokenDisconnect)))))
+	s.mux.Handle("POST "+adminPath+"/cloudflare/turnstile", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTurnstileSave)))))
+	s.mux.Handle("POST "+adminPath+"/cloudflare/plan", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandlePlan)))))
+	s.mux.Handle("POST "+adminPath+"/cloudflare/apply", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleApply)))))
 
-	// SEO Control Center (/_sysadmin/seo*)
+	// SEO Control Center
 	adminH.SetSEO(s.indexNowSvc, func(ctx context.Context, urls []string) {
 		if s.cfHandler == nil || !s.cfHandler.IsTokenConnected(ctx) {
 			return
@@ -361,18 +390,19 @@ func (s *Server) registerRoutes() {
 		seoH,
 		s.cfHandler,
 	)
-	s.mux.Handle("GET /_sysadmin/seo", adminH.RequireAuth(http.HandlerFunc(s.seoAdminH.HandlePage)))
-	s.mux.Handle("POST /_sysadmin/seo/settings", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleSettingsSave)))))
-	s.mux.Handle("POST /_sysadmin/seo/verify", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleVerifySave)))))
-	s.mux.Handle("POST /_sysadmin/seo/redirects/save", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleRedirectSave)))))
-	s.mux.Handle("POST /_sysadmin/seo/redirects/{id}/delete", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleRedirectDelete)))))
-	s.mux.Handle("GET /_sysadmin/seo/redirects/export", adminH.RequireAuth(http.HandlerFunc(s.seoAdminH.HandleRedirectsExport)))
-	s.mux.Handle("POST /_sysadmin/seo/redirects/import", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleRedirectsImport)))))
-	s.mux.Handle("POST /_sysadmin/seo/404/dismiss", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleNotFoundDismiss)))))
-	s.mux.Handle("POST /_sysadmin/seo/404/clear", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleNotFoundClear)))))
-	s.mux.Handle("POST /_sysadmin/seo/indexnow/ping", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleIndexNowPing)))))
-	s.mux.Handle("POST /_sysadmin/seo/cf-purge", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleCFPurge)))))
-	s.mux.Handle("POST /_sysadmin/seo/preview", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandlePreview))))
+	s.seoAdminH.SetAdminPath(adminPath)
+	s.mux.Handle("GET "+adminPath+"/seo", adminH.RequireAuth(http.HandlerFunc(s.seoAdminH.HandlePage)))
+	s.mux.Handle("POST "+adminPath+"/seo/settings", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleSettingsSave)))))
+	s.mux.Handle("POST "+adminPath+"/seo/verify", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleVerifySave)))))
+	s.mux.Handle("POST "+adminPath+"/seo/redirects/save", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleRedirectSave)))))
+	s.mux.Handle("POST "+adminPath+"/seo/redirects/{id}/delete", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleRedirectDelete)))))
+	s.mux.Handle("GET "+adminPath+"/seo/redirects/export", adminH.RequireAuth(http.HandlerFunc(s.seoAdminH.HandleRedirectsExport)))
+	s.mux.Handle("POST "+adminPath+"/seo/redirects/import", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleRedirectsImport)))))
+	s.mux.Handle("POST "+adminPath+"/seo/404/dismiss", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleNotFoundDismiss)))))
+	s.mux.Handle("POST "+adminPath+"/seo/404/clear", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleNotFoundClear)))))
+	s.mux.Handle("POST "+adminPath+"/seo/indexnow/ping", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleIndexNowPing)))))
+	s.mux.Handle("POST "+adminPath+"/seo/cf-purge", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleCFPurge)))))
+	s.mux.Handle("POST "+adminPath+"/seo/preview", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandlePreview))))
 }
 
 // StartBackgroundWorkers launches headless setup (if configured), analytics batching,
@@ -389,8 +419,16 @@ func (s *Server) StartBackgroundWorkers(ctx context.Context) error {
 	if s.collector != nil {
 		s.collector.StartPublisher(ctx, 5*time.Second)
 	}
-	if s.constructSvc != nil {
-		s.constructSvc.StartHealthcheckWorker(ctx, s.cfg.HealthcheckInterval)
+	if s.constructSvc != nil && !s.cfg.DisableHealthchecks {
+		hcEnabled := true
+		if s.settingsRepo != nil {
+			if v, err := s.settingsRepo.Get(ctx, "feature_healthchecks"); err == nil && v == "false" {
+				hcEnabled = false
+			}
+		}
+		if hcEnabled {
+			s.constructSvc.StartHealthcheckWorker(ctx, s.cfg.HealthcheckInterval)
+		}
 	}
 	if s.postSvc != nil || s.sessionRepo != nil {
 		go s.runMaintenanceLoop(ctx)
@@ -441,14 +479,10 @@ func (s *Server) runMaintenanceLoop(ctx context.Context) {
 }
 
 type healthResponse struct {
-	Status    string `json:"status"`
-	Version   string `json:"version"`
-	UptimeSec int64  `json:"uptime_sec"`
-	DB        string `json:"db"`
+	Status string `json:"status"`
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	dbStatus := "ok"
 	code := http.StatusOK
 	status := "ok"
 
@@ -456,17 +490,13 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		if err := s.db.Ping(ctx); err != nil {
-			dbStatus = "error"
 			status = "degraded"
 			code = http.StatusServiceUnavailable
 		}
 	}
 
 	resp := healthResponse{
-		Status:    status,
-		Version:   Version,
-		UptimeSec: int64(time.Since(s.startedAt).Seconds()),
-		DB:        dbStatus,
+		Status: status,
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

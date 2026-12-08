@@ -26,6 +26,9 @@ func NewConstructService(repo domain.ConstructRepository, bus *eventbus.Bus) *Co
 		bus:  bus,
 		httpClient: &http.Client{
 			Timeout: 5 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 		},
 	}
 }
@@ -105,7 +108,7 @@ func (s *ConstructService) ProbeConstruct(ctx context.Context, c *domain.Constru
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "SimpleCMS-Healthcheck/1.0")
+	req.Header.Set("User-Agent", "Mozilla/5.0")
 
 	start := time.Now()
 	resp, err := s.httpClient.Do(req)

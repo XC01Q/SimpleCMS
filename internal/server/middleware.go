@@ -1,8 +1,10 @@
 package server
 
 import (
+	"bufio"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -31,6 +33,8 @@ func SecurityHeadersWithTurnstile(isTurnstileEnabled func(*http.Request) bool) f
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			h := w.Header()
+			h.Del("Server")
+			h.Del("X-Powered-By")
 			csp := defaultCSP
 			if isTurnstileEnabled != nil && isTurnstileEnabled(r) {
 				csp = turnstileCSP
@@ -92,6 +96,13 @@ func (sr *statusRecorder) Flush() {
 	if f, ok := sr.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+func (sr *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if hj, ok := sr.ResponseWriter.(http.Hijacker); ok {
+		return hj.Hijack()
+	}
+	return nil, nil, fmt.Errorf("underlying ResponseWriter does not implement http.Hijacker")
 }
 
 func (sr *statusRecorder) Unwrap() http.ResponseWriter {
@@ -169,10 +180,19 @@ func AnalyticsMiddleware(tracker *analytics.Tracker, settings domain.SettingsRep
 // XRobotsMiddleware sets X-Robots-Tag: noindex, nofollow on admin/setup/API/metrics routes
 // and globally across the site when seo_index_site == "false".
 func XRobotsMiddleware(settings domain.SettingsRepository) func(http.Handler) http.Handler {
+	return XRobotsMiddlewareWithAdminPath(settings, "/_sysadmin")
+}
+
+// XRobotsMiddlewareWithAdminPath sets X-Robots-Tag using a custom admin path prefix.
+func XRobotsMiddlewareWithAdminPath(settings domain.SettingsRepository, adminPath string) func(http.Handler) http.Handler {
+	adminPath = strings.TrimRight(strings.TrimSpace(adminPath), "/")
+	if adminPath == "" {
+		adminPath = "/_sysadmin"
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			p := r.URL.Path
-			isServicePath := strings.HasPrefix(p, "/_sysadmin") ||
+			isServicePath := strings.HasPrefix(p, adminPath) ||
 				strings.HasPrefix(p, "/setup") ||
 				strings.HasPrefix(p, "/api/") ||
 				p == "/metrics"

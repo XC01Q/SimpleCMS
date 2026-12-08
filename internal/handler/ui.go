@@ -161,11 +161,13 @@ type SiteContext struct {
 	OwnerBio          string
 	AvatarURL         string
 	BannerURL         string
-	FeatureDatalogs   bool
-	FeatureConstructs bool
-	FeatureCLI        bool
-	FeatureTelemetry  bool
-	FeatureAnalytics  bool
+	FeatureDatalogs     bool
+	FeatureConstructs   bool
+	FeatureCLI          bool
+	FeatureTelemetry    bool
+	FeatureAnalytics    bool
+	FeatureHealthchecks bool
+	AdminPath           string
 
 	TurnstileAnyEnabled bool
 	TurnstileEnabled    bool
@@ -188,9 +190,11 @@ func LoadSiteContext(ctx context.Context, settingsRepo domain.SettingsRepository
 		OwnerBio:          all["owner_bio"],
 		FeatureDatalogs:   all["feature_datalogs"] != "false",
 		FeatureConstructs: all["feature_constructs"] != "false",
-		FeatureCLI:        all["feature_cli"] != "false",
-		FeatureTelemetry:  all["feature_telemetry"] != "false",
-		FeatureAnalytics:  all["feature_analytics"] != "false",
+		FeatureCLI:          all["feature_cli"] != "false",
+		FeatureTelemetry:    all["feature_telemetry"] != "false",
+		FeatureAnalytics:    all["feature_analytics"] != "false",
+		FeatureHealthchecks: all["feature_healthchecks"] != "false",
+		AdminPath:           "/_sysadmin",
 	}
 	if !cms.IsValidTheme(sc.DefaultTheme) {
 		sc.DefaultTheme = "gnome-dark"

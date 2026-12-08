@@ -154,7 +154,8 @@
     // Admin live SSE backend log terminal
     var logTerm = document.getElementById("admin-sse-logs");
     if (logTerm && typeof EventSource !== "undefined") {
-      var logES = new EventSource("/_sysadmin/sse/logs");
+      var sseURL = logTerm.getAttribute("data-sse-url") || "/_sysadmin/sse/logs";
+      var logES = new EventSource(sseURL);
       logES.addEventListener("log", function (ev) {
         try {
           var payload = JSON.parse(ev.data);

@@ -12,6 +12,11 @@
   {{template "admin_nav" .}}
 
   <div class="window-body">
+    {{if not .OriginProtected}}
+    <div class="alert mono" style="border-color:var(--danger); color:var(--danger); margin-bottom:1rem;">
+      <strong>[ORIGIN НЕ ЗАЩИЩЁН]:</strong> {{.OriginWarning}}
+    </div>
+    {{end}}
     {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
     {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
 
@@ -19,7 +24,7 @@
     <div class="subpanel" style="margin-bottom:1rem;">
       <div class="subpanel-header mono">
         <span>1. CLOUDFLARE_STATUS</span>
-        <form method="POST" action="/_sysadmin/cloudflare/refresh-ranges" style="margin:0;">
+        <form method="POST" action="{{.AdminPath}}/cloudflare/refresh-ranges" style="margin:0;">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <button type="submit" class="btn btn-secondary mono" style="padding:0.2rem 0.55rem; font-size:0.74rem;">[REFRESH_RANGES]</button>
         </form>
@@ -51,7 +56,7 @@
           <span class="kv-key">CF_IP_RANGES:</span><span class="kv-val">{{.RangesCount}} CIDRs (updated {{.RangesUpdated}})</span>
         </div>
 
-        <form method="POST" action="/_sysadmin/cloudflare/network" class="checkbox-row" style="align-items:center;">
+        <form method="POST" action="{{.AdminPath}}/cloudflare/network" class="checkbox-row" style="align-items:center;">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <label class="mono" for="cf_mode_sel">Mode:</label>
           <select id="cf_mode_sel" name="cf_mode" class="theme-select mono">
@@ -61,7 +66,7 @@
           </select>
           <label class="check-pill">
             <input type="checkbox" name="cf_origin_lock" value="true" {{if .CFOriginLock}}checked{{end}}>
-            <span>Origin Lock (require CF-Ray + trusted peer)</span>
+            <span>Origin Lock (require X-Origin-Auth or trusted Cloudflare/Tunnel peer)</span>
           </label>
           <button type="submit" class="btn btn-secondary mono">[SAVE_NETWORK]</button>
         </form>
@@ -83,11 +88,11 @@
             <span class="kv-key">VERIFY_STATE:</span><span class="kv-val">{{.TokenStatus}}</span>
           </div>
           <div style="display:flex; gap:0.55rem; flex-wrap:wrap; margin-bottom:0.9rem;">
-            <form method="POST" action="/_sysadmin/cloudflare/verify" style="margin:0;">
+            <form method="POST" action="{{.AdminPath}}/cloudflare/verify" style="margin:0;">
               <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
               <button type="submit" class="btn mono">[VERIFY]</button>
             </form>
-            <form method="POST" action="/_sysadmin/cloudflare/disconnect" style="margin:0;">
+            <form method="POST" action="{{.AdminPath}}/cloudflare/disconnect" style="margin:0;">
               <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
               <button type="submit" class="btn btn-danger mono">[DISCONNECT]</button>
             </form>
@@ -97,7 +102,7 @@
           </p>
           {{end}}
 
-          <form method="POST" action="/_sysadmin/cloudflare/connect" class="form-grid" style="grid-template-columns:1fr;">
+          <form method="POST" action="{{.AdminPath}}/cloudflare/connect" class="form-grid" style="grid-template-columns:1fr;">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <div class="field">
               <label for="api_token">Cloudflare API Token (write-only)</label>
@@ -182,7 +187,7 @@
         </div>
         {{end}}
 
-        <form method="POST" action="/_sysadmin/cloudflare/plan" class="form-grid">
+        <form method="POST" action="{{.AdminPath}}/cloudflare/plan" class="form-grid">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
 
           <div class="field">
@@ -240,7 +245,7 @@
             </tbody>
           </table>
 
-          <form method="POST" action="/_sysadmin/cloudflare/apply" class="form-grid">
+          <form method="POST" action="{{.AdminPath}}/cloudflare/apply" class="form-grid">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" name="domain" value="{{.PlanReq.Domain}}">
             <input type="hidden" name="mode" value="{{.PlanReq.Mode}}">
@@ -274,7 +279,7 @@
           {{if .TurnstileCfg.FromEnv}}
           <div class="alert success mono">Active keys overridden by env (<code>SIMPLECMS_TURNSTILE_SITEKEY</code> / <code>SECRET</code>).</div>
           {{end}}
-          <form method="POST" action="/_sysadmin/cloudflare/turnstile" class="form-grid" style="grid-template-columns:1fr;">
+          <form method="POST" action="{{.AdminPath}}/cloudflare/turnstile" class="form-grid" style="grid-template-columns:1fr;">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <div class="field">
               <label for="ts_mode">Режим защиты</label>
@@ -311,8 +316,12 @@
       </div>
 
       <div class="subpanel">
-        <div class="subpanel-header mono">5. ORIGIN_IP_LEAK_CHECKLIST</div>
+        <div class="subpanel-header mono">5. ORIGIN_IP_LEAK_CHECKLIST &amp; FIRST-RUN OPSEC</div>
         <div class="subpanel-body">
+          <div class="kv-key mono" style="margin-bottom:0.75rem;">
+            <strong>Чеклист первого запуска:</strong> [ ] NS перенесены на Cloudflare → [ ] Файрвол провайдера / <code>DOCKER-USER</code> закрывает <code>:8080</code> (и <code>:80/:443</code> для Tunnel) → [ ] Режим <code>tunnel</code> или <code>proxy</code> + <code>SIMPLECMS_SECRET</code> + <code>X-Origin-Auth</code> активен → [ ] Выполнен <code>scripts/check-origin.sh</code>.<br>
+            См. подробнее: <code>docs/CLOUDFLARE.md</code> и <code>docs/HIDE-ORIGIN-IP.md</code>. Исходящие запросы Cloudflare API и Turnstile выполняются с IP-адреса сервера.
+          </div>
           {{if .IPLeaks}}
           <table class="data-table mono">
             <thead><tr><th>STATUS</th><th>TARGET</th><th>DETAIL &amp; FIX</th></tr></thead>

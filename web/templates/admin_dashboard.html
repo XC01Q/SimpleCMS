@@ -28,8 +28,8 @@
           </div>
 
           <div style="display:flex; flex-direction:column; gap:0.5rem;">
-            <a class="btn btn-success" href="/_sysadmin/backup.zip">[BACKUP .ZIP]</a>
-            <a class="btn btn-secondary" href="/_sysadmin/export-md.zip">[EXPORT .MD]</a>
+            <a class="btn btn-success" href="{{.AdminPath}}/backup.zip">[BACKUP .ZIP]</a>
+            <a class="btn btn-secondary" href="{{.AdminPath}}/export-md.zip">[EXPORT .MD]</a>
           </div>
         </div>
       </aside>
@@ -149,8 +149,8 @@
           <span class="status-badge status-online">LIVE</span>
         </div>
         <div class="subpanel-body">
-          <div id="admin-sse-logs" class="admin-terminal mono">
-            <div class="admin-log-line ok">[SSE] connected to /_sysadmin/sse/logs</div>
+          <div id="admin-sse-logs" class="admin-terminal mono" data-sse-url="{{.AdminPath}}/sse/logs">
+            <div class="admin-log-line ok">[SSE] connected to {{.AdminPath}}/sse/logs</div>
           </div>
         </div>
       </aside>

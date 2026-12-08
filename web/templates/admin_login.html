@@ -13,7 +13,7 @@
     <div class="alert mono">{{.Error}}</div>
     {{end}}
 
-    <form method="POST" action="/_sysadmin/login" class="form-grid" style="grid-template-columns:1fr;">
+    <form method="POST" action="{{.AdminPath}}/login" class="form-grid" style="grid-template-columns:1fr;">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
       <div class="field">
         <label for="username" class="mono">USERNAME</label>

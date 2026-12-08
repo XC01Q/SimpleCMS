@@ -263,7 +263,7 @@ func (c *HTTPClient) doJSON(ctx context.Context, method, path string, body any, 
 		}
 		req.Header.Set("Authorization", "Bearer "+c.token)
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("User-Agent", "SimpleCMS-CFAPI/1.0")
+		req.Header.Set("User-Agent", "Mozilla/5.0")
 
 		resp, err := c.httpClient.Do(req)
 		if err != nil {

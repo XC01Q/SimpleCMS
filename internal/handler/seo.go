@@ -25,6 +25,7 @@ type SEOHandler struct {
 	posts      *cms.PostService
 	constructs *cms.ConstructService
 	media      *cms.MediaService
+	adminPath  string
 }
 
 // NewSEOHandler creates an SEOHandler.
@@ -40,6 +41,22 @@ func NewSEOHandler(cfg config.Config, settings domain.SettingsRepository, posts 
 func (h *SEOHandler) SetExtras(constructs *cms.ConstructService, media *cms.MediaService) {
 	h.constructs = constructs
 	h.media = media
+}
+
+// SetAdminPath sets the admin route prefix excluded from robots.txt.
+func (h *SEOHandler) SetAdminPath(p string) {
+	p = strings.TrimRight(strings.TrimSpace(p), "/")
+	if p == "" {
+		p = "/_sysadmin"
+	}
+	h.adminPath = p
+}
+
+func (h *SEOHandler) adminBase() string {
+	if h.adminPath == "" {
+		return "/_sysadmin"
+	}
+	return h.adminPath
 }
 
 func (h *SEOHandler) baseURL(r *http.Request, sc SiteContext) string {
@@ -430,7 +447,7 @@ func (h *SEOHandler) BuildRobotsBody(r *http.Request) (string, bool) {
 	var b strings.Builder
 	b.WriteString("User-agent: *\n")
 	b.WriteString("Allow: /\n")
-	b.WriteString("Disallow: /_sysadmin\n")
+	b.WriteString("Disallow: " + h.adminBase() + "\n")
 	b.WriteString("Disallow: /setup\n")
 	b.WriteString("Disallow: /api/\n")
 	b.WriteString("Disallow: /metrics\n")

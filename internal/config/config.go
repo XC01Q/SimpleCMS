@@ -16,7 +16,9 @@ type Config struct {
 	BaseURL             string
 	SecureCookies       bool
 	HealthcheckInterval time.Duration
+	DisableHealthchecks bool
 	Secret              string
+	AdminPath           string
 
 	// Cloudflare & Turnstile
 	CloudflareMode           string
@@ -42,7 +44,9 @@ func Load() Config {
 		BaseURL:             strings.TrimRight(getEnv("SIMPLECMS_BASE_URL", "http://localhost:8080"), "/"),
 		SecureCookies:            getEnvBool("SIMPLECMS_SECURE_COOKIES", false),
 		HealthcheckInterval:      getEnvDuration("SIMPLECMS_HEALTHCHECK_INTERVAL", 5*time.Minute),
+		DisableHealthchecks:      getEnvBool("SIMPLECMS_DISABLE_HEALTHCHECKS", false),
 		Secret:                   getEnv("SIMPLECMS_SECRET", ""),
+		AdminPath:                NormalizeAdminPath(getEnv("SIMPLECMS_ADMIN_PATH", "/_sysadmin")),
 		CloudflareMode:           strings.ToLower(getEnv("SIMPLECMS_CF_MODE", "off")),
 		CloudflareOriginLock:     getEnvBool("SIMPLECMS_CF_ORIGIN_LOCK", false),
 		CloudflareTrustedProxies: getEnv("SIMPLECMS_TRUSTED_PROXIES", "127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8"),
@@ -83,4 +87,20 @@ func getEnvDuration(key string, fallback time.Duration) time.Duration {
 		}
 	}
 	return fallback
+}
+
+// NormalizeAdminPath normalizes SIMPLECMS_ADMIN_PATH into a safe leading-slash prefix (default "/_sysadmin").
+func NormalizeAdminPath(raw string) string {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return "/_sysadmin"
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	p = strings.TrimRight(p, "/")
+	if p == "" || strings.Contains(p, "..") || strings.ContainsAny(p, " ?#") {
+		return "/_sysadmin"
+	}
+	return p
 }

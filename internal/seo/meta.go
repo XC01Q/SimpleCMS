@@ -31,7 +31,7 @@ func DefaultGlobalSettings() GlobalSettings {
 	return GlobalSettings{
 		TitleTemplate: "%title% — %site%",
 		IndexSite:     true,
-		ShowGenerator: true,
+		ShowGenerator: false,
 	}
 }
 
@@ -54,8 +54,8 @@ func LoadGlobalSettings(all map[string]string) GlobalSettings {
 	gs.IndexNowKey = strings.TrimSpace(all["seo_indexnow_key"])
 	gs.LLMsTxtEnabled = all["seo_llms_txt_enabled"] == "true"
 	gs.SecurityContact = strings.TrimSpace(all["seo_security_contact"])
-	if all["seo_show_generator"] == "false" {
-		gs.ShowGenerator = false
+	if all["seo_show_generator"] == "true" {
+		gs.ShowGenerator = true
 	}
 	gs.FeedFullContent = all["seo_feed_full_content"] == "true"
 	gs.MediaNoIndex = all["seo_media_noindex"] == "true"

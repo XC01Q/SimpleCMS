@@ -25,18 +25,18 @@
               {{range .Constructs}}
               <tr>
                 <td>
-                  <a href="/_sysadmin/constructs?id={{.ID}}"><strong>{{.Name}}</strong></a>
+                  <a href="{{$.AdminPath}}/constructs?id={{.ID}}"><strong>{{.Name}}</strong></a>
                   <div class="kv-key">{{join .StackTags ", "}}</div>
                 </td>
                 <td><span class="status-badge status-{{.Status}}">{{.Status}} {{.LastLatencyMS}}ms</span></td>
                 <td style="display:flex; gap:0.35rem; flex-wrap:wrap;">
                   {{if .HealthcheckURL}}
-                  <form method="POST" action="/_sysadmin/constructs/{{.ID}}/probe" style="margin:0;">
+                  <form method="POST" action="{{$.AdminPath}}/constructs/{{.ID}}/probe" style="margin:0;">
                     <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                     <button type="submit" class="btn btn-secondary" style="padding:0.2rem 0.45rem; font-size:0.74rem;">PROBE</button>
                   </form>
                   {{end}}
-                  <form method="POST" action="/_sysadmin/constructs/{{.ID}}/delete" style="margin:0;">
+                  <form method="POST" action="{{$.AdminPath}}/constructs/{{.ID}}/delete" style="margin:0;">
                     <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                     <button type="submit" class="btn btn-danger" style="padding:0.2rem 0.45rem; font-size:0.74rem;">DEL</button>
                   </form>
@@ -53,10 +53,10 @@
       <div class="subpanel">
         <div class="subpanel-header mono">
           <span>{{if .EditConstruct}}EDIT_CONSTRUCT #{{.EditConstruct.ID}}{{else}}ADD_CONSTRUCT{{end}}</span>
-          <a href="/_sysadmin/constructs">[NEW]</a>
+          <a href="{{.AdminPath}}/constructs">[NEW]</a>
         </div>
         <div class="subpanel-body">
-          <form method="POST" action="/_sysadmin/constructs/save" class="form-grid">
+          <form method="POST" action="{{.AdminPath}}/constructs/save" class="form-grid">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" name="id" value="{{if .EditConstruct}}{{.EditConstruct.ID}}{{end}}">
 
@@ -87,6 +87,9 @@
             <div class="field full">
               <label for="c_hc">Healthcheck URL (HTTP GET пинг для спарклайна)</label>
               <input type="url" id="c_hc" name="healthcheck_url" value="{{if .EditConstruct}}{{.EditConstruct.HealthcheckURL}}{{end}}" placeholder="https://example.org/health">
+            </div>
+            <div class="field full">
+              <div class="kv-key mono" style="color:var(--warn);">[OPSEC] Исходящие HTTP-проверки (Healthcheck URL) выполняются напрямую с IP-адреса сервера без прокси. Отключить их можно в Settings или через SIMPLECMS_DISABLE_HEALTHCHECKS=true.</div>
             </div>
             <div class="field full">
               <button type="submit" class="btn btn-success mono">[SAVE_CONSTRUCT]</button>

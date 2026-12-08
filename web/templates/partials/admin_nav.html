@@ -1,17 +1,17 @@
 {{define "admin_nav"}}
 <div class="admin-nav-bar mono">
   <div class="hud-nav">
-    <a class="nav-pill {{if eq .AdminNav "dashboard"}}active{{end}}" href="/_sysadmin">[DASHBOARD]</a>
-    <a class="nav-pill {{if eq .AdminNav "posts"}}active{{end}}" href="/_sysadmin/posts">[DATALOGS]</a>
-    <a class="nav-pill {{if eq .AdminNav "constructs"}}active{{end}}" href="/_sysadmin/constructs">[CONSTRUCTS]</a>
-    <a class="nav-pill {{if eq .AdminNav "media"}}active{{end}}" href="/_sysadmin/media">[MEDIA]</a>
-    <a class="nav-pill {{if eq .AdminNav "settings"}}active{{end}}" href="/_sysadmin/settings">[SETTINGS]</a>
-    <a class="nav-pill {{if eq .AdminNav "seo"}}active{{end}}" href="/_sysadmin/seo">[SEO]</a>
-    <a class="nav-pill {{if eq .AdminNav "cloudflare"}}active{{end}}" href="/_sysadmin/cloudflare">[CLOUDFLARE]</a>
+    <a class="nav-pill {{if eq .AdminNav "dashboard"}}active{{end}}" href="{{.AdminPath}}">[DASHBOARD]</a>
+    <a class="nav-pill {{if eq .AdminNav "posts"}}active{{end}}" href="{{.AdminPath}}/posts">[DATALOGS]</a>
+    <a class="nav-pill {{if eq .AdminNav "constructs"}}active{{end}}" href="{{.AdminPath}}/constructs">[CONSTRUCTS]</a>
+    <a class="nav-pill {{if eq .AdminNav "media"}}active{{end}}" href="{{.AdminPath}}/media">[MEDIA]</a>
+    <a class="nav-pill {{if eq .AdminNav "settings"}}active{{end}}" href="{{.AdminPath}}/settings">[SETTINGS]</a>
+    <a class="nav-pill {{if eq .AdminNav "seo"}}active{{end}}" href="{{.AdminPath}}/seo">[SEO]</a>
+    <a class="nav-pill {{if eq .AdminNav "cloudflare"}}active{{end}}" href="{{.AdminPath}}/cloudflare">[CLOUDFLARE]</a>
   </div>
   <div style="display:flex; align-items:center; gap:0.6rem;">
     <span class="kv-key">SYSOP: <strong>{{.Username}}</strong></span>
-    <form method="POST" action="/_sysadmin/logout" style="margin:0;">
+    <form method="POST" action="{{.AdminPath}}/logout" style="margin:0;">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
       <button type="submit" class="btn btn-secondary mono" style="padding:0.28rem 0.65rem; font-size:0.78rem;">[LOGOUT]</button>
     </form>

@@ -42,6 +42,7 @@ type SEOAdminHandler struct {
 	indexNowLog domain.IndexNowRepository
 	seoPublic   *SEOHandler
 	cfHandler   *CloudflareHandler
+	adminPath   string
 }
 
 // NewSEOAdminHandler creates a SEOAdminHandler.
@@ -75,6 +76,21 @@ func NewSEOAdminHandler(
 	}
 }
 
+func (h *SEOAdminHandler) SetAdminPath(p string) {
+	p = strings.TrimRight(strings.TrimSpace(p), "/")
+	if p == "" {
+		p = "/_sysadmin"
+	}
+	h.adminPath = p
+}
+
+func (h *SEOAdminHandler) adminBase() string {
+	if h.adminPath == "" {
+		return "/_sysadmin"
+	}
+	return h.adminPath
+}
+
 func (h *SEOAdminHandler) actor(r *http.Request) string {
 	if _, u := currentSession(r); u != nil && u.Username != "" {
 		return u.Username
@@ -98,6 +114,7 @@ func (h *SEOAdminHandler) recordAudit(ctx context.Context, actor, action, target
 func (h *SEOAdminHandler) buildViewData(r *http.Request) SEOAdminViewData {
 	ctx := r.Context()
 	sc := LoadSiteContext(ctx, h.settings, nil)
+	sc.AdminPath = h.adminBase()
 	all, _ := h.settings.GetAll(ctx)
 	gs := seo.LoadGlobalSettings(all)
 
@@ -165,7 +182,7 @@ func (h *SEOAdminHandler) buildViewData(r *http.Request) SEOAdminViewData {
 			AllowedThemes: cms.AllowedThemes,
 		},
 		GS:               gs,
-		Audit:            seo.RunAudit(posts, constructs, gs.DefaultOGImageID),
+		Audit:            rewriteAuditAdminPath(seo.RunAudit(posts, constructs, gs.DefaultOGImageID), h.adminBase()),
 		Redirects:        redirects,
 		NotFoundList:     notFounds,
 		IndexNowLogs:     inLogs,
@@ -260,7 +277,7 @@ func (h *SEOAdminHandler) HandleSettingsSave(w http.ResponseWriter, r *http.Requ
 	}
 
 	h.recordAudit(r.Context(), h.actor(r), "seo_settings_update", "seo", "ok", "index_site="+indexSite)
-	http.Redirect(w, r, "/_sysadmin/seo?ok=SEO+settings+saved.#tab-settings", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/seo?ok=SEO+settings+saved.#tab-settings", http.StatusSeeOther)
 }
 
 // HandleVerifySave saves search engine verification meta tag codes (POST /_sysadmin/seo/verify).
@@ -277,7 +294,7 @@ func (h *SEOAdminHandler) HandleVerifySave(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	h.recordAudit(r.Context(), h.actor(r), "seo_verify_update", "seo", "ok", "updated verification tags")
-	http.Redirect(w, r, "/_sysadmin/seo?ok=Verification+codes+saved.#tab-verify", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/seo?ok=Verification+codes+saved.#tab-verify", http.StatusSeeOther)
 }
 
 // HandleRedirectSave adds or updates a 301/302/410 redirect rule (POST /_sysadmin/seo/redirects/save).
@@ -303,7 +320,7 @@ func (h *SEOAdminHandler) HandleRedirectSave(w http.ResponseWriter, r *http.Requ
 		_ = h.notFound.DeleteByPath(r.Context(), fromPath)
 	}
 	h.recordAudit(r.Context(), h.actor(r), "seo_redirect_upsert", fromPath, "ok", fmt.Sprintf("%d -> %s", code, toURL))
-	http.Redirect(w, r, "/_sysadmin/seo?ok=Redirect+rule+saved.#tab-redirects", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/seo?ok=Redirect+rule+saved.#tab-redirects", http.StatusSeeOther)
 }
 
 // HandleRedirectDelete removes a redirect rule (POST /_sysadmin/seo/redirects/{id}/delete).
@@ -322,7 +339,7 @@ func (h *SEOAdminHandler) HandleRedirectDelete(w http.ResponseWriter, r *http.Re
 		return
 	}
 	h.recordAudit(r.Context(), h.actor(r), "seo_redirect_delete", strconv.FormatInt(id, 10), "ok", "deleted")
-	http.Redirect(w, r, "/_sysadmin/seo?ok=Redirect+deleted.#tab-redirects", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/seo?ok=Redirect+deleted.#tab-redirects", http.StatusSeeOther)
 }
 
 // HandleRedirectsExport exports redirects as CSV (GET /_sysadmin/seo/redirects/export).
@@ -361,7 +378,7 @@ func (h *SEOAdminHandler) HandleRedirectsImport(w http.ResponseWriter, r *http.R
 		return
 	}
 	h.recordAudit(r.Context(), h.actor(r), "seo_redirect_import", "csv", "ok", fmt.Sprintf("imported=%d", imported))
-	http.Redirect(w, r, "/_sysadmin/seo?ok=Redirects+imported.#tab-redirects", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/seo?ok=Redirects+imported.#tab-redirects", http.StatusSeeOther)
 }
 
 // HandleNotFoundDismiss removes a single path from 404 monitor.
@@ -373,7 +390,7 @@ func (h *SEOAdminHandler) HandleNotFoundDismiss(w http.ResponseWriter, r *http.R
 			h.recordAudit(r.Context(), h.actor(r), "seo_404_dismiss", p, "ok", "dismissed")
 		}
 	}
-	http.Redirect(w, r, "/_sysadmin/seo?ok=404+entry+removed.#tab-404", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/seo?ok=404+entry+removed.#tab-404", http.StatusSeeOther)
 }
 
 // HandleNotFoundClear clears tracked 404 entries.
@@ -385,7 +402,7 @@ func (h *SEOAdminHandler) HandleNotFoundClear(w http.ResponseWriter, r *http.Req
 		}
 		h.recordAudit(r.Context(), h.actor(r), "seo_404_clear", "all", "ok", fmt.Sprintf("cleared %d entries", len(entries)))
 	}
-	http.Redirect(w, r, "/_sysadmin/seo?ok=404+monitor+cleared.#tab-404", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/seo?ok=404+monitor+cleared.#tab-404", http.StatusSeeOther)
 }
 
 // HandleIndexNowPing submits all published non-noindex URLs immediately to IndexNow.
@@ -419,7 +436,7 @@ func (h *SEOAdminHandler) HandleIndexNowPing(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	h.recordAudit(r.Context(), h.actor(r), "seo_indexnow_ping", "api.indexnow.org", "ok", fmt.Sprintf("urls=%d status=%d", len(urls), statusCode))
-	http.Redirect(w, r, "/_sysadmin/seo?ok=IndexNow+ping+submitted.#tab-sitemap", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/seo?ok=IndexNow+ping+submitted.#tab-sitemap", http.StatusSeeOther)
 }
 
 // HandleCFPurge purges URLs from Cloudflare CDN cache when a CF token is connected.
@@ -472,13 +489,31 @@ func (h *SEOAdminHandler) HandleCFPurge(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	h.recordAudit(r.Context(), h.actor(r), "seo_cf_purge", "cloudflare", "ok", fmt.Sprintf("purged=%d", len(urls)))
-	http.Redirect(w, r, "/_sysadmin/seo?ok=Cloudflare+cache+purged.#tab-cloudflare", http.StatusSeeOther)
+	http.Redirect(w, r, h.adminBase()+"/seo?ok=Cloudflare+cache+purged.#tab-cloudflare", http.StatusSeeOther)
+}
+
+func rewriteAuditAdminPath(rep seo.AuditReport, adminBase string) seo.AuditReport {
+	if adminBase == "/_sysadmin" || adminBase == "" {
+		return rep
+	}
+	for i := range rep.Issues {
+		if strings.HasPrefix(rep.Issues[i].EditURL, "/_sysadmin") {
+			rep.Issues[i].EditURL = adminBase + strings.TrimPrefix(rep.Issues[i].EditURL, "/_sysadmin")
+		}
+	}
+	for i := range rep.PriorityFixes {
+		if strings.HasPrefix(rep.PriorityFixes[i].EditURL, "/_sysadmin") {
+			rep.PriorityFixes[i].EditURL = adminBase + strings.TrimPrefix(rep.PriorityFixes[i].EditURL, "/_sysadmin")
+		}
+	}
+	return rep
 }
 
 // HandlePreview renders live Google/Twitter/Telegram snippet preview HTML partial for HTMX post editor.
 func (h *SEOAdminHandler) HandlePreview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	sc := LoadSiteContext(ctx, h.settings, nil)
+	sc.AdminPath = h.adminBase()
 	all, _ := h.settings.GetAll(ctx)
 	gs := seo.LoadGlobalSettings(all)
 	base := resolveBaseURL(r, sc.SiteDomain)

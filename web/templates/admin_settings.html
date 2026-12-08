@@ -15,7 +15,7 @@
     {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
     {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
 
-    <form method="POST" action="/_sysadmin/settings" class="form-grid">
+    <form method="POST" action="{{.AdminPath}}/settings" class="form-grid">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
 
       <div class="field">
@@ -76,6 +76,7 @@
           <label class="check-pill"><input type="checkbox" name="feature_cli" value="true" {{if ne (index .Settings "feature_cli") "false"}}checked{{end}}><span>CLI</span></label>
           <label class="check-pill"><input type="checkbox" name="feature_telemetry" value="true" {{if ne (index .Settings "feature_telemetry") "false"}}checked{{end}}><span>Telemetry HUD</span></label>
           <label class="check-pill"><input type="checkbox" name="feature_analytics" value="true" {{if ne (index .Settings "feature_analytics") "false"}}checked{{end}}><span>Privacy Analytics</span></label>
+          <label class="check-pill"><input type="checkbox" name="feature_healthchecks" value="true" {{if ne (index .Settings "feature_healthchecks") "false"}}checked{{end}}><span>Construct Healthchecks</span></label>
         </div>
       </div>
 

@@ -2,6 +2,9 @@ package cloudflare
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
@@ -10,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/crypto/hkdf"
 )
 
 const (
@@ -59,15 +64,31 @@ type StatusSnapshot struct {
 
 // Manager tracks Cloudflare IP ranges, resolves real client IPs, and enforces origin lock.
 type Manager struct {
-	mu             sync.RWMutex
-	mode           string
-	originLock     bool
-	cfNets         []netip.Prefix
-	trustedProxies []netip.Prefix
-	lastUpdated    time.Time
-	ipV4URL        string
-	ipV6URL        string
-	httpClient     *http.Client
+	mu              sync.RWMutex
+	mode            string
+	originLock      bool
+	originAuthToken string
+	cfNets          []netip.Prefix
+	trustedProxies  []netip.Prefix
+	lastUpdated     time.Time
+	ipV4URL         string
+	ipV6URL         string
+	httpClient      *http.Client
+}
+
+// DeriveOriginAuthToken deterministically derives the Caddy -> SimpleCMS X-Origin-Auth
+// shared token from SIMPLECMS_SECRET via HKDF-SHA256.
+func DeriveOriginAuthToken(secret string) string {
+	secret = strings.TrimSpace(secret)
+	if secret == "" {
+		return ""
+	}
+	r := hkdf.New(sha256.New, []byte(secret), []byte("simplecms-origin-lock-v1"), []byte("x-origin-auth"))
+	buf := make([]byte, 32)
+	if _, err := io.ReadFull(r, buf); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(buf)
 }
 
 // NewManager initializes a Cloudflare Manager with embedded default ranges.
@@ -101,12 +122,43 @@ func (m *Manager) SetEndpointsForTest(v4URL, v6URL string) {
 	m.ipV6URL = v6URL
 }
 
-// SetMode updates the active Cloudflare mode and origin lock dynamically.
+// SetConfig updates the active Cloudflare mode and origin lock dynamically.
 func (m *Manager) SetConfig(mode string, originLock bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.mode = normalizeMode(mode)
 	m.originLock = originLock
+}
+
+// SetOriginAuthSecret derives and stores the X-Origin-Auth token from SIMPLECMS_SECRET.
+func (m *Manager) SetOriginAuthSecret(secret string) {
+	tok := DeriveOriginAuthToken(secret)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.originAuthToken = tok
+}
+
+// HasOriginAuthToken reports whether an HKDF X-Origin-Auth token is active.
+func (m *Manager) HasOriginAuthToken() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.originAuthToken != ""
+}
+
+// IsOriginProtected reports whether active origin protection meets fail-closed criteria.
+func (m *Manager) IsOriginProtected() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.mode == ModeOff {
+		return true
+	}
+	if !m.originLock {
+		return false
+	}
+	if m.mode == ModeProxy && m.originAuthToken == "" {
+		return false
+	}
+	return true
 }
 
 // Snapshot returns current configuration and range refresh metadata.
@@ -153,7 +205,7 @@ func (m *Manager) fetchCIDRs(ctx context.Context, rawURL string) ([]netip.Prefix
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "SimpleCMS-CloudflareRanges/1.0")
+	req.Header.Set("User-Agent", "Mozilla/5.0")
 	resp, err := m.httpClient.Do(req)
 	if err != nil {
 		return nil, err
@@ -175,7 +227,7 @@ func (m *Manager) fetchCIDRs(ctx context.Context, rawURL string) ([]netip.Prefix
 	return nets, nil
 }
 
-// ClientIP resolves the real visitor IP while preventing CF-Connecting-IP spoofing from untrusted peers.
+// ClientIP resolves the real visitor IP while preventing header spoofing from untrusted peers.
 func (m *Manager) ClientIP(r *http.Request) string {
 	remoteAddr, ok := parseRemoteIP(r.RemoteAddr)
 	if !ok {
@@ -184,31 +236,69 @@ func (m *Manager) ClientIP(r *http.Request) string {
 
 	m.mu.RLock()
 	mode := m.mode
-	trusted := m.isTrustedPeerLocked(remoteAddr)
+	lock := m.originLock
+	isCF := m.isCloudflareIPLocked(remoteAddr)
+	isProxy := m.isTrustedProxyLocked(remoteAddr)
+	authTok := m.originAuthToken
 	m.mu.RUnlock()
 
-	if mode == ModeOff || !trusted {
+	switch mode {
+	case ModeOff:
+		if isProxy {
+			if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+				first := strings.TrimSpace(strings.Split(xff, ",")[0])
+				if parsed, err := netip.ParseAddr(first); err == nil {
+					return parsed.Unmap().String()
+				}
+			}
+		}
+		return remoteAddr.String()
+
+	case ModeProxy:
+		trusted := isCF || (isProxy && (!lock || validOriginToken(r.Header.Get("X-Origin-Auth"), authTok)))
+		if !trusted {
+			return remoteAddr.String()
+		}
+		if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
+			if parsed, err := netip.ParseAddr(cfIP); err == nil {
+				return parsed.Unmap().String()
+			}
+		}
+		return remoteAddr.String()
+
+	case ModeTunnel:
+		if !isProxy {
+			return remoteAddr.String()
+		}
+		if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
+			if parsed, err := netip.ParseAddr(cfIP); err == nil {
+				return parsed.Unmap().String()
+			}
+		}
+		return remoteAddr.String()
+
+	default:
 		return remoteAddr.String()
 	}
+}
 
-	if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
-		if parsed, err := netip.ParseAddr(cfIP); err == nil {
-			return parsed.Unmap().String()
-		}
+func validOriginToken(provided, expected string) bool {
+	if expected == "" {
+		return false
 	}
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		first := strings.TrimSpace(strings.Split(xff, ",")[0])
-		if parsed, err := netip.ParseAddr(first); err == nil {
-			return parsed.Unmap().String()
-		}
+	provided = strings.TrimSpace(provided)
+	if len(provided) != len(expected) {
+		return false
 	}
-	return remoteAddr.String()
+	return subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
 }
 
 // OriginLockMiddleware blocks direct-to-origin traffic when mode != "off" and OriginLock is enabled.
+// /api/health bypasses the lock exclusively on loopback addresses (local container healthchecks).
 func (m *Manager) OriginLockMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/health" {
+		remoteAddr, ok := parseRemoteIP(r.RemoteAddr)
+		if r.URL.Path == "/api/health" && ok && remoteAddr.IsLoopback() {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -216,13 +306,27 @@ func (m *Manager) OriginLockMiddleware(next http.Handler) http.Handler {
 		m.mu.RLock()
 		mode := m.mode
 		lock := m.originLock
-		remoteAddr, ok := parseRemoteIP(r.RemoteAddr)
-		trusted := ok && m.isTrustedPeerLocked(remoteAddr)
+		isCF := ok && m.isCloudflareIPLocked(remoteAddr)
+		isProxy := ok && m.isTrustedProxyLocked(remoteAddr)
+		authTok := m.originAuthToken
 		m.mu.RUnlock()
 
 		if mode != ModeOff && lock {
-			if !trusted || strings.TrimSpace(r.Header.Get("CF-Ray")) == "" {
-				http.Error(w, "Direct origin access forbidden", http.StatusForbidden)
+			allowed := false
+			switch mode {
+			case ModeProxy:
+				allowed = isCF || (isProxy && validOriginToken(r.Header.Get("X-Origin-Auth"), authTok))
+			case ModeTunnel:
+				allowed = isProxy
+			}
+			if !allowed {
+				if hj, canHijack := w.(http.Hijacker); canHijack {
+					if conn, _, err := hj.Hijack(); err == nil {
+						_ = conn.Close()
+						return
+					}
+				}
+				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 				return
 			}
 		}
@@ -231,13 +335,18 @@ func (m *Manager) OriginLockMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func (m *Manager) isTrustedPeerLocked(ip netip.Addr) bool {
+func (m *Manager) isCloudflareIPLocked(ip netip.Addr) bool {
 	ip = ip.Unmap()
 	for _, p := range m.cfNets {
 		if p.Contains(ip) {
 			return true
 		}
 	}
+	return false
+}
+
+func (m *Manager) isTrustedProxyLocked(ip netip.Addr) bool {
+	ip = ip.Unmap()
 	for _, p := range m.trustedProxies {
 		if p.Contains(ip) {
 			return true

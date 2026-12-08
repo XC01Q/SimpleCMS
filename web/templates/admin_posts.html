@@ -20,13 +20,13 @@
       <aside class="subpanel">
         <div class="subpanel-header mono">
           <span>ENTRIES ({{len .Posts}})</span>
-          <a href="/_sysadmin/posts">[+ NEW]</a>
+          <a href="{{.AdminPath}}/posts">[+ NEW]</a>
         </div>
         <div class="subpanel-body">
           <div class="datalog-list">
             {{range .Posts}}
             <div class="datalog-item {{if and $.EditPost (eq $.EditPost.ID .ID)}}active{{end}}">
-              <a href="/_sysadmin/posts?id={{.ID}}" style="display:block; color:inherit;">
+              <a href="{{$.AdminPath}}/posts?id={{.ID}}" style="display:block; color:inherit;">
                 <div class="datalog-item-title mono">{{.Title}}</div>
                 <div class="datalog-item-meta mono">[{{.Status}}] · /{{.Slug}}</div>
               </a>
@@ -45,7 +45,7 @@
           {{if .EditPost}}<span class="kv-key">SHA: {{.EditPost.RevisionSHA}}</span>{{end}}
         </div>
         <div class="subpanel-body">
-          <form method="POST" action="/_sysadmin/posts/save" class="form-grid">
+          <form method="POST" action="{{.AdminPath}}/posts/save" class="form-grid">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" name="id" value="{{if .EditPost}}{{.EditPost.ID}}{{end}}">
 
@@ -128,7 +128,7 @@
                   </div>
                   <div class="field full">
                     <button type="button" class="btn mono"
-                      hx-post="/_sysadmin/seo/preview"
+                      hx-post="{{.AdminPath}}/seo/preview"
                       hx-include="closest form"
                       hx-target="#seo-live-preview"
                       hx-swap="innerHTML">[PREVIEW_SNIPPETS]</button>
@@ -147,7 +147,7 @@
           </form>
 
           {{if .EditPost}}
-          <form method="POST" action="/_sysadmin/posts/{{.EditPost.ID}}/delete" style="margin-top:0.85rem;">
+          <form method="POST" action="{{.AdminPath}}/posts/{{.EditPost.ID}}/delete" style="margin-top:0.85rem;">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <button type="submit" class="btn btn-danger mono">[DELETE_POST]</button>
           </form>

@@ -1,23 +1,39 @@
-{$SIMPLECMS_DOMAIN:localhost} {
-	encode zstd gzip
+import /etc/caddy/deploy/cloudflare-ips.caddy
 
-	# Origin TLS via Cloudflare Origin Certificate (when mounted at /etc/caddy/certs)
+{$SIMPLECMS_DOMAIN:localhost} {
+	# Origin TLS via Cloudflare Origin Certificate mounted at /etc/caddy/certs
 	tls /etc/caddy/certs/origin.pem /etc/caddy/certs/origin.key
 
-	# Disable response buffering for Server-Sent Events (SSE)
-	@sse {
-		path /api/sse/* /_sysadmin/sse/*
-	}
-	reverse_proxy @sse simplecms:8080 {
-		flush_interval -1
-		header_up CF-Connecting-IP {http.request.header.CF-Connecting-IP}
-		header_up CF-Ray {http.request.header.CF-Ray}
-		header_up CF-IPCountry {http.request.header.CF-IPCountry}
+	@cf_only {
+		import cloudflare_ips
 	}
 
-	reverse_proxy simplecms:8080 {
-		header_up CF-Connecting-IP {http.request.header.CF-Connecting-IP}
-		header_up CF-Ray {http.request.header.CF-Ray}
-		header_up CF-IPCountry {http.request.header.CF-IPCountry}
+	handle @cf_only {
+		encode zstd gzip
+		header -Server
+		header -X-Powered-By
+
+		@sse {
+			path /api/sse/* {$SIMPLECMS_ADMIN_PATH:/_sysadmin}/sse/*
+		}
+		reverse_proxy @sse simplecms:8080 {
+			flush_interval -1
+			header_up CF-Connecting-IP {http.request.header.CF-Connecting-IP}
+			header_up CF-Ray {http.request.header.CF-Ray}
+			header_up CF-IPCountry {http.request.header.CF-IPCountry}
+			header_up X-Origin-Auth "{$SIMPLECMS_ORIGIN_AUTH_TOKEN}"
+		}
+
+		reverse_proxy simplecms:8080 {
+			header_up CF-Connecting-IP {http.request.header.CF-Connecting-IP}
+			header_up CF-Ray {http.request.header.CF-Ray}
+			header_up CF-IPCountry {http.request.header.CF-IPCountry}
+			header_up X-Origin-Auth "{$SIMPLECMS_ORIGIN_AUTH_TOKEN}"
+		}
+	}
+
+	# Drop all non-Cloudflare requests immediately without an HTTP response
+	handle {
+		abort
 	}
 }

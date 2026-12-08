@@ -1,0 +1,19 @@
+title = "SimpleCMS Gitleaks Policy"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow documentation placeholders, test fixtures, and RFC 2606/5737 test values"
+paths = [
+  '''go\.sum$''',
+  '''_test\.go$''',
+  '''^\.env\.example$''',
+  '''^docs/''',
+]
+regexes = [
+  '''203\.0\.113\.\d+''',
+  '''198\.51\.100\.\d+''',
+  '''192\.0\.2\.\d+''',
+  '''example\.(com|org|net|test)''',
+]

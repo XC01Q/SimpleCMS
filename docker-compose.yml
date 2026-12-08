@@ -28,14 +28,19 @@ services:
   caddy:
     image: caddy:2-alpine
     container_name: simplecms-caddy
+    profiles: ["caddy"]
     restart: unless-stopped
     ports:
       - "80:80"
       - "443:443"
     environment:
       SIMPLECMS_DOMAIN: "${SIMPLECMS_DOMAIN:-localhost}"
+      SIMPLECMS_ADMIN_PATH: "${SIMPLECMS_ADMIN_PATH:-/_sysadmin}"
+      SIMPLECMS_ORIGIN_AUTH_TOKEN: "${SIMPLECMS_ORIGIN_AUTH_TOKEN:-}"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${CADDYFILE:-./Caddyfile}:/etc/caddy/Caddyfile:ro
+      - ./deploy:/etc/caddy/deploy:ro
+      - ./certs:/etc/caddy/certs:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:

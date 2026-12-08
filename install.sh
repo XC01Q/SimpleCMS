@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+MODE=""
+for arg in "$@"; do
+  case "$arg" in
+    --mode=*) MODE="${arg#*=}" ;;
+  esac
+done
+
 echo "=== SimpleCMS Installer ==="
 
 if ! command -v docker >/dev/null 2>&1; then
@@ -8,18 +15,79 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
+if [ -z "$MODE" ] && [ -t 0 ]; then
+  echo "Select deployment mode:"
+  echo "  1) caddy  (Direct HTTPS via Caddy + Let's Encrypt, no Cloudflare)"
+  echo "  2) proxy  (Cloudflare Proxy + Origin Lock X-Origin-Auth + Caddyfile.cloudflare)"
+  echo "  3) tunnel (Cloudflare Zero Trust Tunnel, zero open ports)"
+  printf "Choice [1-3, default 1]: "
+  read -r choice || true
+  case "$choice" in
+    2|proxy) MODE="proxy" ;;
+    3|tunnel) MODE="tunnel" ;;
+    *) MODE="caddy" ;;
+  esac
+fi
+MODE="${MODE:-caddy}"
+
 if [ ! -f .env ]; then
   cp .env.example .env
-  SECRET=$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  SECRET="$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
   if [ -n "$SECRET" ]; then
     sed -i.bak "s/^SIMPLECMS_SECRET=.*/SIMPLECMS_SECRET=${SECRET}/" .env && rm -f .env.bak
   fi
   echo "Created .env with generated SIMPLECMS_SECRET."
 fi
 
-echo "Building and starting SimpleCMS..."
-docker compose up --build -d
+set_env() {
+  local key="$1"
+  local val="$2"
+  if grep -q "^${key}=" .env; then
+    sed -i.bak "s|^${key}=.*|${key}=${val}|" .env && rm -f .env.bak
+  else
+    printf '%s=%s\n' "$key" "$val" >> .env
+  fi
+}
 
-echo "Done. Visit your configured SIMPLECMS_DOMAIN (or http://localhost) to complete /setup."
-echo "If using Cloudflare Tunnel, set CLOUDFLARE_TUNNEL_TOKEN in .env and run:"
-echo "  docker compose --profile tunnel up -d"
+case "$MODE" in
+  proxy)
+    set_env "SIMPLECMS_CF_MODE" "proxy"
+    set_env "SIMPLECMS_CF_ORIGIN_LOCK" "true"
+    set_env "CADDYFILE" "./Caddyfile.cloudflare"
+    docker compose build simplecms
+    ORIGIN_TOK="$(docker compose run --rm --no-deps -T simplecms origin-auth-token)"
+    set_env "SIMPLECMS_ORIGIN_AUTH_TOKEN" "$ORIGIN_TOK"
+    echo "Configured Cloudflare Proxy + X-Origin-Auth. Ensure ./certs/origin.pem and ./certs/origin.key exist!"
+    docker compose --profile caddy up -d
+    ;;
+  tunnel)
+    set_env "SIMPLECMS_CF_MODE" "tunnel"
+    set_env "SIMPLECMS_CF_ORIGIN_LOCK" "true"
+    echo "Configured Cloudflare Tunnel mode (zero published ports)."
+    docker compose --profile tunnel up --build -d
+    ;;
+  *)
+    docker compose --profile caddy up --build -d
+    ;;
+esac
+
+cat <<'EOF'
+
+=== First-Run OPSEC Checklist ===
+[ ] 1. Move domain NS to Cloudflare BEFORE exposing origin IP (for Cloudflare modes)
+[ ] 2. Configure provider firewall & DOCKER-USER (close :8080, and :80/:443 in Tunnel mode)
+[ ] 3. Enable Origin Lock + verify X-Origin-Auth or Tunnel token
+[ ] 4. Run ./scripts/check-origin.sh --ip=<YOUR_ORIGIN_IP> --domain=<YOUR_DOMAIN> from another host
+
+Docs:
+- docs/CLOUDFLARE.md
+- docs/HIDE-ORIGIN-IP.md
+EOF
+
+if [ -t 0 ] && [ "$MODE" != "caddy" ]; then
+  printf "Run scripts/check-origin.sh against 127.0.0.1 now? [y/N]: "
+  read -r run_chk || true
+  if [ "$run_chk" = "y" ] || [ "$run_chk" = "Y" ]; then
+    ./scripts/check-origin.sh --ip=127.0.0.1 || true
+  fi
+fi

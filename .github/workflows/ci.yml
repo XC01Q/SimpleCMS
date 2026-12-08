@@ -17,6 +17,7 @@ env:
   GOLANGCI_LINT_VERSION: v2.15.0
   GOVULNCHECK_VERSION: v1.10.0
   GOSEC_VERSION: v2.30.0
+  GITLEAKS_VERSION: 8.30.1
 
 jobs:
   test:
@@ -128,8 +129,24 @@ jobs:
       - name: Run gosec (blocking)
         run: go run github.com/securego/gosec/v2/cmd/gosec@${{ env.GOSEC_VERSION }} ./...
 
+  gitleaks:
+    name: Secrets Scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download and run gitleaks
+        run: |
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /usr/local/bin gitleaks
+          gitleaks detect --source . --verbose --redact --config .gitleaks.toml
+
   build:
-    name: Build & Compose Config
+    name: Build, Compose & Caddy Validate
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -146,13 +163,33 @@ jobs:
       - name: Build static single binary
         run: CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o simplecms ./cmd/simplecms
 
-      - name: Validate Docker Compose configs (default & tunnel profiles)
+      - name: Validate Docker Compose profiles (caddy & tunnel) and Caddyfiles
         run: |
           cp .env.example .env
           echo "SIMPLECMS_SECRET=ci-dummy-master-secret-0123456789" >> .env
+          echo "SIMPLECMS_ORIGIN_AUTH_TOKEN=$(./simplecms origin-auth-token)" >> .env
           echo "CLOUDFLARE_TUNNEL_TOKEN=ci-dummy-tunnel-token" >> .env
-          docker compose config -q
+          docker compose --profile caddy config -q
           docker compose --profile tunnel config -q
+          if docker compose --profile tunnel config | grep -q 'published:'; then
+            echo "ERROR: tunnel profile must NOT publish any host ports!" >&2
+            exit 1
+          fi
+          mkdir -p certs
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout certs/origin.key -out certs/origin.pem -days 1 -subj "/CN=example.com" >/dev/null 2>&1
+          docker run --rm \
+            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -v "$PWD/deploy:/etc/caddy/deploy:ro" \
+            -e SIMPLECMS_DOMAIN=example.com \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+          docker run --rm \
+            -v "$PWD/Caddyfile.cloudflare:/etc/caddy/Caddyfile:ro" \
+            -v "$PWD/deploy:/etc/caddy/deploy:ro" \
+            -v "$PWD/certs:/etc/caddy/certs:ro" \
+            -e SIMPLECMS_DOMAIN=example.com \
+            -e SIMPLECMS_ORIGIN_AUTH_TOKEN=dummy-token \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+          rm -rf certs
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -167,7 +204,7 @@ jobs:
           cache-to: type=gha,mode=max
 
   scripts:
-    name: Shell Scripts
+    name: Shell Scripts & Docs
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -12,9 +12,14 @@ coverage.out
 *.db-shm
 data/
 
-# Environment files
+# Environment files & TLS certificates
 .env
 .env.local
+certs/
+*.pem
+*.key
+gosec.sarif
+gitleaks-report.json
 
 # IDE / OS
 .DS_Store

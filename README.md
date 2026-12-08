@@ -2,129 +2,114 @@
 
 [![CI](https://github.com/XC01Q/SimpleCMS/actions/workflows/ci.yml/badge.svg)](https://github.com/XC01Q/SimpleCMS/actions/workflows/ci.yml)
 
-Fast, zero-bloat, single-binary open-source CMS built in **Go** + **SQLite (WAL, pure Go)** + **HTMX** with a Cyber-GNOME terminal UI, first-run Setup Wizard, privacy-first analytics, and built-in telemetry.
+[English](README.md) | [Русский](README.ru.md)
+
+Fast, self-contained, security-hardened CMS and developer node written in **Go + SQLite (WAL) + HTMX**, featuring a Cyber-GNOME terminal UI across 5 themes, SEO out-of-the-box, privacy-first analytics, and Cloudflare Origin Protection.
+
+> `[Screenshot Placeholder: 00 // IDENT_NODE — GNOME Dark & Blueprint Cyan]`
 
 ---
 
-## Key Features
+## Features
 
-- **Single Binary (`//go:embed`)**: Templates, CSS, HTMX, JS, and SQL migrations are compiled directly into one static binary (`simplecms`) with zero CGO and zero Node.js/npm.
-- **First-Run Setup Wizard (`/setup`)**:
-  - Automatically redirects initial requests to `/setup` until configured.
-  - Configures node metadata, owner profile (with optional **Floyd-Steinberg Dither Filter** on avatars), admin credentials, default theme, and modular Feature Flags.
-  - Permanently locks `/setup*` (`404 Not Found`) upon completion.
-  - Supports headless provisioning via `SIMPLECMS_AUTO_SETUP=true`.
-- **Cyber-GNOME UI & 5 Themes** (instant switching via HUD or CLI, persisted in `localStorage` without FOUC):
-  - `gnome-dark` *(default)* — Adwaita Dark graphite & GNOME Blue/Green/Amber/Red accents
-  - `blueprint-cyan` — Deep blueprint grid with cyan highlights
-  - `gits-phosphor` — Phosphor matrix terminal palette
-  - `dedsec-crimson` — High-contrast crimson noir
-  - `night-city` — Cyber yellow & neon cyan
-- **CMS Modules**:
-  - `01_DATALOGS`: Markdown (`goldmark` + `chroma` + `bluemonday`) with Draft / Published / Scheduled states, tags, SHA revisions, reading time, and HTMX live search.
-  - `02_CONSTRUCTS`: Project/daemon showcase with background HTTP healthcheck probing and SVG latency sparklines + topology map.
-  - **Media Manager**: Magic-bytes verification (`image/png`, `image/jpeg`, `image/gif`), 5 MB cap, UUID filenames, auto-resize, and optional Floyd-Steinberg dithering.
-  - **SEO & Backups**: `/rss.xml`, `/sitemap.xml`, `/robots.txt`, OpenGraph tags, one-click full `.zip` backup (`VACUUM INTO` SQLite + media), and `.md` YAML-frontmatter export.
-- **Two-Level Metrics & Privacy-First Analytics**:
-  - **Cookie-less Web Analytics**: `SHA256(daily_rotating_salt + IP + User-Agent)` without storing raw IPs; buffered channel + batch SQLite inserts; bot/admin filtering; SVG traffic charts & live active reader count.
-  - **System Telemetry**: `runtime.MemStats`, goroutines, uptime, DB size, HTTP latency via SSE (`/api/sse/metrics`, `/_sysadmin/sse/logs`) and Bearer-protected Prometheus `/metrics`.
-- **Security Hardening**: Argon2id (`m=65536, t=3, p=2`), HMAC-signed `HttpOnly` + `SameSite=Strict` cookies, session-bound CSRF tokens, per-IP token bucket rate limiting, strict CSP (`script-src 'self'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`.
+- **Single Static Binary:** Embedded HTML templates, CSS/JS, migrations, and Cyrillic fonts compiled into one binary (`CGO_ENABLED=0`).
+- **Cyber-GNOME UI:** 5 built-in themes (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), interactive CLI (`POST /api/cli`), and toggleable subtle animations.
+- **SQLite (WAL) Storage:** Posts with Markdown (Goldmark + Chroma + Bluemonday), revision history, ZIP + `.md` export, Floyd-Steinberg dithered media, and portfolio Constructs with sparklines.
+- **Hardened Origin & OPSEC:** Argon2id auth, session-bound CSRF, token-bucket rate limits, configurable admin path (`SIMPLECMS_ADMIN_PATH`), HKDF-verified `X-Origin-Auth` proxy lock, loopback-only minimal `/api/health`, zero `Server`/`X-Powered-By` headers, and optional Cloudflare Turnstile.
+- **SEO Out-of-the-Box:** Control panel (`<admin>/seo`), JSON-LD, XML Sitemaps, RSS + Atom 1.0, `robots.txt`, `llms.txt`, `security.txt`, 301/302/410 redirects + auto-301 on slug change, 404 monitor, IndexNow, and dynamic `1200x630` theme-matched OG PNG cards.
 
 ---
 
-## Quick Start (1 Minute)
-
-### Option A: Single Binary
+## Quick Start (3 Commands)
 
 ```bash
-go build -trimpath -ldflags="-s -w" -o simplecms ./cmd/simplecms
-./simplecms
+git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
+cp .env.example .env && chmod +x install.sh scripts/*.sh
+./install.sh
 ```
 
-Open `http://localhost:8080` — you will be guided through `/setup`.
+`install.sh` creates `.env` with a strong `SIMPLECMS_SECRET`, lets you choose the deployment profile (`caddy`, `proxy`, or `tunnel`), derives `SIMPLECMS_ORIGIN_AUTH_TOKEN` when needed, prints the first-run OPSEC checklist, and starts Docker Compose.
 
-### Option B: Docker Compose + Caddy (Auto-HTTPS)
+---
 
-```bash
-cp .env.example .env
-# Edit .env (set SIMPLECMS_DOMAIN, SIMPLECMS_SECURE_COOKIES=true, etc.)
-docker compose up --build -d
-```
+## Deployment Modes
 
-Caddy terminates TLS automatically and disables buffering (`flush_interval -1`) for SSE streams.
+| Mode | Compose Profile | Exposed Host Ports | Origin IP Hidden | TLS Termination | Guide |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Direct Caddy (`caddy`)** | `caddy` | `80`, `443` | No | Caddy (Let's Encrypt) | — |
+| **Cloudflare Proxy (`proxy`)** | `caddy` + `Caddyfile.cloudflare` | `80`, `443` (CF IP allowlist + `abort`) | Yes (with firewall) | CF Edge + CF Origin Cert | [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md) |
+| **Cloudflare Tunnel (`tunnel`)** | `tunnel` | **None (0)** | Yes (outbound only) | Cloudflare Edge + `cloudflared` | [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md) |
 
 ---
 
 ## Environment Variables
 
+Every variable below matches [`.env.example`](.env.example) and [`internal/config/config.go`](internal/config/config.go):
+
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `SIMPLECMS_ADDR` | `:8080` | HTTP listen address |
-| `SIMPLECMS_DB_PATH` | `./data/simplecms.db` | SQLite database file path (WAL mode) |
+| `SIMPLECMS_ADDR` | `:8080` | HTTP listen address (`127.0.0.1:8080` recommended outside Docker) |
+| `SIMPLECMS_DB_PATH` | `./data/simplecms.db` | SQLite database file path (`/data/simplecms.db` in Docker) |
 | `SIMPLECMS_MEDIA_DIR` | `./data/media` | Uploaded and dithered media directory |
-| `SIMPLECMS_BASE_URL` | `http://localhost:8080` | Canonical base URL for RSS & Sitemap |
-| `SIMPLECMS_SECRET` | `""` | Master secret (min 16 chars) for HKDF+AES-256-GCM encryption of Cloudflare API tokens and Turnstile secrets |
-| `SIMPLECMS_SECURE_COOKIES` | `false` | Set `true` behind HTTPS/Caddy |
-| `SIMPLECMS_CF_MODE` | `off` | Cloudflare networking mode: `off`, `proxy`, or `tunnel` |
-| `SIMPLECMS_CF_ORIGIN_LOCK` | `false` | Require `CF-Ray` and trusted Cloudflare/proxy source IP when `SIMPLECMS_CF_MODE != off` |
-| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8` | Trusted local reverse-proxy / `cloudflared` CIDRs |
-| `SIMPLECMS_TURNSTILE_SITEKEY` | `""` | Optional Turnstile Site Key (overrides DB) |
-| `SIMPLECMS_TURNSTILE_SECRET` | `""` | Optional Turnstile Secret Key (overrides DB) |
-| `CLOUDFLARE_TUNNEL_TOKEN` | `""` | Connector token for `docker compose --profile tunnel up -d` |
-| `SIMPLECMS_METRICS_TOKEN` | `""` | Enables `/metrics` when non-empty (`Authorization: Bearer`) |
-| `SIMPLECMS_HEALTHCHECK_INTERVAL` | `5m` | Construct health probe interval |
-| `SIMPLECMS_AUTO_SETUP` | `false` | Enable headless initial installation |
-| `SIMPLECMS_ADMIN_USER` | `""` | Admin username for headless auto-setup |
-| `SIMPLECMS_ADMIN_PASS` | `""` | Admin password (min 10 chars, upper+lower+digit) |
-| `SIMPLECMS_SITE_NAME` | `SimpleCMS` | Site name for headless auto-setup |
-| `SIMPLECMS_DOMAIN` | `localhost` | Domain used by `Caddyfile` |
+| `SIMPLECMS_BASE_URL` | `http://localhost:8080` | Canonical base URL for sitemaps, feeds, JSON-LD, and IndexNow |
+| `SIMPLECMS_SECRET` | _(empty)_ | Master secret (>= 16 chars) for vault AES-256-GCM and HKDF `X-Origin-Auth` |
+| `SIMPLECMS_SECURE_COOKIES` | `false` | Set `true` behind HTTPS |
+| `SIMPLECMS_ADMIN_PATH` | `/_sysadmin` | Custom admin panel URL prefix (stealth / non-default path) |
+| `SIMPLECMS_METRICS_TOKEN` | _(empty)_ | Bearer token for `GET /metrics` (returns uniform 404 when empty/invalid) |
+| `SIMPLECMS_HEALTHCHECK_INTERVAL` | `5m` | Interval for probing Construct healthcheck URLs |
+| `SIMPLECMS_DISABLE_HEALTHCHECKS` | `false` | Disable all outbound Construct healthcheck probes from server IP |
+| `SIMPLECMS_CF_MODE` | `off` | Cloudflare mode: `off`, `proxy`, or `tunnel` |
+| `SIMPLECMS_CF_ORIGIN_LOCK` | `false` | Block direct origin requests without `X-Origin-Auth` / CF / Tunnel trust |
+| `SIMPLECMS_ORIGIN_AUTH_TOKEN` | _(empty)_ | HKDF token passed by Caddy via `X-Origin-Auth` (`simplecms origin-auth-token`) |
+| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8` | Comma-separated CIDRs trusted for reverse proxies / `cloudflared` |
+| `SIMPLECMS_TURNSTILE_SITEKEY` | _(empty)_ | Env override for Cloudflare Turnstile site key |
+| `SIMPLECMS_TURNSTILE_SECRET` | _(empty)_ | Env override for Cloudflare Turnstile secret key |
+| `CLOUDFLARE_TUNNEL_TOKEN` | _(empty)_ | Cloudflare Zero Trust tunnel token for `--profile tunnel` |
+| `SIMPLECMS_DOMAIN` | `localhost` | Domain served by Caddy |
+| `CADDYFILE` | `./Caddyfile` | Caddy configuration file (`./Caddyfile.cloudflare` for proxy mode) |
+| `SIMPLECMS_AUTO_SETUP` | `false` | Enable non-interactive headless first-run installation |
+| `SIMPLECMS_ADMIN_USER` | _(empty)_ | Admin username for headless auto-setup |
+| `SIMPLECMS_ADMIN_PASS` | _(empty)_ | Admin password for headless auto-setup |
+| `SIMPLECMS_SITE_NAME` | `SimpleCMS` | Site title for headless auto-setup |
 
 ---
 
-## Architecture Overview
+## Architecture & Documentation
 
 ```text
-cmd/simplecms/main.go            Entrypoint & graceful shutdown
+cmd/simplecms/           CLI & server entrypoint (origin-auth-token, turnstile disable)
 internal/
-  config/                        Env configuration loader
-  domain/                        Shared entities, errors & repository interfaces
-  eventbus/                      Thread-safe non-blocking SSE EventBus
-  repository/sqlite/             modernc.org/sqlite (WAL, FK, //go:embed migrations)
-  auth/                          Argon2id, signed sessions, CSRF, token-bucket limiter
-  cms/                           Setup Wizard (+ lock), Goldmark+Bluemonday, Dithering, Constructs, Zip backups
-  analytics/                     Cookie-less daily-salted analytics tracker + batch writer
-  metrics/                       Runtime collector & Bearer-protected Prometheus /metrics
-  handler/                       Public, Setup, Admin, CLI, SSE & SEO HTTP handlers
-  server/                        net/http ServeMux, security middleware & E2E tests
-web/                             //go:embed HTML templates, 5-theme CSS, HTMX & vanilla JS
-api/openapi.yaml                 OpenAPI 3.1 specification for JSON/SSE/metrics endpoints
+  config/                Env configuration loader & AdminPath normalizer
+  domain/                Entities, errors & repository interfaces
+  repository/sqlite/     modernc.org/sqlite (WAL, FK, //go:embed migrations)
+  auth/                  Argon2id, signed sessions, CSRF, token-bucket limiter
+  cloudflare/            HKDF Origin Lock, ClientIP resolver, IP range updater
+  cfapi/                 Cloudflare API v4 plan/apply, Origin CA, WAF, Cache Purge
+  cms/                   Setup Wizard (+ 404 lock), Goldmark, Dithering, Constructs, Zip backups
+  seo/                   Meta resolver, JSON-LD, Audit, Redirects, 404 Monitor, OG PNG, IndexNow
+  handler/               Public, Setup, Admin, Cloudflare, SEO, CLI & SSE handlers
+  server/                net/http router, security headers & E2E suites
+web/                     //go:embed HTML templates, 5-theme CSS, animations & vanilla JS
 ```
+
+- [Cloudflare Integration Guide](docs/CLOUDFLARE.md) — Tunnel, Proxy, Origin CA, API automation, Turnstile, WAF, troubleshooting.
+- [Hide Origin IP & OPSEC Guide](docs/HIDE-ORIGIN-IP.md) — threat model, firewall (`DOCKER-USER` vs UFW), leak prevention, audit script, honest limits.
+- [OpenAPI 3.1 Spec](api/openapi.yaml) — JSON, feeds, OG images, health, and metrics contracts.
 
 ---
 
-## Development & Verification Commands
+## Development & Verification
 
 ```bash
-make dev         # Run locally
-make build       # Build static single binary
 make test        # Run unit & E2E tests
 make test-race   # Run tests with Go race detector (CGO_ENABLED=1)
-make lint        # Run golangci-lint
-make sec-check   # Run govulncheck and gosec
+make lint        # Verify config & run golangci-lint
+make sec-check   # Run govulncheck & gosec
+make ci          # Full local gate
+./scripts/check-docs.sh
 ```
 
-### Cloudflare Integration & Emergency Turnstile Recovery
-
-- Open `/_sysadmin/cloudflare` to configure Cloudflare mode (`off` / `proxy` / `tunnel`), Origin Lock, encrypted API Token storage (requires `SIMPLECMS_SECRET`), read-only **Plan** + **Apply** auto-provisioning (Tunnel, Proxy DNS, SSL/TLS, Turnstile, Origin CA, optional WAF `/_sysadmin*` rule), and DNS IP-leak checks.
-- If Cloudflare Turnstile is unreachable and locks out `/_sysadmin/login`, disable it locally against SQLite:
-  ```bash
-  ./simplecms turnstile disable
-  ```
-
-### SEO Out-of-the-Box & `/_sysadmin/seo`
-
-- **Control Center (`/_sysadmin/seo`):** SEO Audit & score (with priority fixes), global meta title templates (`%title%`, `%site%`), `robots.txt` editor (with `Disallow: /` safety guard), 301/302/410 redirect manager (+ CSV import/export and auto-301 on published post slug changes), privacy-safe 404 monitor, Search Engine Verification tags (Google, Bing, Yandex), IndexNow async pinger (`/<key>.txt`), and optional Cloudflare CDN cache purge.
-- **Endpoints & Rich Snippets:** Dynamic XML Sitemap (`/sitemap.xml`, `/sitemap-<page>.xml`), RSS (`/rss.xml`) + Atom (`/atom.xml`), `/robots.txt`, optional `/llms.txt`, RFC 9116 `/.well-known/security.txt`, JSON-LD (`WebSite`, `Person`, `BlogPosting`, `BreadcrumbList`, `SoftwareSourceCode`), and dynamically rendered 1200×630 theme-matched OG PNG cards (`/og/<slug>.png`) with Cyrillic typography.
+---
 
 ## License
 

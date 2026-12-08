@@ -219,3 +219,6 @@ jobs:
             sh -n "$f"
             shellcheck "$f"
           done
+
+      - name: Verify documentation links and env var parity
+        run: ./scripts/check-docs.sh

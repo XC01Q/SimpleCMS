@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -79,6 +80,55 @@ func TestEveryEnvVarDocumentedInExample(t *testing.T) {
 	for _, k := range required {
 		if !strings.Contains(envEx, k+"=") {
 			t.Errorf(".env.example missing %s=", k)
+		}
+	}
+}
+
+func TestDocsLinksAndEnvParity(t *testing.T) {
+	docFiles := []string{"README.md", "README.ru.md", "docs/CLOUDFLARE.md", "docs/HIDE-ORIGIN-IP.md"}
+	linkRe := regexp.MustCompile(`\[[^\]]*\]\(([^)]+)\)`)
+	for _, rel := range docFiles {
+		content := repoFile(t, rel)
+		dir := filepath.Dir(filepath.Join("..", "..", rel))
+		for _, m := range linkRe.FindAllStringSubmatch(content, -1) {
+			target := m[1]
+			if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") ||
+				strings.HasPrefix(target, "mailto:") || strings.HasPrefix(target, "#") {
+				continue
+			}
+			pathOnly := strings.SplitN(target, "#", 2)[0]
+			if pathOnly == "" {
+				continue
+			}
+			resolved := filepath.Join(dir, filepath.FromSlash(pathOnly))
+			if _, err := os.Stat(resolved); err != nil {
+				t.Errorf("broken relative link in %s: %q -> %v", rel, target, err)
+			}
+		}
+	}
+
+	cfgSrc := repoFile(t, "internal/config/config.go")
+	envRe := regexp.MustCompile(`"(SIMPLECMS_[A-Z0-9_]+)"`)
+	readme := repoFile(t, "README.md")
+	readmeRU := repoFile(t, "README.ru.md")
+	envEx := repoFile(t, ".env.example")
+
+	seen := map[string]bool{}
+	for _, m := range envRe.FindAllStringSubmatch(cfgSrc, -1) {
+		seen[m[1]] = true
+	}
+	for _, extra := range []string{"CLOUDFLARE_TUNNEL_TOKEN", "CADDYFILE", "SIMPLECMS_ORIGIN_AUTH_TOKEN", "SIMPLECMS_DOMAIN"} {
+		seen[extra] = true
+	}
+	for k := range seen {
+		if !strings.Contains(envEx, k+"=") {
+			t.Errorf("env var %s missing from .env.example", k)
+		}
+		if !strings.Contains(readme, k) {
+			t.Errorf("env var %s missing from README.md", k)
+		}
+		if !strings.Contains(readmeRU, k) {
+			t.Errorf("env var %s missing from README.ru.md", k)
 		}
 	}
 }

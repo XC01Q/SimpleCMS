@@ -1,6 +1,14 @@
 {{define "datalog_article"}}
 {{if .ActivePost}}
 <div class="article-body">
+  {{if .Breadcrumbs}}
+  <nav class="breadcrumbs mono" aria-label="Breadcrumb">
+    {{range $i, $b := .Breadcrumbs}}
+      {{if $i}} <span class="breadcrumb-sep">/</span> {{end}}
+      {{if $b.URL}}<a href="{{$b.URL}}">{{$b.Name}}</a>{{else}}<span aria-current="page">{{$b.Name}}</span>{{end}}
+    {{end}}
+  </nav>
+  {{end}}
   <div class="kv-key mono" style="margin-bottom:0.4rem;">
     // {{.ActivePost.Slug}}.md · {{formatDate .ActivePost.PublishedAt}} · {{.ActivePost.ReadingTimeMin}} min · rev:{{.ActivePost.RevisionSHA}}
   </div>

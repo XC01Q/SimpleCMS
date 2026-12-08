@@ -17,6 +17,7 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
 	"github.com/simplecms/simplecms/internal/metrics"
+	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/internal/turnstile"
 )
 
@@ -43,6 +44,8 @@ type AdminHandler struct {
 	collector  *metrics.Collector
 	bus        *eventbus.Bus
 	turnstile  *turnstile.Service
+	indexNow   *seo.IndexNowService
+	cfPurgeFn  func(ctx context.Context, urls []string)
 }
 
 // NewAdminHandler creates an AdminHandler.
@@ -124,6 +127,7 @@ func (h *AdminHandler) baseData(r *http.Request, adminNav, pageTitle string) Adm
 	}
 	return AdminViewData{
 		SiteContext:   sc,
+		HeadSEO:       HeadSEO{RobotsMeta: "noindex, nofollow"},
 		PageTitle:     pageTitle,
 		ActiveNav:     "admin",
 		AdminNav:      adminNav,
@@ -131,6 +135,12 @@ func (h *AdminHandler) baseData(r *http.Request, adminNav, pageTitle string) Adm
 		Username:      username,
 		AllowedThemes: cms.AllowedThemes,
 	}
+}
+
+// SetSEO attaches optional IndexNow queue and Cloudflare cache purge callback.
+func (h *AdminHandler) SetSEO(indexNow *seo.IndexNowService, cfPurgeFn func(ctx context.Context, urls []string)) {
+	h.indexNow = indexNow
+	h.cfPurgeFn = cfPurgeFn
 }
 
 // HandleLoginGet renders the /_sysadmin/login gate.
@@ -235,6 +245,9 @@ func (h *AdminHandler) HandleDashboard(w http.ResponseWriter, r *http.Request) {
 		if summary, err := h.analytics.GetSummary(r.Context(), since); err == nil {
 			data.Analytics = summary
 		}
+		if st, err := h.analytics.GetSearchTraffic(r.Context(), since); err == nil {
+			data.SearchTraffic = st
+		}
 	}
 	h.renderer.RenderPage(w, http.StatusOK, "admin_dashboard.html", data)
 }
@@ -245,6 +258,9 @@ func (h *AdminHandler) HandlePosts(w http.ResponseWriter, r *http.Request) {
 	posts, err := h.posts.List(r.Context(), domain.PostFilter{Limit: 100})
 	if err == nil {
 		data.Posts = posts
+	}
+	if h.media != nil {
+		data.MediaList, _ = h.media.List(r.Context())
 	}
 	if idStr := r.URL.Query().Get("id"); idStr != "" {
 		if id, err := strconv.ParseInt(idStr, 10, 64); err == nil && id > 0 {
@@ -283,36 +299,71 @@ func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	canonicalURL := strings.TrimSpace(r.FormValue("canonical_url"))
+	allSettings, _ := h.settings.GetAll(r.Context())
+	baseDomain := strings.TrimRight(strings.TrimSpace(allSettings["site_domain"]), "/")
+	noIndexVal := r.FormValue("noindex") == "true" || r.FormValue("noindex") == "on"
+
 	post := &domain.Post{
-		Slug:        r.FormValue("slug"),
-		Title:       r.FormValue("title"),
-		Summary:     r.FormValue("summary"),
-		BodyMD:      r.FormValue("body_md"),
-		Status:      domain.PostStatus(r.FormValue("status")),
-		Tags:        tags,
-		PublishedAt: pubAt,
+		Slug:           r.FormValue("slug"),
+		Title:          r.FormValue("title"),
+		Summary:        r.FormValue("summary"),
+		BodyMD:         r.FormValue("body_md"),
+		Status:         domain.PostStatus(r.FormValue("status")),
+		Tags:           tags,
+		PublishedAt:    pubAt,
+		SEOTitle:       strings.TrimSpace(r.FormValue("seo_title")),
+		SEODescription: strings.TrimSpace(r.FormValue("seo_description")),
+		CanonicalURL:   canonicalURL,
+		OGImageID:      strings.TrimSpace(r.FormValue("og_image_id")),
+		NoIndex:        noIndexVal,
+		Lang:           strings.TrimSpace(r.FormValue("lang")),
+		Excerpt:        strings.TrimSpace(r.FormValue("excerpt")),
 	}
 
 	var err error
-	if idStr != "" {
-		id, pErr := strconv.ParseInt(idStr, 10, 64)
-		if pErr != nil || id <= 0 {
-			err = domain.ErrValidation
+	if err = seo.ValidateSafeURL(canonicalURL, baseDomain); err == nil {
+		if idStr != "" {
+			id, pErr := strconv.ParseInt(idStr, 10, 64)
+			if pErr != nil || id <= 0 {
+				err = domain.ErrValidation
+			} else {
+				post.ID = id
+				err = h.posts.Update(r.Context(), post)
+			}
 		} else {
-			post.ID = id
-			err = h.posts.Update(r.Context(), post)
+			err = h.posts.Create(r.Context(), post)
 		}
-	} else {
-		err = h.posts.Create(r.Context(), post)
 	}
 
 	if err != nil {
 		data := h.baseData(r, "posts", "03 // DATALOGS_EDITOR")
 		data.Posts, _ = h.posts.List(r.Context(), domain.PostFilter{Limit: 100})
+		if h.media != nil {
+			data.MediaList, _ = h.media.List(r.Context())
+		}
 		data.EditPost = post
 		data.Error = err.Error()
 		h.renderer.RenderPage(w, http.StatusUnprocessableEntity, "admin_posts.html", data)
 		return
+	}
+
+	if post.Status == domain.PostStatusPublished && !post.NoIndex {
+		siteBase := resolveBaseURL(r, baseDomain)
+		postURL := siteBase + "/datalogs/" + post.Slug
+		if h.indexNow != nil {
+			h.indexNow.Enqueue(postURL)
+		}
+		if h.cfPurgeFn != nil {
+			h.cfPurgeFn(r.Context(), []string{
+				postURL,
+				siteBase + "/",
+				siteBase + "/datalogs",
+				siteBase + "/sitemap.xml",
+				siteBase + "/rss.xml",
+				siteBase + "/atom.xml",
+			})
+		}
 	}
 
 	http.Redirect(w, r, fmt.Sprintf("/_sysadmin/posts?id=%d&saved=1", post.ID), http.StatusSeeOther)
@@ -325,9 +376,21 @@ func (h *AdminHandler) HandlePostDelete(w http.ResponseWriter, r *http.Request) 
 		http.NotFound(w, r)
 		return
 	}
+	existing, _ := h.posts.GetByID(r.Context(), id)
 	if err := h.posts.Delete(r.Context(), id); err != nil && !errors.Is(err, domain.ErrNotFound) {
 		http.Error(w, "Delete failed", http.StatusInternalServerError)
 		return
+	}
+	if existing != nil && existing.Status == domain.PostStatusPublished {
+		allSettings, _ := h.settings.GetAll(r.Context())
+		siteBase := resolveBaseURL(r, allSettings["site_domain"])
+		postURL := siteBase + "/datalogs/" + existing.Slug
+		if h.indexNow != nil {
+			h.indexNow.Enqueue(postURL)
+		}
+		if h.cfPurgeFn != nil {
+			h.cfPurgeFn(r.Context(), []string{postURL, siteBase + "/datalogs", siteBase + "/sitemap.xml"})
+		}
 	}
 	http.Redirect(w, r, "/_sysadmin/posts", http.StatusSeeOther)
 }

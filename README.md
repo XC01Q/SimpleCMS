@@ -121,6 +121,11 @@ make sec-check   # Run govulncheck and gosec
   ./simplecms turnstile disable
   ```
 
+### SEO Out-of-the-Box & `/_sysadmin/seo`
+
+- **Control Center (`/_sysadmin/seo`):** SEO Audit & score (with priority fixes), global meta title templates (`%title%`, `%site%`), `robots.txt` editor (with `Disallow: /` safety guard), 301/302/410 redirect manager (+ CSV import/export and auto-301 on published post slug changes), privacy-safe 404 monitor, Search Engine Verification tags (Google, Bing, Yandex), IndexNow async pinger (`/<key>.txt`), and optional Cloudflare CDN cache purge.
+- **Endpoints & Rich Snippets:** Dynamic XML Sitemap (`/sitemap.xml`, `/sitemap-<page>.xml`), RSS (`/rss.xml`) + Atom (`/atom.xml`), `/robots.txt`, optional `/llms.txt`, RFC 9116 `/.well-known/security.txt`, JSON-LD (`WebSite`, `Person`, `BlogPosting`, `BreadcrumbList`, `SoftwareSourceCode`), and dynamically rendered 1200×630 theme-matched OG PNG cards (`/og/<slug>.png`) with Cyrillic typography.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

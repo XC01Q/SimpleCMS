@@ -2,19 +2,23 @@ package handler
 
 import (
 	"errors"
+	"fmt"
+	"html/template"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/metrics"
+	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/internal/turnstile"
 )
 
-// PublicHandler serves public pages (/, /datalogs, /constructs, /media/*).
+// PublicHandler serves public pages (/, /datalogs, /constructs, /media/*, /og/*.png).
 type PublicHandler struct {
 	renderer   *TemplateRenderer
 	settings   domain.SettingsRepository
@@ -23,6 +27,9 @@ type PublicHandler struct {
 	media      *cms.MediaService
 	metrics    *metrics.Collector
 	turnstile  *turnstile.Service
+	ogGen      *seo.OGGenerator
+	notFound   *seo.NotFoundTracker
+	seoH       *SEOHandler
 }
 
 // NewPublicHandler creates a PublicHandler.
@@ -46,7 +53,15 @@ func NewPublicHandler(
 	}
 }
 
-func (h *PublicHandler) siteContext(r *http.Request) SiteContext {
+// SetSEO attaches optional OG image generator, 404 tracker, and SEO handler (for IndexNow key serving).
+func (h *PublicHandler) SetSEO(ogGen *seo.OGGenerator, notFound *seo.NotFoundTracker, seoH *SEOHandler) {
+	h.ogGen = ogGen
+	h.notFound = notFound
+	h.seoH = seoH
+}
+
+func (h *PublicHandler) siteContextWithSettings(r *http.Request) (SiteContext, seo.GlobalSettings) {
+	all, _ := h.settings.GetAll(r.Context())
 	sc := LoadSiteContext(r.Context(), h.settings, nil)
 	if h.turnstile != nil {
 		cliTS := h.turnstile.PublicConfig(r.Context(), "cli")
@@ -56,7 +71,6 @@ func (h *PublicHandler) siteContext(r *http.Request) SiteContext {
 		sc.TurnstileWidgetMode = cliTS.WidgetMode
 	}
 	if h.media != nil {
-		all, _ := h.settings.GetAll(r.Context())
 		if id := all["owner_avatar_id"]; id != "" {
 			if m, err := h.media.GetByID(r.Context(), id); err == nil {
 				if m.DitheredName != "" {
@@ -72,17 +86,175 @@ func (h *PublicHandler) siteContext(r *http.Request) SiteContext {
 			}
 		}
 	}
-	return sc
+	return sc, seo.LoadGlobalSettings(all)
 }
 
-// HandleHome renders 00 // IDENT_NODE (GET /).
+func resolveBaseURL(r *http.Request, domainSetting string) string {
+	if b := strings.TrimRight(strings.TrimSpace(domainSetting), "/"); b != "" {
+		return b
+	}
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	if r.Host != "" {
+		return scheme + "://" + r.Host
+	}
+	return "http://localhost:8080"
+}
+
+func (h *PublicHandler) mediaURLByID(r *http.Request, base, mediaID string) string {
+	if mediaID == "" || h.media == nil {
+		return ""
+	}
+	m, err := h.media.GetByID(r.Context(), mediaID)
+	if err != nil {
+		return ""
+	}
+	return base + "/media/" + m.StoredName
+}
+
+func (h *PublicHandler) buildHeadSEO(
+	r *http.Request,
+	sc SiteContext,
+	gs seo.GlobalSettings,
+	seoTitle string,
+	pageTitle string,
+	rawPathWithQuery string,
+	canonicalOverride string,
+	ogImageID string,
+	ogFallbackSlug string,
+	ogAlt string,
+	pageNoIndex bool,
+	post *domain.Post,
+) (HeadSEO, string, string) {
+	base := resolveBaseURL(r, sc.SiteDomain)
+	canonical := seo.BuildCanonicalURL(base, rawPathWithQuery)
+	if ov := strings.TrimSpace(canonicalOverride); ov != "" && seo.ValidateSafeURL(ov, base) == nil {
+		if strings.HasPrefix(ov, "/") {
+			canonical = base + ov
+		} else {
+			canonical = ov
+		}
+	}
+
+	robots := "index, follow"
+	if !gs.IndexSite {
+		robots = "noindex, nofollow"
+	} else if pageNoIndex {
+		robots = "noindex, follow"
+	}
+
+	langCode := "ru"
+	locale := "ru_RU"
+	if post != nil && post.Lang != "" {
+		if strings.EqualFold(post.Lang, "en") {
+			langCode = "en"
+			locale = "en_US"
+		}
+	} else if strings.EqualFold(sc.Lang, "en") {
+		langCode = "en"
+		locale = "en_US"
+	}
+
+	ogURL := h.mediaURLByID(r, base, ogImageID)
+	ogW, ogH := 0, 0
+	if ogURL == "" && ogFallbackSlug != "" {
+		ogURL = base + "/og/" + ogFallbackSlug + ".png"
+		ogW, ogH = 1200, 630
+	}
+	if ogURL == "" && gs.DefaultOGImageID != "" {
+		ogURL = h.mediaURLByID(r, base, gs.DefaultOGImageID)
+	}
+	if ogURL == "" {
+		ogURL = base + "/og/node.png"
+		ogW, ogH = 1200, 630
+	}
+
+	twitterCard := "summary_large_image"
+	if ogURL == "" {
+		twitterCard = "summary"
+	}
+
+	fullTitle := seo.ResolveTitle(seoTitle, pageTitle, sc.SiteName, gs.TitleTemplate)
+
+	hs := HeadSEO{
+		FullTitle:     fullTitle,
+		RobotsMeta:    robots,
+		ThemeColor:    seo.ThemeColorHex(sc.DefaultTheme),
+		ShowGenerator: gs.ShowGenerator,
+		TwitterHandle: gs.TwitterHandle,
+		TwitterCard:   twitterCard,
+		OGImageURL:    ogURL,
+		OGImageWidth:  ogW,
+		OGImageHeight: ogH,
+		OGImageAlt:    ogAlt,
+		OGLocale:      locale,
+		VerifyGoogle:  gs.VerifyGoogle,
+		VerifyBing:    gs.VerifyBing,
+		VerifyYandex:  gs.VerifyYandex,
+		HreflangItems: []seo.HreflangItem{
+			{Lang: langCode, Href: canonical},
+			{Lang: "x-default", Href: canonical},
+		},
+	}
+
+	if post != nil {
+		if post.PublishedAt != nil && !post.PublishedAt.IsZero() {
+			hs.ArticlePublished = post.PublishedAt.UTC().Format(time.RFC3339)
+		} else {
+			hs.ArticlePublished = post.CreatedAt.UTC().Format(time.RFC3339)
+		}
+		hs.ArticleModified = post.UpdatedAt.UTC().Format(time.RFC3339)
+		hs.ArticleTags = post.Tags
+	}
+
+	return hs, canonical, base
+}
+
+func appendJSONLD(scripts []template.JS, obj map[string]any) []template.JS {
+	if s, err := seo.MarshalScriptJSON(obj); err == nil {
+		return append(scripts, s)
+	}
+	return scripts
+}
+
+// RenderErrorStatus renders a styled Cyber-GNOME error page (404 / 410) with noindex and optional 404 tracking.
+func (h *PublicHandler) RenderErrorStatus(w http.ResponseWriter, r *http.Request, status int, heading, msg string) {
+	if status == http.StatusNotFound && h.notFound != nil {
+		h.notFound.Record(r.Context(), r)
+	}
+	sc, gs := h.siteContextWithSettings(r)
+	data := PageViewData{
+		SiteContext: sc,
+		HeadSEO: HeadSEO{
+			FullTitle:     heading + " // " + sc.SiteName,
+			RobotsMeta:    "noindex, nofollow",
+			ThemeColor:    seo.ThemeColorHex(sc.DefaultTheme),
+			ShowGenerator: gs.ShowGenerator,
+		},
+		PageTitle:       heading,
+		PageDescription: msg,
+		ErrorStatusCode: status,
+		ErrorHeading:    heading,
+		ErrorMessage:    msg,
+	}
+	h.renderer.RenderPage(w, status, "error_status.html", data)
+}
+
+// HandleHome renders 00 // IDENT_NODE (GET /), /{indexnow-key}.txt, or 404.
 func (h *PublicHandler) HandleHome(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
-		http.NotFound(w, r)
+		if h.seoH != nil {
+			if h.seoH.ServeSitemapPagePath(w, r) || h.seoH.ServeIndexNowKey(w, r) {
+				return
+			}
+		}
+		h.RenderErrorStatus(w, r, http.StatusNotFound, "404 // SIGNAL_NOT_FOUND", "The requested node or path could not be located.")
 		return
 	}
 
-	sc := h.siteContext(r)
+	sc, gs := h.siteContextWithSettings(r)
 	var snap metrics.SystemMetrics
 	if h.metrics != nil {
 		snap = h.metrics.Snapshot(r.Context())
@@ -104,30 +276,51 @@ func (h *PublicHandler) HandleHome(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	desc := seo.ResolveDescription("", "", sc.SiteSubtitle, sc.OwnerBio, gs.DefaultDescription)
+	if desc == "" {
+		desc = sc.SiteName
+	}
+	homeTitle := sc.SiteSubtitle
+	if homeTitle == "" {
+		homeTitle = "00 // IDENT_NODE"
+	}
+	hs, canonical, base := h.buildHeadSEO(r, sc, gs, "", homeTitle, "/", "", "", "node", sc.SiteName, false, nil)
+	if sc.SiteSubtitle == "" {
+		hs.FullTitle = sc.SiteName
+	}
+	hs.JSONLDScripts = appendJSONLD(hs.JSONLDScripts, seo.BuildWebSiteJSONLD(sc.SiteName, base, desc, sc.FeatureDatalogs))
+	hs.JSONLDScripts = appendJSONLD(hs.JSONLDScripts, seo.BuildPersonJSONLD(sc.OwnerName, sc.OwnerRole, sc.OwnerBio, base, sc.AvatarURL))
+
 	data := PageViewData{
 		SiteContext:     sc,
+		HeadSEO:         hs,
 		PageTitle:       "00 // IDENT_NODE",
-		PageDescription: sc.SiteSubtitle,
-		CanonicalURL:    strings.TrimRight(sc.SiteDomain, "/") + "/",
+		PageDescription: desc,
+		OGType:          "website",
+		CanonicalURL:    canonical,
 		ActiveNav:       "node",
 		Metrics:         snap,
 		MemMB:           float64(snap.MemAllocBytes) / (1024 * 1024),
 		RecentPosts:     recentPosts,
 		Constructs:      constructs,
 	}
-	h.renderer.RenderPage(w, http.StatusOK, "home.html", data)
+	h.renderer.RenderPageWithETag(w, r, http.StatusOK, "home.html", data)
 }
 
 // HandleDatalogs renders 01 // DATALOGS archive or HTMX search/filter partial.
 func (h *PublicHandler) HandleDatalogs(w http.ResponseWriter, r *http.Request) {
-	sc := h.siteContext(r)
+	sc, gs := h.siteContextWithSettings(r)
 	if !sc.FeatureDatalogs {
-		http.NotFound(w, r)
+		h.RenderErrorStatus(w, r, http.StatusNotFound, "404 // DATALOGS_DISABLED", "Datalogs module is disabled on this node.")
 		return
 	}
 
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	tag := strings.TrimSpace(r.URL.Query().Get("tag"))
+	filtered := q != "" || tag != ""
+	if filtered {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	}
 
 	posts, err := h.posts.List(r.Context(), domain.PostFilter{
 		Status: domain.PostStatusPublished,
@@ -147,17 +340,32 @@ func (h *PublicHandler) HandleDatalogs(w http.ResponseWriter, r *http.Request) {
 
 	tags, _ := h.posts.ListAllTags(r.Context())
 
+	desc := seo.ResolveDescription("", "", "Technical datalogs and notes", "", gs.DefaultDescription)
+	hs, canonical, base := h.buildHeadSEO(r, sc, gs, "", "Datalogs", r.URL.RequestURI(), "", "", "node", sc.SiteName+" Datalogs", filtered, nil)
+
+	var crumbs []seo.BreadcrumbItem
+	if activePost != nil {
+		crumbs = []seo.BreadcrumbItem{
+			{Name: sc.SiteName, URL: base + "/"},
+			{Name: "DATALOGS", URL: base + "/datalogs"},
+			{Name: activePost.Title, URL: base + "/datalogs/" + activePost.Slug},
+		}
+	}
+
 	data := PageViewData{
 		SiteContext:     sc,
+		HeadSEO:         hs,
 		PageTitle:       "01 // DATALOGS",
-		PageDescription: "Technical datalogs and notes",
-		CanonicalURL:    strings.TrimRight(sc.SiteDomain, "/") + "/datalogs",
+		PageDescription: desc,
+		OGType:          "website",
+		CanonicalURL:    canonical,
 		ActiveNav:       "datalogs",
 		Posts:           posts,
 		ActivePost:      activePost,
 		AllTags:         tags,
 		ActiveTag:       tag,
 		Query:           q,
+		Breadcrumbs:     crumbs,
 	}
 
 	if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "datalog-list-container" {
@@ -165,14 +373,14 @@ func (h *PublicHandler) HandleDatalogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.renderer.RenderPage(w, http.StatusOK, "datalogs.html", data)
+	h.renderer.RenderPageWithETag(w, r, http.StatusOK, "datalogs.html", data)
 }
 
 // HandleDatalogDetail renders a specific published datalog entry or its HTMX article partial.
 func (h *PublicHandler) HandleDatalogDetail(w http.ResponseWriter, r *http.Request) {
-	sc := h.siteContext(r)
+	sc, gs := h.siteContextWithSettings(r)
 	if !sc.FeatureDatalogs {
-		http.NotFound(w, r)
+		h.RenderErrorStatus(w, r, http.StatusNotFound, "404 // DATALOGS_DISABLED", "Datalogs module is disabled on this node.")
 		return
 	}
 
@@ -180,25 +388,51 @@ func (h *PublicHandler) HandleDatalogDetail(w http.ResponseWriter, r *http.Reque
 	post, err := h.posts.GetBySlug(r.Context(), slug)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
-			http.NotFound(w, r)
+			h.RenderErrorStatus(w, r, http.StatusNotFound, "404 // DATALOG_NOT_FOUND", "Datalog entry not found.")
 			return
 		}
 		http.Error(w, "Failed to load datalog", http.StatusInternalServerError)
 		return
 	}
 	if post.Status != domain.PostStatusPublished {
-		http.NotFound(w, r)
+		h.RenderErrorStatus(w, r, http.StatusNotFound, "404 // DATALOG_NOT_FOUND", "Datalog entry not found.")
 		return
 	}
 
+	desc := seo.ResolveDescription(post.SEODescription, post.Excerpt, post.Summary, post.BodyMD, gs.DefaultDescription)
+	hs, canonical, base := h.buildHeadSEO(
+		r, sc, gs,
+		post.SEOTitle, post.Title,
+		"/datalogs/"+post.Slug, post.CanonicalURL,
+		post.OGImageID, post.Slug, post.Title,
+		post.NoIndex, post,
+	)
+
+	crumbs := []seo.BreadcrumbItem{
+		{Name: sc.SiteName, URL: base + "/"},
+		{Name: "DATALOGS", URL: base + "/datalogs"},
+		{Name: post.Title, URL: canonical},
+	}
+
+	pubAt := post.CreatedAt
+	if post.PublishedAt != nil && !post.PublishedAt.IsZero() {
+		pubAt = *post.PublishedAt
+	}
+	hs.JSONLDScripts = appendJSONLD(hs.JSONLDScripts, seo.BuildBlogPostingJSONLD(
+		post.Title, desc, canonical, hs.OGImageURL, sc.OwnerName, sc.SiteName, post.Lang, pubAt, post.UpdatedAt, post.Tags,
+	))
+	hs.JSONLDScripts = appendJSONLD(hs.JSONLDScripts, seo.BuildBreadcrumbJSONLD(crumbs))
+
 	data := PageViewData{
 		SiteContext:     sc,
+		HeadSEO:         hs,
 		PageTitle:       post.Title,
-		PageDescription: post.Summary,
+		PageDescription: desc,
 		OGType:          "article",
-		CanonicalURL:    strings.TrimRight(sc.SiteDomain, "/") + "/datalogs/" + post.Slug,
+		CanonicalURL:    canonical,
 		ActiveNav:       "datalogs",
 		ActivePost:      post,
+		Breadcrumbs:     crumbs,
 	}
 
 	if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "datalog-article-container" {
@@ -214,14 +448,14 @@ func (h *PublicHandler) HandleDatalogDetail(w http.ResponseWriter, r *http.Reque
 	data.Posts = posts
 	data.AllTags = tags
 
-	h.renderer.RenderPage(w, http.StatusOK, "datalogs.html", data)
+	h.renderer.RenderPageWithETag(w, r, http.StatusOK, "datalogs.html", data)
 }
 
 // HandleConstructs renders 02 // CONSTRUCTS with SVG sparklines and topology graph.
 func (h *PublicHandler) HandleConstructs(w http.ResponseWriter, r *http.Request) {
-	sc := h.siteContext(r)
+	sc, gs := h.siteContextWithSettings(r)
 	if !sc.FeatureConstructs {
-		http.NotFound(w, r)
+		h.RenderErrorStatus(w, r, http.StatusNotFound, "404 // CONSTRUCTS_DISABLED", "Constructs module is disabled on this node.")
 		return
 	}
 
@@ -255,15 +489,81 @@ func (h *PublicHandler) HandleConstructs(w http.ResponseWriter, r *http.Request)
 		})
 	}
 
+	desc := seo.ResolveDescription("", "", "Active constructs, projects and daemons", "", gs.DefaultDescription)
+	hs, canonical, _ := h.buildHeadSEO(r, sc, gs, "", "Constructs", "/constructs", "", "", "node", sc.SiteName+" Constructs", false, nil)
+	for _, c := range list {
+		if c.NoIndex {
+			continue
+		}
+		cDesc := seo.ResolveDescription(c.SEODescription, "", c.Description, "", desc)
+		hs.JSONLDScripts = appendJSONLD(hs.JSONLDScripts, seo.BuildSoftwareSourceCodeJSONLD(c.Name, cDesc, c.RepoURL, c.LiveURL, c.StackTags))
+	}
+
 	data := PageViewData{
 		SiteContext:     sc,
+		HeadSEO:         hs,
 		PageTitle:       "02 // CONSTRUCTS",
-		PageDescription: "Active constructs, projects and daemons",
-		CanonicalURL:    strings.TrimRight(sc.SiteDomain, "/") + "/constructs",
+		PageDescription: desc,
+		OGType:          "website",
+		CanonicalURL:    canonical,
 		ActiveNav:       "constructs",
 		ConstructCards:  cards,
 	}
-	h.renderer.RenderPage(w, http.StatusOK, "constructs.html", data)
+	h.renderer.RenderPageWithETag(w, r, http.StatusOK, "constructs.html", data)
+}
+
+// HandleOGImage dynamically renders a 1200x630 theme-matched OpenGraph PNG card.
+func (h *PublicHandler) HandleOGImage(w http.ResponseWriter, r *http.Request) {
+	if h.ogGen == nil {
+		http.NotFound(w, r)
+		return
+	}
+	raw := strings.TrimSpace(r.PathValue("slug"))
+	if !strings.HasSuffix(raw, ".png") {
+		http.NotFound(w, r)
+		return
+	}
+	slug := strings.TrimSuffix(raw, ".png")
+	if slug == "" || strings.Contains(slug, "/") || strings.Contains(slug, "..") {
+		http.NotFound(w, r)
+		return
+	}
+
+	sc, _ := h.siteContextWithSettings(r)
+	title := sc.SiteName
+	dateStr := time.Now().UTC().Format("2006.01.02")
+	slugLabel := "node"
+
+	if slug != "node" {
+		post, err := h.posts.GetBySlug(r.Context(), slug)
+		if err != nil || post.Status != domain.PostStatusPublished {
+			http.NotFound(w, r)
+			return
+		}
+		title = post.Title
+		slugLabel = post.Slug
+		if post.PublishedAt != nil && !post.PublishedAt.IsZero() {
+			dateStr = post.PublishedAt.UTC().Format("2006.01.02")
+		} else {
+			dateStr = post.CreatedAt.UTC().Format("2006.01.02")
+		}
+	} else if sc.SiteSubtitle != "" {
+		title = sc.SiteName + " — " + sc.SiteSubtitle
+	}
+
+	pngBytes, etag, err := h.ogGen.RenderCard(sc.SiteName, title, dateStr, slugLabel, sc.DefaultTheme)
+	if err != nil {
+		http.Error(w, "Failed to render OG image", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("ETag", etag)
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	_, _ = w.Write(pngBytes) // #nosec G705 -- binary PNG output with fixed image/png Content-Type
 }
 
 // HandleMedia serves stored uploaded media files safely without path traversal.
@@ -279,12 +579,24 @@ func (h *PublicHandler) HandleMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fsys := os.DirFS(h.media.MediaDir())
-	if _, err := fs.Stat(fsys, clean); err != nil {
+	info, err := fs.Stat(fsys, clean)
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
+
+	all, _ := h.settings.GetAll(r.Context())
+	if seo.LoadGlobalSettings(all).MediaNoIndex {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	}
+	etag := fmt.Sprintf(`"%x-%x"`, info.Size(), info.ModTime().UnixNano())
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("ETag", etag)
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	http.ServeFileFS(w, r, fsys, clean)
 }
 

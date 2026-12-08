@@ -22,6 +22,7 @@ import (
 	"github.com/simplecms/simplecms/internal/metrics"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
 	"github.com/simplecms/simplecms/internal/security"
+	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/internal/turnstile"
 	"github.com/simplecms/simplecms/web"
 )
@@ -44,10 +45,18 @@ type Server struct {
 	sessionRepo   domain.SessionRepository
 	analyticsRepo domain.AnalyticsRepository
 	auditRepo     domain.AuditRepository
+	notFoundRepo  domain.NotFoundRepository
+	indexNowRepo  domain.IndexNowRepository
 	vault         *security.Vault
 	cfMgr         *cloudflare.Manager
 	turnstileSvc  *turnstile.Service
 	cfHandler     *handler.CloudflareHandler
+	redirectSvc   *seo.RedirectService
+	indexNowSvc   *seo.IndexNowService
+	notFoundTrack *seo.NotFoundTracker
+	ogGen         *seo.OGGenerator
+	seoAdminH     *handler.SEOAdminHandler
+	publicH       *handler.PublicHandler
 	authMgr       *auth.Manager
 	csrfMgr       *auth.CSRFManager
 	setupSvc      *cms.SetupService
@@ -104,6 +113,9 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		s.sessionRepo = sessionRepo
 		s.analyticsRepo = analyticsRepo
 		s.auditRepo = sqlite.NewAuditRepo(db)
+		redirectRepo := sqlite.NewRedirectRepo(db)
+		s.notFoundRepo = sqlite.NewNotFoundRepo(db)
+		s.indexNowRepo = sqlite.NewIndexNowRepo(db)
 
 		vault, vErr := security.NewVault(cfg.Secret)
 		if vErr != nil {
@@ -111,6 +123,12 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 			vault, _ = security.NewVault("")
 		}
 		s.vault = vault
+
+		siteDomain, _ := settingsRepo.Get(context.Background(), "site_domain")
+		s.redirectSvc = seo.NewRedirectService(context.Background(), redirectRepo, siteDomain)
+		s.indexNowSvc = seo.NewIndexNowService(settingsRepo, s.indexNowRepo, siteDomain)
+		s.notFoundTrack = seo.NewNotFoundTracker(s.notFoundRepo)
+		s.ogGen = seo.NewOGGenerator()
 
 		cfMode := cfg.CloudflareMode
 		if cfMode == cloudflare.ModeOff {
@@ -132,6 +150,14 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		s.csrfMgr = auth.NewCSRFManager(settingsRepo, cfg.SecureCookies)
 		s.setupSvc = cms.NewSetupService(context.Background(), settingsRepo, userRepo)
 		s.postSvc = cms.NewPostService(postRepo, cms.NewMarkdownRenderer())
+		s.postSvc.SetSlugChangeHook(func(ctx context.Context, oldSlug, newSlug string) {
+			if s.redirectSvc == nil {
+				return
+			}
+			if err := s.redirectSvc.Upsert(ctx, "/datalogs/"+oldSlug, "/datalogs/"+newSlug, http.StatusMovedPermanently); err != nil {
+				logger.Warn("auto-301 redirect creation failed", "old_slug", oldSlug, "new_slug", newSlug, "error", err)
+			}
+		})
 		s.constructSvc = cms.NewConstructService(constructRepo, bus)
 		s.mediaSvc = mediaSvc
 		s.backupSvc = cms.NewBackupService(db, postRepo, mediaRepo, mediaDir)
@@ -144,12 +170,20 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 	s.registerRoutes()
 
 	var coreHandler http.Handler = s.mux
+	if s.redirectSvc != nil && s.publicH != nil {
+		coreHandler = s.redirectSvc.Middleware(func(w http.ResponseWriter, r *http.Request) {
+			s.publicH.RenderErrorStatus(w, r, http.StatusGone, "410 // SIGNAL_GONE", "This resource has been permanently removed.")
+		})(coreHandler)
+	}
 	if s.setupSvc != nil {
 		coreHandler = AnalyticsMiddleware(s.tracker, s.settingsRepo, s.authMgr)(coreHandler)
 		coreHandler = s.setupSvc.SetupGuardMiddleware(coreHandler)
 	}
 	if s.cfMgr != nil {
 		coreHandler = s.cfMgr.OriginLockMiddleware(coreHandler)
+	}
+	if s.settingsRepo != nil {
+		coreHandler = XRobotsMiddleware(s.settingsRepo)(coreHandler)
 	}
 	var tsCheck func(*http.Request) bool
 	if s.turnstileSvc != nil {
@@ -183,6 +217,8 @@ func (s *Server) AnalyticsTracker() *analytics.Tracker    { return s.tracker }
 func (s *Server) TurnstileService() *turnstile.Service    { return s.turnstileSvc }
 func (s *Server) CloudflareManager() *cloudflare.Manager  { return s.cfMgr }
 func (s *Server) CloudflareHandler() *handler.CloudflareHandler { return s.cfHandler }
+func (s *Server) RedirectService() *seo.RedirectService        { return s.redirectSvc }
+func (s *Server) IndexNowService() *seo.IndexNowService        { return s.indexNowSvc }
 
 func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
@@ -203,12 +239,24 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /setup", setupH.HandleGet)
 	s.mux.Handle("POST /setup", setupLimiter.Middleware(s.turnstileSvc.RequireTurnstile("setup", http.HandlerFunc(setupH.HandlePost))))
 
+	seoH := handler.NewSEOHandler(s.cfg, s.settingsRepo, s.postSvc)
+	seoH.SetExtras(s.constructSvc, s.mediaSvc)
+	s.mux.HandleFunc("GET /rss.xml", seoH.HandleRSS)
+	s.mux.HandleFunc("GET /atom.xml", seoH.HandleAtom)
+	s.mux.HandleFunc("GET /sitemap.xml", seoH.HandleSitemap)
+	s.mux.HandleFunc("GET /robots.txt", seoH.HandleRobots)
+	s.mux.HandleFunc("GET /.well-known/security.txt", seoH.HandleSecurityTxt)
+	s.mux.HandleFunc("GET /llms.txt", seoH.HandleLLMsTxt)
+
 	publicH := handler.NewPublicHandler(s.renderer, s.settingsRepo, s.postSvc, s.constructSvc, s.mediaSvc, s.collector, s.turnstileSvc)
+	publicH.SetSEO(s.ogGen, s.notFoundTrack, seoH)
+	s.publicH = publicH
 	s.mux.HandleFunc("GET /", publicH.HandleHome)
 	s.mux.HandleFunc("GET /datalogs", publicH.HandleDatalogs)
 	s.mux.HandleFunc("GET /datalogs/{slug}", publicH.HandleDatalogDetail)
 	s.mux.HandleFunc("GET /constructs", publicH.HandleConstructs)
 	s.mux.HandleFunc("GET /media/{filename}", publicH.HandleMedia)
+	s.mux.HandleFunc("GET /og/{slug}", publicH.HandleOGImage)
 	s.mux.HandleFunc("GET /favicon.ico", publicH.HandleFavicon)
 
 	cliH := handler.NewCLIHandler(s.settingsRepo, s.postSvc, s.constructSvc, s.collector)
@@ -216,11 +264,6 @@ func (s *Server) registerRoutes() {
 
 	sseH := handler.NewSSEHandler(s.settingsRepo, s.bus, s.collector)
 	s.mux.HandleFunc("GET /api/sse/metrics", sseH.HandlePublicMetrics)
-
-	seoH := handler.NewSEOHandler(s.cfg, s.settingsRepo, s.postSvc)
-	s.mux.HandleFunc("GET /rss.xml", seoH.HandleRSS)
-	s.mux.HandleFunc("GET /sitemap.xml", seoH.HandleSitemap)
-	s.mux.HandleFunc("GET /robots.txt", seoH.HandleRobots)
 
 	// Admin Control Center (/_sysadmin*)
 	loginLimiter := auth.NewRateLimiter(0.5, 8)
@@ -287,6 +330,49 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST /_sysadmin/cloudflare/turnstile", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTurnstileSave)))))
 	s.mux.Handle("POST /_sysadmin/cloudflare/plan", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandlePlan)))))
 	s.mux.Handle("POST /_sysadmin/cloudflare/apply", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleApply)))))
+
+	// SEO Control Center (/_sysadmin/seo*)
+	adminH.SetSEO(s.indexNowSvc, func(ctx context.Context, urls []string) {
+		if s.cfHandler == nil || !s.cfHandler.IsTokenConnected(ctx) {
+			return
+		}
+		baseCtx := context.WithoutCancel(ctx)
+		go func(targetURLs []string) {
+			pCtx, cancel := context.WithTimeout(baseCtx, 5*time.Second)
+			defer cancel()
+			if err := s.cfHandler.PurgeURLs(pCtx, targetURLs); err != nil {
+				s.logger.Debug("cloudflare auto cache purge skipped/failed", "error", err)
+			}
+		}(append([]string(nil), urls...))
+	})
+
+	seoLimiter := auth.NewRateLimiter(2.0, 20)
+	s.seoAdminH = handler.NewSEOAdminHandler(
+		s.renderer,
+		s.settingsRepo,
+		s.postSvc,
+		s.constructSvc,
+		s.mediaSvc,
+		s.auditRepo,
+		s.redirectSvc,
+		s.notFoundRepo,
+		s.indexNowSvc,
+		s.indexNowRepo,
+		seoH,
+		s.cfHandler,
+	)
+	s.mux.Handle("GET /_sysadmin/seo", adminH.RequireAuth(http.HandlerFunc(s.seoAdminH.HandlePage)))
+	s.mux.Handle("POST /_sysadmin/seo/settings", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleSettingsSave)))))
+	s.mux.Handle("POST /_sysadmin/seo/verify", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleVerifySave)))))
+	s.mux.Handle("POST /_sysadmin/seo/redirects/save", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleRedirectSave)))))
+	s.mux.Handle("POST /_sysadmin/seo/redirects/{id}/delete", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleRedirectDelete)))))
+	s.mux.Handle("GET /_sysadmin/seo/redirects/export", adminH.RequireAuth(http.HandlerFunc(s.seoAdminH.HandleRedirectsExport)))
+	s.mux.Handle("POST /_sysadmin/seo/redirects/import", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleRedirectsImport)))))
+	s.mux.Handle("POST /_sysadmin/seo/404/dismiss", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleNotFoundDismiss)))))
+	s.mux.Handle("POST /_sysadmin/seo/404/clear", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleNotFoundClear)))))
+	s.mux.Handle("POST /_sysadmin/seo/indexnow/ping", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleIndexNowPing)))))
+	s.mux.Handle("POST /_sysadmin/seo/cf-purge", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleCFPurge)))))
+	s.mux.Handle("POST /_sysadmin/seo/preview", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandlePreview))))
 }
 
 // StartBackgroundWorkers launches headless setup (if configured), analytics batching,
@@ -311,6 +397,9 @@ func (s *Server) StartBackgroundWorkers(ctx context.Context) error {
 	}
 	if s.cfMgr != nil {
 		go s.runCloudflareRefreshLoop(ctx)
+	}
+	if s.indexNowSvc != nil {
+		go s.indexNowSvc.Run(ctx)
 	}
 	return nil
 }

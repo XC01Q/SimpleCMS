@@ -113,6 +113,69 @@ paths:
         "404":
           description: Disabled because SIMPLECMS_METRICS_TOKEN is empty
 
+  /atom.xml:
+    get:
+      summary: Atom 1.0 datalog feed
+      operationId: getAtomFeed
+      responses:
+        "200":
+          description: Atom 1.0 XML feed
+          content:
+            application/atom+xml:
+              schema:
+                type: string
+
+  /og/{slug}.png:
+    get:
+      summary: Dynamic 1200x630 OpenGraph PNG card rendered in the active node theme
+      operationId: getOGImage
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 1200x630 PNG image with immutable cache and ETag
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "304":
+          description: Cached ETag matched
+        "404":
+          description: Published post not found
+
+  /.well-known/security.txt:
+    get:
+      summary: RFC 9116 security contact metadata
+      operationId: getSecurityTxt
+      responses:
+        "200":
+          description: RFC 9116 plain-text contact declaration
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          description: Not configured
+
+  /llms.txt:
+    get:
+      summary: AI-crawler markdown summary of public datalogs and constructs
+      operationId: getLLMsTxt
+      responses:
+        "200":
+          description: Plain-text markdown summary when enabled
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          description: Disabled in SEO settings
+
 components:
   securitySchemes:
     BearerMetricsToken:

@@ -213,3 +213,25 @@ func ValidateSafeURL(raw, baseURL string) error {
 type errUnsafeURL string
 
 func (e errUnsafeURL) Error() string { return string(e) }
+
+// HreflangItem represents a <link rel="alternate" hreflang="..."> tag.
+type HreflangItem struct {
+	Lang string
+	Href string
+}
+
+// ThemeColorHex returns the browser <meta name="theme-color"> hex value matching a SimpleCMS theme.
+func ThemeColorHex(theme string) string {
+	switch strings.ToLower(strings.TrimSpace(theme)) {
+	case "blueprint-cyan":
+		return "#071626"
+	case "gits-phosphor":
+		return "#08110c"
+	case "dedsec-crimson":
+		return "#110a0d"
+	case "night-city":
+		return "#120e1c"
+	default:
+		return "#1e1e20"
+	}
+}

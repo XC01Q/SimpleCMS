@@ -350,6 +350,25 @@ func (h *SEOHandler) HandleSitemap(w http.ResponseWriter, r *http.Request) {
 	writeCachedXML(w, r, append([]byte(xml.Header), out...), latest)
 }
 
+// ServeSitemapPagePath handles GET /sitemap-{page}.xml requests matched from catch-all routing.
+func (h *SEOHandler) ServeSitemapPagePath(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	p := r.URL.Path
+	if !strings.HasPrefix(p, "/sitemap-") || !strings.HasSuffix(p, ".xml") {
+		return false
+	}
+	numStr := strings.TrimSuffix(strings.TrimPrefix(p, "/sitemap-"), ".xml")
+	page, err := strconv.Atoi(numStr)
+	if err != nil || page < 1 {
+		http.NotFound(w, r)
+		return true
+	}
+	h.serveSitemapPageNumber(w, r, page)
+	return true
+}
+
 // HandleSitemapPage serves paginated sitemap-{page}.xml chunks when > 5000 URLs exist.
 func (h *SEOHandler) HandleSitemapPage(w http.ResponseWriter, r *http.Request) {
 	page, err := strconv.Atoi(r.PathValue("page"))
@@ -357,6 +376,10 @@ func (h *SEOHandler) HandleSitemapPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	h.serveSitemapPageNumber(w, r, page)
+}
+
+func (h *SEOHandler) serveSitemapPageNumber(w http.ResponseWriter, r *http.Request, page int) {
 	urls, latest, indexable := h.collectSitemapURLs(r)
 	if !indexable {
 		http.NotFound(w, r)

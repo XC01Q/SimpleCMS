@@ -82,6 +82,62 @@
               <textarea id="post_body_md" name="body_md" rows="12" class="mono">{{if .EditPost}}{{.EditPost.BodyMD}}{{end}}</textarea>
             </div>
 
+            <div class="field full">
+              <details class="seo-panel" {{if and .EditPost (or .EditPost.SEOTitle .EditPost.SEODescription .EditPost.CanonicalURL .EditPost.OGImageID .EditPost.NoIndex .EditPost.Excerpt)}}open{{end}}>
+                <summary class="mono">[SEO_METADATA_&_PREVIEW]</summary>
+                <div class="form-grid" style="margin-top:0.75rem;">
+                  <div class="field">
+                    <label for="post_seo_title">SEO Title <span id="seo-title-count" class="seo-char-counter mono"></span></label>
+                    <input type="text" id="post_seo_title" name="seo_title" maxlength="120" data-char-counter="seo-title-count" data-char-max="60" value="{{if .EditPost}}{{.EditPost.SEOTitle}}{{end}}" placeholder="Оставьте пустым для заголовка статьи">
+                  </div>
+                  <div class="field">
+                    <label for="post_lang">Language (hreflang / JSON-LD)</label>
+                    <select id="post_lang" name="lang">
+                      <option value="">Default ({{.Lang}})</option>
+                      <option value="ru" {{if and .EditPost (eq .EditPost.Lang "ru")}}selected{{end}}>ru</option>
+                      <option value="en" {{if and .EditPost (eq .EditPost.Lang "en")}}selected{{end}}>en</option>
+                    </select>
+                  </div>
+                  <div class="field full">
+                    <label for="post_seo_desc">SEO Meta Description <span id="seo-desc-count" class="seo-char-counter mono"></span></label>
+                    <textarea id="post_seo_desc" name="seo_description" rows="2" maxlength="320" data-char-counter="seo-desc-count" data-char-max="160" placeholder="120–160 символов; если пусто — берётся Excerpt или начало Markdown">{{if .EditPost}}{{.EditPost.SEODescription}}{{end}}</textarea>
+                  </div>
+                  <div class="field full">
+                    <label for="post_excerpt">Excerpt (для RSS/Atom и описания)</label>
+                    <input type="text" id="post_excerpt" name="excerpt" value="{{if .EditPost}}{{.EditPost.Excerpt}}{{end}}">
+                  </div>
+                  <div class="field">
+                    <label for="post_canonical_url">Canonical URL override</label>
+                    <input type="text" id="post_canonical_url" name="canonical_url" value="{{if .EditPost}}{{.EditPost.CanonicalURL}}{{end}}" placeholder="/datalogs/... или https://ваш-домен/...">
+                  </div>
+                  <div class="field">
+                    <label for="post_og_image_id">Custom OG Image (иначе авто-PNG /og/{slug}.png)</label>
+                    <select id="post_og_image_id" name="og_image_id">
+                      <option value="">Auto-generated OG card (1200x630 PNG)</option>
+                      {{range .MediaList}}
+                      <option value="{{.ID}}" {{if and $.EditPost (eq $.EditPost.OGImageID .ID)}}selected{{end}}>{{.OriginalName}} ({{.Width}}x{{.Height}})</option>
+                      {{end}}
+                    </select>
+                  </div>
+                  <div class="field full" style="flex-direction:row; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.75rem;">
+                    <label style="display:flex; align-items:center; gap:0.45rem; cursor:pointer;">
+                      <input type="checkbox" name="noindex" value="true" {{if and .EditPost .EditPost.NoIndex}}checked{{end}}>
+                      <span class="mono">noindex (скрыть из поисковиков и sitemap.xml)</span>
+                    </label>
+                    <span class="kv-key mono">При смене slug для опубликованного поста автоматически создаётся 301-редирект.</span>
+                  </div>
+                  <div class="field full">
+                    <button type="button" class="btn mono"
+                      hx-post="/_sysadmin/seo/preview"
+                      hx-include="closest form"
+                      hx-target="#seo-live-preview"
+                      hx-swap="innerHTML">[PREVIEW_SNIPPETS]</button>
+                    <div id="seo-live-preview"></div>
+                  </div>
+                </div>
+              </details>
+            </div>
+
             <div class="field full" style="flex-direction:row; justify-content:space-between; align-items:center;">
               <button type="submit" class="btn btn-success mono">[SAVE_TO_SQLITE]</button>
               {{if and .EditPost (eq .EditPost.Status "published")}}

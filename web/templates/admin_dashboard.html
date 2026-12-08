@@ -106,6 +106,39 @@
               </table>
             </div>
           </div>
+
+          <div class="subpanel" style="grid-column:1 / -1;">
+            <div class="subpanel-header mono">
+              <span>SEARCH_TRAFFIC (30d)</span>
+              {{if .SearchTraffic}}<span class="kv-key">{{.SearchTraffic.TotalSearchViews}} visits ({{printf "%.1f" .SearchTraffic.SearchSharePct}}%)</span>{{end}}
+            </div>
+            <div class="subpanel-body" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.75rem;">
+              <table class="data-table mono">
+                <thead><tr><th>SEARCH ENGINE</th><th>VISITS</th></tr></thead>
+                <tbody>
+                  {{if and .SearchTraffic .SearchTraffic.Engines}}
+                    {{range .SearchTraffic.Engines}}
+                    <tr><td>{{.Name}}</td><td>{{.Count}}</td></tr>
+                    {{end}}
+                  {{else}}
+                    <tr><td colspan="2" class="kv-key">No organic search referrers yet</td></tr>
+                  {{end}}
+                </tbody>
+              </table>
+              <table class="data-table mono">
+                <thead><tr><th>TOP LANDING PATH</th><th>VIEWS</th></tr></thead>
+                <tbody>
+                  {{if and .SearchTraffic .SearchTraffic.TopLandingPaths}}
+                    {{range .SearchTraffic.TopLandingPaths}}
+                    <tr><td>{{.Path}}</td><td>{{.Views}}</td></tr>
+                    {{end}}
+                  {{else}}
+                    <tr><td colspan="2" class="kv-key">No landing pages recorded yet</td></tr>
+                  {{end}}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
 

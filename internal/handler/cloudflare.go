@@ -601,3 +601,30 @@ func (h *CloudflareHandler) HandleApply(w http.ResponseWriter, r *http.Request) 
 	vd.Success = "Cloudflare Apply completed."
 	h.renderer.RenderPage(w, http.StatusOK, "admin_cloudflare.html", vd)
 }
+
+// IsTokenConnected returns true if an encrypted Cloudflare API token and Zone ID are configured.
+func (h *CloudflareHandler) IsTokenConnected(ctx context.Context) bool {
+	if h.vault == nil || !h.vault.Enabled() {
+		return false
+	}
+	enc, _ := h.settings.Get(ctx, settingCFTokenEnc)
+	return strings.TrimSpace(enc) != ""
+}
+
+// PurgeURLs purges specific public URLs from Cloudflare CDN cache when a token and zone ID are configured.
+func (h *CloudflareHandler) PurgeURLs(ctx context.Context, urls []string) error {
+	tok, err := h.decryptToken(ctx)
+	if err != nil {
+		return err
+	}
+	zoneID, _ := h.settings.Get(ctx, settingCFZoneID)
+	zoneID = strings.TrimSpace(zoneID)
+	if zoneID == "" {
+		return fmt.Errorf("cloudflare zone ID is not set yet (verify/plan on /_sysadmin/cloudflare first)")
+	}
+	client, err := h.newCFClient(tok)
+	if err != nil {
+		return err
+	}
+	return cfapi.PurgeURLs(ctx, client, zoneID, urls)
+}

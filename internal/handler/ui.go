@@ -1,7 +1,10 @@
 package handler
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"html"
 	"html/template"
@@ -14,6 +17,7 @@ import (
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/metrics"
+	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/web"
 )
 
@@ -52,6 +56,9 @@ func NewTemplateRenderer() (*TemplateRenderer, error) {
 				return ""
 			}
 			return t.UTC().Format("2006-01-02T15:04")
+		},
+		"strLen": func(s string) int {
+			return len([]rune(strings.TrimSpace(s)))
 		},
 	}
 
@@ -107,6 +114,30 @@ func (tr *TemplateRenderer) RenderPage(w http.ResponseWriter, status int, name s
 	if err := tmpl.ExecuteTemplate(w, "layout", data); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
+}
+
+// RenderPageWithETag renders a public GET page with a weak ETag and 304 Not Modified support.
+func (tr *TemplateRenderer) RenderPageWithETag(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
+	tmpl, ok := tr.pages[name]
+	if !ok {
+		http.Error(w, "Template not found", http.StatusInternalServerError)
+		return
+	}
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, "layout", data); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	sum := sha256.Sum256(buf.Bytes())
+	etag := `W/"` + hex.EncodeToString(sum[:12]) + `"`
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("ETag", etag)
+	if r != nil && r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write(buf.Bytes()) // #nosec G705 -- HTML escaped by html/template
 }
 
 // RenderPartial renders a named HTMX partial without layout chrome.
@@ -199,9 +230,33 @@ type ConstructCard struct {
 	SparkPoints []int
 }
 
+// HeadSEO holds optional SEO, OpenGraph, Twitter, verification, and JSON-LD head tags.
+type HeadSEO struct {
+	FullTitle        string
+	RobotsMeta       string
+	ThemeColor       string
+	ShowGenerator    bool
+	TwitterHandle    string
+	TwitterCard      string
+	OGImageURL       string
+	OGImageWidth     int
+	OGImageHeight    int
+	OGImageAlt       string
+	OGLocale         string
+	ArticlePublished string
+	ArticleModified  string
+	ArticleTags      []string
+	VerifyGoogle     string
+	VerifyBing       string
+	VerifyYandex     string
+	HreflangItems    []seo.HreflangItem
+	JSONLDScripts    []template.JS
+}
+
 // PageViewData is the unified template view model for public pages.
 type PageViewData struct {
 	SiteContext
+	HeadSEO
 	PageTitle       string
 	PageDescription string
 	OGType          string
@@ -219,22 +274,29 @@ type PageViewData struct {
 	Constructs  []domain.Construct
 
 	// Datalogs
-	Posts      []domain.Post
-	ActivePost *domain.Post
-	AllTags    []domain.NameCount
-	ActiveTag  string
-	Query      string
+	Posts       []domain.Post
+	ActivePost  *domain.Post
+	AllTags     []domain.NameCount
+	ActiveTag   string
+	Query       string
+	Breadcrumbs []seo.BreadcrumbItem
 
 	// Constructs
 	ConstructCards []ConstructCard
 
 	// Setup Form state
 	Form cms.SetupInput
+
+	// Custom Error status (404 / 410)
+	ErrorStatusCode int
+	ErrorHeading    string
+	ErrorMessage    string
 }
 
 // AdminViewData holds view data for /_sysadmin templates.
 type AdminViewData struct {
 	SiteContext
+	HeadSEO
 	PageTitle       string
 	PageDescription string
 	OGType          string
@@ -247,10 +309,11 @@ type AdminViewData struct {
 	Error           string
 	Success         string
 
-	Metrics   metrics.SystemMetrics
-	MemMB     float64
-	DBSizeStr string
-	Analytics *domain.AnalyticsSummary
+	Metrics       metrics.SystemMetrics
+	MemMB         float64
+	DBSizeStr     string
+	Analytics     *domain.AnalyticsSummary
+	SearchTraffic *domain.SearchTrafficSummary
 
 	Posts         []domain.Post
 	EditPost      *domain.Post

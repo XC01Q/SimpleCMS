@@ -174,5 +174,21 @@
         } catch (e) {}
       });
     }
+
+    // Live character counters for SEO fields (CSP-safe external script)
+    var counters = document.querySelectorAll("[data-char-counter]");
+    counters.forEach(function (input) {
+      var targetId = input.getAttribute("data-char-counter");
+      var maxLen = parseInt(input.getAttribute("data-char-max") || "160", 10);
+      var counterEl = targetId ? document.getElementById(targetId) : null;
+      if (!counterEl) return;
+      var updateCount = function () {
+        var n = input.value.length;
+        counterEl.textContent = n + "/" + maxLen;
+        counterEl.style.color = n > maxLen ? "var(--danger)" : "var(--text-muted)";
+      };
+      updateCount();
+      input.addEventListener("input", updateCount);
+    });
   });
 })();

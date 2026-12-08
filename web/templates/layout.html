@@ -4,16 +4,47 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="default-theme" content="{{.DefaultTheme}}">
-  <title>{{.PageTitle}} // {{.SiteName}}</title>
-  <meta name="description" content="{{.PageDescription}}">
-  <meta property="og:title" content="{{.PageTitle}} // {{.SiteName}}">
+  <title>{{if .FullTitle}}{{.FullTitle}}{{else}}{{.PageTitle}} // {{.SiteName}}{{end}}</title>
+  {{if .PageDescription}}<meta name="description" content="{{.PageDescription}}">{{end}}
+  {{if .CanonicalURL}}<link rel="canonical" href="{{.CanonicalURL}}">{{end}}
+  {{if .RobotsMeta}}<meta name="robots" content="{{.RobotsMeta}}">{{end}}
+  <meta name="theme-color" content="{{if .ThemeColor}}{{.ThemeColor}}{{else}}#1e1e20{{end}}">
+  {{if .ShowGenerator}}<meta name="generator" content="SimpleCMS">{{end}}
+  {{if .VerifyGoogle}}<meta name="google-site-verification" content="{{.VerifyGoogle}}">{{end}}
+  {{if .VerifyBing}}<meta name="msvalidate.01" content="{{.VerifyBing}}">{{end}}
+  {{if .VerifyYandex}}<meta name="yandex-verification" content="{{.VerifyYandex}}">{{end}}
+  {{range .HreflangItems}}<link rel="alternate" hreflang="{{.Lang}}" href="{{.Href}}">{{end}}
+  <meta property="og:site_name" content="{{.SiteName}}">
+  <meta property="og:locale" content="{{if .OGLocale}}{{.OGLocale}}{{else if eq .Lang "EN"}}en_US{{else}}ru_RU{{end}}">
+  <meta property="og:title" content="{{if .FullTitle}}{{.FullTitle}}{{else}}{{.PageTitle}} // {{.SiteName}}{{end}}">
   <meta property="og:description" content="{{.PageDescription}}">
   <meta property="og:type" content="{{if .OGType}}{{.OGType}}{{else}}website{{end}}">
   {{if .CanonicalURL}}<meta property="og:url" content="{{.CanonicalURL}}">{{end}}
+  {{if .OGImageURL}}
+  <meta property="og:image" content="{{.OGImageURL}}">
+  {{if .OGImageWidth}}<meta property="og:image:width" content="{{.OGImageWidth}}">{{end}}
+  {{if .OGImageHeight}}<meta property="og:image:height" content="{{.OGImageHeight}}">{{end}}
+  {{if .OGImageAlt}}<meta property="og:image:alt" content="{{.OGImageAlt}}">{{end}}
+  {{end}}
+  {{if eq .OGType "article"}}
+  {{if .ArticlePublished}}<meta property="article:published_time" content="{{.ArticlePublished}}">{{end}}
+  {{if .ArticleModified}}<meta property="article:modified_time" content="{{.ArticleModified}}">{{end}}
+  <meta property="article:author" content="{{.OwnerName}}">
+  {{range .ArticleTags}}<meta property="article:tag" content="{{.}}">{{end}}
+  {{end}}
+  <meta name="twitter:card" content="{{if .TwitterCard}}{{.TwitterCard}}{{else if .OGImageURL}}summary_large_image{{else}}summary{{end}}">
+  {{if .TwitterHandle}}<meta name="twitter:site" content="{{.TwitterHandle}}">{{end}}
+  <meta name="twitter:title" content="{{if .FullTitle}}{{.FullTitle}}{{else}}{{.PageTitle}} // {{.SiteName}}{{end}}">
+  <meta name="twitter:description" content="{{.PageDescription}}">
+  {{if .OGImageURL}}<meta name="twitter:image" content="{{.OGImageURL}}">{{end}}
   <script src="/static/js/theme-init.js"></script>
   <link rel="stylesheet" href="/static/css/themes.css">
   <link rel="stylesheet" href="/static/css/app.css">
   <link rel="alternate" type="application/rss+xml" title="{{.SiteName}} RSS" href="/rss.xml">
+  <link rel="alternate" type="application/atom+xml" title="{{.SiteName}} Atom" href="/atom.xml">
+  {{range .JSONLDScripts}}
+  <script type="application/ld+json">{{.}}</script>
+  {{end}}
   <script src="/static/js/htmx.min.js" defer></script>
   <script src="/static/js/app.js" defer></script>
   {{if .TurnstileAnyEnabled}}

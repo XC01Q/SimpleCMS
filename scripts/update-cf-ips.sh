@@ -1,5 +1,5 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+set -eu
 
 OUT_FILE="${1:-deploy/cloudflare-ips.caddy}"
 TMP_FILE="$(mktemp)"

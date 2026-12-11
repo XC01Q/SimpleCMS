@@ -1,5 +1,5 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+set -eu
 
 ORIGIN_IP=""
 DOMAIN=""
@@ -31,16 +31,15 @@ if ! command -v curl >/dev/null 2>&1; then
 fi
 
 probe_url() {
-  local label="$1"
-  local url="$2"
+  _probe_label="$1"
+  _probe_url="$2"
   shift 2
-  local code
-  code="$(curl -sk --connect-timeout 3 --max-time 5 -o /dev/null -w '%{http_code}' "$@" "$url" || echo "000")"
-  if [ "$code" = "200" ] || [ "$code" = "301" ] || [ "$code" = "302" ]; then
-    echo "[LEAK] $label -> HTTP $code ($url)"
+  _probe_code="$(curl -sk --connect-timeout 3 --max-time 5 -o /dev/null -w '%{http_code}' "$@" "$_probe_url" || echo "000")"
+  if [ "$_probe_code" = "200" ] || [ "$_probe_code" = "301" ] || [ "$_probe_code" = "302" ]; then
+    echo "[LEAK] $_probe_label -> HTTP $_probe_code ($_probe_url)"
     LEAKS=$((LEAKS + 1))
   else
-    echo "[OK]   $label -> blocked/closed (HTTP $code)"
+    echo "[OK]   $_probe_label -> blocked/closed (HTTP $_probe_code)"
   fi
 }
 

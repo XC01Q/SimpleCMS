@@ -101,12 +101,12 @@ web/                     //go:embed шаблоны HTML, CSS (5 тем), ани�
 ## Разработка и проверки
 
 ```bash
-make test        # Запуск unit и E2E тестов
-make test-race   # Тесты с детектором гонок (CGO_ENABLED=1)
-make lint        # Проверка конфига и запуск golangci-lint
-make sec-check   # Проверка govulncheck и gosec
-make ci          # Полный локальный гейт
-./scripts/check-docs.sh
+make test          # Запуск unit и E2E тестов
+make test-race     # Тесты с детектором гонок (CGO_ENABLED=1)
+make lint          # Проверка конфига и запуск golangci-lint
+make sec-check     # Проверка govulncheck и gosec
+make scripts-check # Проверка shell-скриптов (bash/sh + shellcheck) и документации
+make ci            # Полный локальный гейт
 ```
 
 ---

@@ -101,12 +101,12 @@ web/                     //go:embed HTML templates, 5-theme CSS, animations & va
 ## Development & Verification
 
 ```bash
-make test        # Run unit & E2E tests
-make test-race   # Run tests with Go race detector (CGO_ENABLED=1)
-make lint        # Verify config & run golangci-lint
-make sec-check   # Run govulncheck & gosec
-make ci          # Full local gate
-./scripts/check-docs.sh
+make test          # Run unit & E2E tests
+make test-race     # Run tests with Go race detector (CGO_ENABLED=1)
+make lint          # Verify config & run golangci-lint
+make sec-check     # Run govulncheck & gosec
+make scripts-check # Validate shell scripts (bash/sh + shellcheck) & docs parity
+make ci            # Full local gate
 ```
 
 ---

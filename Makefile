@@ -1,4 +1,4 @@
-.PHONY: dev build test test-race vet lint sec-check tools ci docker-up docker-down clean
+.PHONY: dev build test test-race vet lint sec-check scripts-check tools ci docker-up docker-down clean
 
 GOLANGCI_LINT_VERSION := v2.15.0
 GOVULNCHECK_VERSION   := v1.10.0
@@ -38,7 +38,10 @@ sec-check:
 	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 	go run github.com/securego/gosec/v2/cmd/gosec@$(GOSEC_VERSION) ./...
 
-ci: vet lint sec-check test-race build
+scripts-check:
+	@bash -c 'set -euo pipefail; shopt -s nullglob; files=(install.sh scripts/*.sh); for f in "$${files[@]}"; do shebang=$$(head -n 1 "$$f"); case "$$shebang" in *bash*) bash -n "$$f"; command -v shellcheck >/dev/null 2>&1 && shellcheck -s bash "$$f" || true ;; *sh*) sh -n "$$f"; command -v shellcheck >/dev/null 2>&1 && shellcheck -s sh "$$f" || true ;; *) echo "Missing shebang in $$f" >&2; exit 1 ;; esac; done; bash ./scripts/check-docs.sh'
+
+ci: vet lint sec-check test-race scripts-check build
 
 docker-up:
 	docker compose up --build -d

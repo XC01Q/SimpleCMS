@@ -18,6 +18,7 @@ env:
   GOVULNCHECK_VERSION: v1.10.0
   GOSEC_VERSION: v2.30.0
   GITLEAKS_VERSION: 8.30.1
+  SHELLCHECK_VERSION: v0.12.0
 
 jobs:
   test:
@@ -26,10 +27,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           check-latest: true
@@ -42,7 +43,7 @@ jobs:
         run: CGO_ENABLED=1 go test -race -coverprofile=coverage.out ./...
 
       - name: Upload coverage artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: coverage-out
           path: coverage.out
@@ -54,10 +55,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           check-latest: true
@@ -78,10 +79,10 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           check-latest: true
@@ -99,10 +100,10 @@ jobs:
       security-events: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           check-latest: true
@@ -120,7 +121,7 @@ jobs:
 
       - name: Upload gosec SARIF artifact (private repos)
         if: always() && hashFiles('gosec.sarif') != '' && github.event.repository.private == true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: gosec-sarif
           path: gosec.sarif
@@ -135,7 +136,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout repository (full history)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -151,10 +152,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           check-latest: true
@@ -192,10 +193,10 @@ jobs:
           rm -rf certs
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build Docker image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: false
@@ -209,16 +210,38 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Syntax check and shellcheck
+      - name: Install pinned shellcheck
+        run: |
+          curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz" -o /tmp/shellcheck.tar.xz
+          tar -xJf /tmp/shellcheck.tar.xz -C /tmp
+          sudo install -m 0755 "/tmp/shellcheck-${SHELLCHECK_VERSION}/shellcheck" /usr/local/bin/shellcheck
+          shellcheck --version
+
+      - name: Syntax check and shellcheck (by shebang)
         run: |
           shopt -s nullglob
           files=(install.sh scripts/*.sh)
           for f in "${files[@]}"; do
-            sh -n "$f"
-            shellcheck "$f"
+            shebang="$(head -n 1 "$f")"
+            case "$shebang" in
+              *bash*)
+                echo "Checking bash: $f"
+                bash -n "$f"
+                shellcheck -s bash "$f"
+                ;;
+              *sh*)
+                echo "Checking sh: $f"
+                sh -n "$f"
+                shellcheck -s sh "$f"
+                ;;
+              *)
+                echo "ERROR: $f missing shell shebang ($shebang)" >&2
+                exit 1
+                ;;
+            esac
           done
 
       - name: Verify documentation links and env var parity
-        run: ./scripts/check-docs.sh
+        run: bash ./scripts/check-docs.sh

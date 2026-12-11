@@ -12,6 +12,7 @@ import (
 	"github.com/simplecms/simplecms/internal/auth"
 	"github.com/simplecms/simplecms/internal/config"
 	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/i18n"
 )
 
 // AllowedThemes lists the 5 built-in Cyber-GNOME themes.
@@ -39,6 +40,7 @@ type SetupInput struct {
 	SiteDomain   string
 	SiteSubtitle string
 	SiteLang     string
+	AdminLang    string
 	DefaultTheme string
 
 	OwnerName     string
@@ -110,7 +112,16 @@ func (s *SetupService) CompleteSetup(ctx context.Context, input SetupInput) erro
 	input.SiteName = strings.TrimSpace(input.SiteName)
 	input.SiteDomain = strings.TrimSpace(input.SiteDomain)
 	input.SiteSubtitle = strings.TrimSpace(input.SiteSubtitle)
-	input.SiteLang = strings.ToUpper(strings.TrimSpace(input.SiteLang))
+	if strings.TrimSpace(input.SiteLang) == "" {
+		input.SiteLang = "en"
+	} else {
+		input.SiteLang = i18n.NormalizeLang(input.SiteLang)
+	}
+	if strings.TrimSpace(input.AdminLang) == "" {
+		input.AdminLang = input.SiteLang
+	} else {
+		input.AdminLang = i18n.NormalizeLang(input.AdminLang)
+	}
 	input.DefaultTheme = strings.TrimSpace(input.DefaultTheme)
 	input.OwnerName = strings.TrimSpace(input.OwnerName)
 	input.OwnerRole = strings.TrimSpace(input.OwnerRole)
@@ -131,9 +142,6 @@ func (s *SetupService) CompleteSetup(ctx context.Context, input SetupInput) erro
 	}
 	if !IsValidTheme(input.DefaultTheme) {
 		return fmt.Errorf("%w: invalid theme %q", domain.ErrValidation, input.DefaultTheme)
-	}
-	if input.SiteLang != "RU" && input.SiteLang != "EN" {
-		input.SiteLang = "RU"
 	}
 	if input.OwnerName == "" {
 		input.OwnerName = input.AdminUser
@@ -163,6 +171,7 @@ func (s *SetupService) CompleteSetup(ctx context.Context, input SetupInput) erro
 		"site_domain":        input.SiteDomain,
 		"site_subtitle":      input.SiteSubtitle,
 		"site_lang":          input.SiteLang,
+		"admin_lang":         input.AdminLang,
 		"default_theme":      input.DefaultTheme,
 		"owner_name":         input.OwnerName,
 		"owner_role":         input.OwnerRole,
@@ -209,7 +218,8 @@ func (s *SetupService) RunHeadlessAutoSetup(ctx context.Context, cfg config.Conf
 		SiteName:          siteName,
 		SiteDomain:        cfg.BaseURL,
 		SiteSubtitle:      "Cyber-Terminal Node",
-		SiteLang:          "RU",
+		SiteLang:          "en",
+		AdminLang:         "en",
 		DefaultTheme:      "gnome-dark",
 		OwnerName:         cfg.AutoAdminUser,
 		OwnerRole:         "Operator",

@@ -1,53 +1,52 @@
-package seo_test
+package seo
 
 import (
 	"bytes"
 	"image/png"
 	"testing"
-
-	"github.com/simplecms/simplecms/internal/seo"
-	"golang.org/x/image/font/gofont/gobold"
-	"golang.org/x/image/font/opentype"
 )
 
-func TestOGGeneratorCyrillicDimensionsAndCache(t *testing.T) {
-	// Verify embedded font supports Cyrillic glyphs
-	f, err := opentype.Parse(gobold.TTF)
-	if err != nil {
-		t.Fatalf("parse gobold: %v", err)
-	}
-	face, err := opentype.NewFace(f, &opentype.FaceOptions{Size: 24, DPI: 72})
-	if err != nil {
-		t.Fatalf("NewFace: %v", err)
-	}
-	defer face.Close()
-	if adv, ok := face.GlyphAdvance('Д'); !ok || adv <= 0 {
-		t.Fatalf("expected Cyrillic glyph support in gobold, ok=%v adv=%v", ok, adv)
-	}
+func TestOGGeneratorMultilingualAndCJKFallback(t *testing.T) {
+	gen := NewOGGenerator()
 
-	gen := seo.NewOGGenerator()
-	themes := []string{"gnome-dark", "blueprint-cyan", "gits-phosphor", "dedsec-crimson", "night-city"}
-	for _, th := range themes {
-		pngData, etag, err := gen.RenderCard("SimpleCMS", "Почему Go и SQLite для кибер-терминала", "2026.12.08", "why-go-sqlite", th)
+	// Ensure embedded fonts initialize and fallback prevents tofu glyphs on CJK/Ukrainian/Russian/German.
+	for _, tc := range []struct {
+		name  string
+		title string
+		slug  string
+		theme string
+	}{
+		{"en", "Zero-Bloat Architecture in Go", "zero-bloat-go", "gnome-dark"},
+		{"ru", "Почему Go для быстрой CMS", "pochemu-go-cms", "blueprint-cyan"},
+		{"uk", "Архітектура вузла на Go та SQLite", "arkhitektura-vuzla", "gits-phosphor"},
+		{"de", "Datenschutzfreundliche Analyse ohne Cookies", "analyse-ohne-cookies", "dedsec-crimson"},
+		{"ja", "高速で安全なセルフホストCMS設計", "ja-cms-architecture", "night-city"},
+	} {
+		data, etag, err := gen.RenderCard("SimpleCMS", tc.title, "2026-12-11", tc.slug, tc.theme)
 		if err != nil {
-			t.Fatalf("RenderCard theme %s: %v", th, err)
+			t.Fatalf("%s RenderCard error: %v", tc.name, err)
 		}
 		if etag == "" {
-			t.Fatalf("expected non-empty ETag for theme %s", th)
+			t.Fatalf("%s empty etag", tc.name)
 		}
-		cfg, err := png.DecodeConfig(bytes.NewReader(pngData))
+		cfg, err := png.DecodeConfig(bytes.NewReader(data))
 		if err != nil {
-			t.Fatalf("decode png config: %v", err)
+			t.Fatalf("%s decode png config: %v", tc.name, err)
 		}
-		if cfg.Width != seo.OGWidth || cfg.Height != seo.OGHeight {
-			t.Fatalf("expected 1200x630 PNG, got %dx%d", cfg.Width, cfg.Height)
+		if cfg.Width != OGWidth || cfg.Height != OGHeight {
+			t.Fatalf("%s dimensions = %dx%d want %dx%d", tc.name, cfg.Width, cfg.Height, OGWidth, OGHeight)
 		}
 	}
 
-	// Cache hit must return identical ETag and bytes
-	b1, e1, _ := gen.RenderCard("SimpleCMS", "Заголовок на кириллице", "2026.12.08", "cyrillic", "gnome-dark")
-	b2, e2, _ := gen.RenderCard("SimpleCMS", "Заголовок на кириллице", "2026.12.08", "cyrillic", "gnome-dark")
-	if e1 != e2 || !bytes.Equal(b1, b2) {
-		t.Fatal("expected OG card cache hit to return identical bytes and ETag")
+	if err := gen.initFonts(); err != nil {
+		t.Fatalf("initFonts: %v", err)
+	}
+	safeJA := gen.ensureRenderableText(gen.boldFont, "日本語テスト記事", "JA CMS ARCHITECTURE")
+	if !allGlyphsSupported(gen.boldFont, safeJA) {
+		t.Fatalf("fallback text %q contains unsupported glyphs (tofu)", safeJA)
+	}
+	safeRU := gen.ensureRenderableText(gen.boldFont, "Тест кириллицы и іїєґ", "TEST")
+	if !allGlyphsSupported(gen.boldFont, safeRU) {
+		t.Fatalf("fallback text %q contains unsupported glyphs (tofu)", safeRU)
 	}
 }

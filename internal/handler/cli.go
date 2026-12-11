@@ -8,6 +8,7 @@ import (
 
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
 )
 
@@ -42,12 +43,13 @@ type cliResponse struct {
 	Output     string `json:"output"`
 	Theme      string `json:"theme,omitempty"`
 	Background string `json:"background,omitempty"`
+	Lang       string `json:"lang,omitempty"`
 	Navigate   string `json:"navigate,omitempty"`
 }
 
 // Handle executes safe read-only terminal commands and returns JSON output.
 func (h *CLIHandler) Handle(w http.ResponseWriter, r *http.Request) {
-	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, "", false)
 	if !sc.FeatureCLI {
 		http.NotFound(w, r)
 		return
@@ -56,7 +58,7 @@ func (h *CLIHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	var req cliRequest
 	if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
-			writeCLIJSON(w, http.StatusBadRequest, cliResponse{Output: "error: invalid JSON payload"})
+			writeCLIJSON(w, http.StatusBadRequest, cliResponse{Output: i18n.T(sc.Lang, "cli.err_invalid_json")})
 			return
 		}
 	} else {
@@ -77,19 +79,7 @@ func (h *CLIHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	var resp cliResponse
 	switch cmd {
 	case "help":
-		resp.Output = strings.Join([]string{
-			"Available commands:",
-			"  help              Show this command reference",
-			"  whoami            Show node & operator identity",
-			"  ls logs           List published datalog entries",
-			"  cat <slug>        Open or inspect datalog summary",
-			"  ls constructs     List tracked projects/daemons",
-			"  status            Show live node telemetry",
-			"  themes            List available color themes",
-			"  theme <name>      Switch active UI theme",
-			"  bg <mode>         Set background (generative|static|off)",
-			"  clear             Clear terminal output",
-		}, "\n")
+		resp.Output = i18n.T(sc.Lang, "cli.help")
 
 	case "whoami":
 		resp.Output = fmt.Sprintf("user=%s role=%s node=%s lang=%s",
@@ -98,7 +88,7 @@ func (h *CLIHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	case "ls":
 		if len(args) == 0 || args[0] == "logs" || args[0] == "datalogs" {
 			if !sc.FeatureDatalogs {
-				resp.Output = "datalogs module is disabled"
+				resp.Output = i18n.T(sc.Lang, "cli.mod_datalogs_off")
 				break
 			}
 			posts, err := h.posts.List(r.Context(), domain.PostFilter{
@@ -110,7 +100,7 @@ func (h *CLIHandler) Handle(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			if len(posts) == 0 {
-				resp.Output = "(empty)"
+				resp.Output = i18n.T(sc.Lang, "cli.empty")
 				break
 			}
 			var lines []string
@@ -124,7 +114,7 @@ func (h *CLIHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			resp.Output = strings.Join(lines, "\n")
 		} else if args[0] == "constructs" {
 			if !sc.FeatureConstructs {
-				resp.Output = "constructs module is disabled"
+				resp.Output = i18n.T(sc.Lang, "cli.mod_constructs_off")
 				break
 			}
 			list, err := h.constructs.List(r.Context())
@@ -133,7 +123,7 @@ func (h *CLIHandler) Handle(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			if len(list) == 0 {
-				resp.Output = "(empty)"
+				resp.Output = i18n.T(sc.Lang, "cli.empty")
 				break
 			}
 			var lines []string
@@ -142,62 +132,82 @@ func (h *CLIHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			}
 			resp.Output = strings.Join(lines, "\n")
 		} else {
-			resp.Output = fmt.Sprintf("ls: unknown target %q (try 'ls logs' or 'ls constructs')", args[0])
+			resp.Output = i18n.T(sc.Lang, "cli.ls_unknown", "target", args[0])
 		}
 
 	case "cat":
 		if len(args) == 0 {
-			resp.Output = "usage: cat <slug>"
+			resp.Output = i18n.T(sc.Lang, "cli.cat_usage")
 			break
 		}
 		slug := strings.TrimSuffix(args[0], ".md")
 		p, err := h.posts.GetBySlug(r.Context(), slug)
 		if err != nil || p.Status != domain.PostStatusPublished {
-			resp.Output = fmt.Sprintf("cat: %s: no such datalog", args[0])
+			resp.Output = i18n.T(sc.Lang, "cli.cat_not_found", "slug", args[0])
 			break
 		}
-		resp.Output = fmt.Sprintf("# %s\n%s\n-> /datalogs/%s", p.Title, p.Summary, p.Slug)
+		resp.Output = fmt.Sprintf("# %s\n%s\n-> %s", p.Title, p.Summary, LangPath(sc.Lang, sc.SiteLang, "/datalogs/"+p.Slug))
 
 	case "status":
 		if h.metrics == nil {
-			resp.Output = "telemetry unavailable"
+			resp.Output = i18n.T(sc.Lang, "cli.telemetry_off")
 			break
 		}
 		snap := h.metrics.Snapshot(r.Context())
-		resp.Output = fmt.Sprintf("uptime=%ds goroutines=%d mem_alloc=%.2fMB db_bytes=%d active_readers=%d",
-			snap.UptimeSec, snap.Goroutines, float64(snap.MemAllocBytes)/(1024*1024), snap.DBSizeBytes, snap.ActiveReaders)
+		resp.Output = i18n.T(sc.Lang, "cli.status_fmt",
+			"uptime", snap.UptimeSec,
+			"goroutines", snap.Goroutines,
+			"mem", fmt.Sprintf("%.2f", float64(snap.MemAllocBytes)/(1024*1024)),
+			"db", snap.DBSizeBytes,
+			"readers", snap.ActiveReaders,
+		)
 
 	case "themes":
-		resp.Output = "themes: " + strings.Join(cms.AllowedThemes, ", ")
+		resp.Output = i18n.T(sc.Lang, "cli.themes_list", "list", strings.Join(cms.AllowedThemes, ", "))
 
 	case "theme":
 		if len(args) == 0 {
-			resp.Output = "usage: theme <name>\navailable: " + strings.Join(cms.AllowedThemes, ", ")
+			resp.Output = i18n.T(sc.Lang, "cli.theme_usage", "list", strings.Join(cms.AllowedThemes, ", "))
 			break
 		}
 		target := strings.ToLower(args[0])
 		if !cms.IsValidTheme(target) {
-			resp.Output = fmt.Sprintf("unknown theme %q. available: %s", target, strings.Join(cms.AllowedThemes, ", "))
+			resp.Output = i18n.T(sc.Lang, "cli.theme_unknown", "theme", target, "list", strings.Join(cms.AllowedThemes, ", "))
 			break
 		}
 		resp.Theme = target
-		resp.Output = fmt.Sprintf("theme switched to %q", target)
+		resp.Output = i18n.T(sc.Lang, "cli.theme_set", "theme", target)
 
 	case "bg":
 		if len(args) == 0 {
-			resp.Output = "usage: bg <generative|static|off>"
+			resp.Output = i18n.T(sc.Lang, "cli.bg_usage")
 			break
 		}
 		mode := strings.ToLower(args[0])
 		if mode != "generative" && mode != "static" && mode != "off" {
-			resp.Output = fmt.Sprintf("unknown background mode %q (generative|static|off)", mode)
+			resp.Output = i18n.T(sc.Lang, "cli.bg_unknown", "mode", mode)
 			break
 		}
 		resp.Background = mode
-		resp.Output = fmt.Sprintf("background mode set to %q", mode)
+		resp.Output = i18n.T(sc.Lang, "cli.bg_set", "mode", mode)
+
+	case "lang":
+		if len(args) == 0 {
+			resp.Output = i18n.T(sc.Lang, "cli.lang_usage")
+			break
+		}
+		code := strings.ToLower(args[0])
+		if !i18n.IsSupported(code) {
+			resp.Output = i18n.T(sc.Lang, "cli.lang_unknown", "lang", code)
+			break
+		}
+		norm := i18n.NormalizeLang(code)
+		resp.Lang = norm
+		resp.Output = i18n.T(norm, "cli.lang_set", "lang", norm)
+		resp.Navigate = "/lang/" + norm + "?next=/"
 
 	default:
-		resp.Output = fmt.Sprintf("command not found: %s (type 'help')", cmd)
+		resp.Output = i18n.T(sc.Lang, "cli.cmd_not_found", "cmd", cmd)
 	}
 
 	writeCLIJSON(w, http.StatusOK, resp)

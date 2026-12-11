@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="window">
   <div class="window-header">
-    <div class="window-title mono">02 // CONSTRUCTS // {{t .Lang "daemons"}}</div>
+    <div class="window-title mono">{{T .Lang "constructs.title"}} // {{T .Lang "constructs.daemons"}}</div>
     <div class="window-controls" aria-hidden="true">
       <span class="win-btn min"></span>
       <span class="win-btn max"></span>
@@ -39,23 +39,23 @@
 
         <div class="mono" style="display:flex; justify-content:space-between; font-size:0.78rem;">
           <span>
-            {{if .Construct.RepoURL}}<a href="{{.Construct.RepoURL}}" target="_blank" rel="noopener noreferrer">[SRC]</a>{{end}}
-            {{if .Construct.LiveURL}} <a href="{{.Construct.LiveURL}}" target="_blank" rel="noopener noreferrer">[LIVE]</a>{{end}}
+            {{if .Construct.RepoURL}}<a href="{{.Construct.RepoURL}}" target="_blank" rel="noopener noreferrer">{{T $.Lang "constructs.src"}}</a>{{end}}
+            {{if .Construct.LiveURL}} <a href="{{.Construct.LiveURL}}" target="_blank" rel="noopener noreferrer">{{T $.Lang "constructs.live"}}</a>{{end}}
           </span>
-          <span class="kv-key">SAMPLES: {{len .SparkPoints}}</span>
+          <span class="kv-key">{{T $.Lang "constructs.samples" "count" (len .SparkPoints)}}</span>
         </div>
       </article>
       {{end}}
     </div>
 
     <div class="subpanel">
-      <div class="subpanel-header mono">TOPOLOGY_MAP // LIVE_NODES</div>
+      <div class="subpanel-header mono">{{T .Lang "constructs.topology"}}</div>
       <div class="subpanel-body">
         {{topologySVG .ConstructCards}}
       </div>
     </div>
     {{else}}
-    <div class="kv-key mono">{{t .Lang "no_constructs"}}</div>
+    <div class="kv-key mono">{{T .Lang "home.no_constructs"}}</div>
     {{end}}
   </div>
 </section>

@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="window" style="max-width:720px; margin:2rem auto;">
   <div class="win-titlebar">
-    <span class="win-title mono">ERR // {{.ErrorStatusCode}}</span>
+    <span class="win-title mono">{{T .Lang "err.title_prefix" "code" .ErrorStatusCode}}</span>
     <div class="win-controls" aria-hidden="true">
       <span class="win-btn min"></span>
       <span class="win-btn max"></span>
@@ -9,16 +9,16 @@
     </div>
   </div>
   <div class="win-body" style="padding:1.5rem;">
-    <p class="kv-key mono" style="margin:0 0 0.5rem 0;">STATUS {{.ErrorStatusCode}}</p>
+    <p class="kv-key mono" style="margin:0 0 0.5rem 0;">{{T .Lang "err.status_label" "code" .ErrorStatusCode}}</p>
     <h1 style="margin-top:0;">{{.ErrorHeading}}</h1>
     <p style="color:var(--text-muted); margin-bottom:1.25rem;">{{.ErrorMessage}}</p>
     <div style="display:flex; gap:0.65rem; flex-wrap:wrap;">
-      <a class="btn mono" href="/">[00 // IDENT_NODE]</a>
+      <a class="btn mono" href="{{langPath .Lang .SiteLang "/"}}">{{T .Lang "err.back_home"}}</a>
       {{if .FeatureDatalogs}}
-      <a class="btn mono" href="/datalogs">[01 // DATALOGS]</a>
+      <a class="btn mono" href="{{langPath .Lang .SiteLang "/datalogs"}}">{{T .Lang "err.back_datalogs"}}</a>
       {{end}}
       {{if .FeatureConstructs}}
-      <a class="btn mono" href="/constructs">[02 // CONSTRUCTS]</a>
+      <a class="btn mono" href="{{langPath .Lang .SiteLang "/constructs"}}">{{T .Lang "err.back_constructs"}}</a>
       {{end}}
     </div>
   </div>

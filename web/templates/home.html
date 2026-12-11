@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="window">
   <div class="window-header">
-    <div class="window-title mono">00 // IDENT_NODE</div>
+    <div class="window-title mono">{{T .Lang "home.ident_title"}}</div>
     <div class="window-controls" aria-hidden="true">
       <span class="win-btn min"></span>
       <span class="win-btn max"></span>
@@ -16,7 +16,7 @@
         <div class="node-banner-fallback mono">
           <div>
             <div style="font-size:1.25rem; font-weight:700;">{{.SiteName}}</div>
-            <div class="kv-key">{{if .SiteSubtitle}}{{.SiteSubtitle}}{{else}}AUTONOMOUS GO + SQLITE NODE{{end}}</div>
+            <div class="kv-key">{{if .SiteSubtitle}}{{.SiteSubtitle}}{{else}}{{T .Lang "home.default_subtitle"}}{{end}}</div>
           </div>
           <svg width="110" height="72" viewBox="0 0 110 72" aria-hidden="true">
             <rect x="6" y="10" width="98" height="52" rx="4" fill="none" stroke="var(--accent)" stroke-width="1.5"/>
@@ -32,14 +32,14 @@
       <!-- Left: Identity + Telemetry HUD -->
       <div class="subpanel">
         <div class="subpanel-header mono">
-          <span>IDENTITY // {{t .Lang "identity_sub"}}</span>
-          <span class="status-badge status-online">ONLINE</span>
+          <span>IDENTITY // {{T .Lang "home.identity_sub"}}</span>
+          <span class="status-badge status-online">{{T .Lang "home.online"}}</span>
         </div>
         <div class="subpanel-body">
           <div class="identity-row">
             <div class="avatar-frame">
               {{if .AvatarURL}}
-                <img src="{{.AvatarURL}}" alt="{{.OwnerName}} avatar">
+                <img src="{{.AvatarURL}}" alt="{{.OwnerName}}">
               {{else}}
                 <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.5" aria-hidden="true">
                   <rect x="4" y="4" width="16" height="16" rx="2"/>
@@ -48,10 +48,10 @@
               {{end}}
             </div>
             <div class="kv-list mono">
-              <span class="kv-key">USER:</span><span class="kv-val">{{.OwnerName}}</span>
-              <span class="kv-key">ROLE:</span><span class="kv-val">{{if .OwnerRole}}{{.OwnerRole}}{{else}}Operator{{end}}</span>
-              <span class="kv-key">NODE:</span><span class="kv-val">{{.SiteName}}</span>
-              <span class="kv-key">LANG:</span><span class="kv-val">{{.Lang}}</span>
+              <span class="kv-key">{{T .Lang "home.user"}}</span><span class="kv-val">{{.OwnerName}}</span>
+              <span class="kv-key">{{T .Lang "home.role"}}</span><span class="kv-val">{{if .OwnerRole}}{{.OwnerRole}}{{else}}{{T .Lang "home.default_role"}}{{end}}</span>
+              <span class="kv-key">{{T .Lang "home.node"}}</span><span class="kv-val">{{.SiteName}}</span>
+              <span class="kv-key">{{T .Lang "home.lang"}}</span><span class="kv-val">{{.LangUpper}} ({{.LangNative}})</span>
             </div>
           </div>
 
@@ -59,20 +59,20 @@
           <div class="telemetry-row">
             <div class="meter-group mono">
               <div>
-                <div class="meter-label"><span>RAM_HEAP</span><span id="hud-ram">{{printf "%.1f" .MemMB}} MB</span></div>
+                <div class="meter-label"><span>{{T .Lang "home.ram_heap"}}</span><span id="hud-ram">{{printf "%.1f" .MemMB}} {{T .Lang "time.unit_mb"}}</span></div>
                 <div class="meter-bar"><div id="hud-ram-bar" class="meter-fill" style="width: 24%;"></div></div>
               </div>
               <div>
-                <div class="meter-label"><span>UPTIME</span><span id="hud-uptime">{{.Metrics.UptimeSec}}s</span></div>
+                <div class="meter-label"><span>{{T .Lang "home.uptime"}}</span><span id="hud-uptime">{{T .Lang "time.sec_short" "count" .Metrics.UptimeSec}}</span></div>
                 <div class="meter-bar"><div class="meter-fill warn" style="width: 68%;"></div></div>
               </div>
               <div class="meter-label">
-                <span>READERS_LIVE: <strong id="hud-readers">{{.Metrics.ActiveReaders}}</strong></span>
-                <span>GOROUTINES: <strong>{{.Metrics.Goroutines}}</strong></span>
+                <span>{{T .Lang "home.readers_live"}} <strong id="hud-readers">{{.Metrics.ActiveReaders}}</strong></span>
+                <span>{{T .Lang "home.goroutines"}} <strong>{{.Metrics.Goroutines}}</strong></span>
               </div>
             </div>
             <div class="wireframe-box mono">
-              <span>SYS_STATUS</span>
+              <span>{{T .Lang "home.sys_status"}}</span>
               <svg width="68" height="54" viewBox="0 0 68 54" aria-hidden="true">
                 <polygon points="10,44 22,12 34,36 46,12 58,44" fill="none" stroke="var(--warn)" stroke-width="1.6"/>
                 <line x1="10" y1="44" x2="58" y2="44" stroke="var(--border-strong)" stroke-width="1"/>
@@ -86,25 +86,25 @@
       <!-- Right: Bio + Direct Access CLI -->
       <div style="display:flex; flex-direction:column; gap:1rem;">
         <div class="subpanel">
-          <div class="subpanel-header mono">{{t .Lang "bio_title"}}</div>
+          <div class="subpanel-header mono">{{T .Lang "home.bio_title"}}</div>
           <div class="subpanel-body">
             {{if .OwnerBio}}
               <p style="margin:0; white-space:pre-line;">{{.OwnerBio}}</p>
             {{else}}
-              <p class="kv-key" style="margin:0;">{{t .Lang "bio_empty"}}</p>
+              <p class="kv-key" style="margin:0;">{{T .Lang "home.bio_empty"}}</p>
             {{end}}
           </div>
         </div>
 
         {{if .FeatureCLI}}
         <div class="subpanel">
-          <div class="subpanel-header mono">DIRECT_ACCESS (CLI)</div>
+          <div class="subpanel-header mono">{{T .Lang "home.cli_title"}}</div>
           <div class="subpanel-body">
             <div class="cli-window mono">
-              <div id="cli-output" class="cli-output">SimpleCMS terminal ready. Type "help" for commands.</div>
+              <div id="cli-output" class="cli-output">{{T .Lang "home.cli_ready"}}</div>
               <form id="cli-form" class="cli-form" autocomplete="off">
                 <span class="cli-prompt">guest@node:~$</span>
-                <input id="cli-input" class="cli-input" type="text" placeholder="help | ls logs | theme blueprint-cyan" aria-label="CLI command">
+                <input id="cli-input" class="cli-input" type="text" placeholder="{{T .Lang "home.cli_placeholder"}}" aria-label="{{T .Lang "home.cli_aria"}}">
               </form>
               {{if .TurnstileCLIEnabled}}
               <div class="js-cf-turnstile" style="margin-top:0.5rem;" data-sitekey="{{.TurnstileSiteKey}}" data-mode="{{.TurnstileWidgetMode}}" data-action="cli"></div>
@@ -122,21 +122,21 @@
   {{if .FeatureDatalogs}}
   <section class="window">
     <div class="window-header">
-      <div class="window-title mono">01 // RECENT_DATALOGS</div>
-      <a class="mono" href="/datalogs">[ALL &rarr;]</a>
+      <div class="window-title mono">{{T .Lang "home.recent_datalogs"}}</div>
+      <a class="mono" href="{{langPath .Lang .SiteLang "/datalogs"}}">{{T .Lang "nav.all"}}</a>
     </div>
     <div class="window-body">
       {{if .RecentPosts}}
       <div class="datalog-list">
         {{range .RecentPosts}}
-        <a class="datalog-item" href="/datalogs/{{.Slug}}">
+        <a class="datalog-item" href="{{langPath $.Lang $.SiteLang (printf "/datalogs/%s" .Slug)}}">
           <div class="datalog-item-title">{{.Title}}</div>
-          <div class="datalog-item-meta mono">{{formatDate .PublishedAt}} · {{.ReadingTimeMin}} min · {{join .Tags ", "}}</div>
+          <div class="datalog-item-meta mono">{{formatDateLang $.Lang .PublishedAt}} · {{Tn $.Lang "datalogs.read_time" .ReadingTimeMin}} · {{join .Tags ", "}}</div>
         </a>
         {{end}}
       </div>
       {{else}}
-      <div class="kv-key mono">{{t .Lang "no_posts"}}</div>
+      <div class="kv-key mono">{{T .Lang "home.no_posts"}}</div>
       {{end}}
     </div>
   </section>
@@ -145,8 +145,8 @@
   {{if .FeatureConstructs}}
   <section class="window">
     <div class="window-header">
-      <div class="window-title mono">02 // CONSTRUCTS</div>
-      <a class="mono" href="/constructs">[ALL &rarr;]</a>
+      <div class="window-title mono">{{T .Lang "home.constructs_title"}}</div>
+      <a class="mono" href="{{langPath .Lang .SiteLang "/constructs"}}">{{T .Lang "nav.all"}}</a>
     </div>
     <div class="window-body">
       {{if .Constructs}}
@@ -162,7 +162,7 @@
         {{end}}
       </div>
       {{else}}
-      <div class="kv-key mono">{{t .Lang "no_constructs"}}</div>
+      <div class="kv-key mono">{{T .Lang "home.no_constructs"}}</div>
       {{end}}
     </div>
   </section>

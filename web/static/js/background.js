@@ -88,14 +88,14 @@ export function initBackground() {
   const fine = !!window.matchMedia?.("(pointer: fine) and (min-width: 900px)").matches;
 
   function build() {
-    const cell = 44, cols = Math.max(8, Math.floor(w / cell)), rows = Math.max(6, Math.floor(h / cell));
+    const cell = 44, cols = Math.max(8, (w / cell) | 0), rows = Math.max(6, (h / cell) | 0);
     traces = Array.from({ length: Math.round((admin ? 12 : 24) * q) }, () => {
-      let cx = Math.floor(rand() * cols), cy = Math.floor(rand() * rows);
-      const list = [{ x: cx * cell, y: cy * cell }], segs = 3 + Math.floor(rand() * 4);
+      let cx = (rand() * cols) | 0, cy = (rand() * rows) | 0;
+      const list = [{ x: cx * cell, y: cy * cell }], segs = 3 + ((rand() * 4) | 0);
       for (let s = 0; s < segs; s++) {
-        const d = Math.floor(rand() * 3), step = 1 + Math.floor(rand() * 3);
-        if (d === 0) cx = (cx + (rand() > 0.5 ? step : -step) + cols) % cols;
-        else if (d === 1) cy = (cy + (rand() > 0.5 ? step : -step) + rows) % rows;
+        const d = (rand() * 3) | 0, st = 1 + ((rand() * 3) | 0);
+        if (d === 0) cx = (cx + (rand() > 0.5 ? st : -st) + cols) % cols;
+        else if (d === 1) cy = (cy + (rand() > 0.5 ? st : -st) + rows) % rows;
         else { cx = (cx + (rand() > 0.5 ? 1 : -1) + cols) % cols; cy = (cy + (rand() > 0.5 ? 1 : -1) + rows) % rows; }
         list.push({ x: cx * cell, y: cy * cell });
       }
@@ -131,7 +131,8 @@ export function initBackground() {
     document.documentElement.setAttribute("data-bg-effective", eff);
     const btn = document.getElementById("bg-toggle");
     if (btn) {
-      btn.textContent = eff === "off" ? "[BG: OFF]" : eff === "static" ? "[BG: STATIC]" : "[BG: GEN]";
+      const k = eff === "off" ? "Off" : eff === "static" ? "Static" : "Gen";
+      btn.textContent = btn.dataset["label" + k] || `[BG: ${k.toUpperCase()}]`;
       btn.setAttribute("data-bg-mode", eff);
     }
     if (eff !== "generative") { if (raf) { cancelAnimationFrame(raf); raf = 0; } if (ctx) ctx.clearRect(0, 0, w, h); }

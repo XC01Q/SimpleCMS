@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="window">
   <div class="window-header">
-    <div class="window-title mono">03 // SYS_ADMIN // DATALOGS_EDITOR</div>
+    <div class="window-title mono">{{T .Lang "admin.posts.title"}}</div>
     <div class="window-controls" aria-hidden="true">
       <span class="win-btn min"></span>
       <span class="win-btn max"></span>
@@ -19,8 +19,8 @@
       <!-- Post List -->
       <aside class="subpanel">
         <div class="subpanel-header mono">
-          <span>ENTRIES ({{len .Posts}})</span>
-          <a href="{{.AdminPath}}/posts">[+ NEW]</a>
+          <span>{{T .Lang "admin.posts.entries" "count" (len .Posts)}}</span>
+          <a href="{{.AdminPath}}/posts">{{T .Lang "admin.posts.new_btn"}}</a>
         </div>
         <div class="subpanel-body">
           <div class="datalog-list">
@@ -28,11 +28,11 @@
             <div class="datalog-item {{if and $.EditPost (eq $.EditPost.ID .ID)}}active{{end}}">
               <a href="{{$.AdminPath}}/posts?id={{.ID}}" style="display:block; color:inherit;">
                 <div class="datalog-item-title mono">{{.Title}}</div>
-                <div class="datalog-item-meta mono">[{{.Status}}] · /{{.Slug}}</div>
+                <div class="datalog-item-meta mono">[{{.Status}}{{if .Lang}} · {{.Lang}}{{end}}] · /{{.Slug}}</div>
               </a>
             </div>
             {{else}}
-            <div class="kv-key mono">No posts yet.</div>
+            <div class="kv-key mono">{{T .Lang "admin.posts.empty"}}</div>
             {{end}}
           </div>
         </div>
@@ -41,8 +41,8 @@
       <!-- Editor -->
       <div class="subpanel">
         <div class="subpanel-header mono">
-          <span>{{if .EditPost}}EDIT_ENTRY #{{.EditPost.ID}}{{else}}NEW_ENTRY{{end}}</span>
-          {{if .EditPost}}<span class="kv-key">SHA: {{.EditPost.RevisionSHA}}</span>{{end}}
+          <span>{{if .EditPost}}{{T .Lang "admin.posts.edit_title" "id" .EditPost.ID}}{{else}}{{T .Lang "admin.posts.new_title"}}{{end}}</span>
+          {{if .EditPost}}<span class="kv-key">{{T .Lang "datalogs.sha"}} {{.EditPost.RevisionSHA}}</span>{{end}}
         </div>
         <div class="subpanel-body">
           <form method="POST" action="{{.AdminPath}}/posts/save" class="form-grid">
@@ -50,70 +50,75 @@
             <input type="hidden" name="id" value="{{if .EditPost}}{{.EditPost.ID}}{{end}}">
 
             <div class="field">
-              <label for="post_title">Заголовок *</label>
+              <label for="post_title">{{T .Lang "admin.posts.title_label"}}</label>
               <input type="text" id="post_title" name="title" value="{{if .EditPost}}{{.EditPost.Title}}{{end}}" required>
             </div>
             <div class="field">
-              <label for="post_slug">Slug (авто если пусто)</label>
-              <input type="text" id="post_slug" name="slug" value="{{if .EditPost}}{{.EditPost.Slug}}{{end}}" placeholder="auto-generated-slug">
+              <label for="post_slug">{{T .Lang "admin.posts.slug"}}</label>
+              <input type="text" id="post_slug" name="slug" value="{{if .EditPost}}{{.EditPost.Slug}}{{end}}" placeholder="{{T .Lang "admin.posts.slug_ph"}}">
             </div>
             <div class="field">
-              <label for="post_status">Статус</label>
+              <label for="post_status">{{T .Lang "admin.posts.status"}}</label>
               <select id="post_status" name="status">
-                <option value="draft" {{if and .EditPost (eq .EditPost.Status "draft")}}selected{{end}}>draft</option>
-                <option value="published" {{if and .EditPost (eq .EditPost.Status "published")}}selected{{end}}>published</option>
-                <option value="scheduled" {{if and .EditPost (eq .EditPost.Status "scheduled")}}selected{{end}}>scheduled</option>
+                <option value="draft" {{if and .EditPost (eq .EditPost.Status "draft")}}selected{{end}}>{{T .Lang "admin.posts.status_draft"}}</option>
+                <option value="published" {{if and .EditPost (eq .EditPost.Status "published")}}selected{{end}}>{{T .Lang "admin.posts.status_published"}}</option>
+                <option value="scheduled" {{if and .EditPost (eq .EditPost.Status "scheduled")}}selected{{end}}>{{T .Lang "admin.posts.status_scheduled"}}</option>
               </select>
             </div>
             <div class="field">
-              <label for="post_published_at">Published At (UTC, для scheduled)</label>
+              <label for="post_published_at">{{T .Lang "admin.posts.published_at"}}</label>
               <input type="text" id="post_published_at" name="published_at" value="{{if .EditPost}}{{formatDateInput .EditPost.PublishedAt}}{{end}}" placeholder="2026-12-31T12:00">
             </div>
             <div class="field full">
-              <label for="post_tags">Теги (через запятую)</label>
+              <label for="post_tags">{{T .Lang "admin.posts.tags"}}</label>
               <input type="text" id="post_tags" name="tags" value="{{if .EditPost}}{{join .EditPost.Tags ", "}}{{end}}" placeholder="go, sqlite, htmx">
             </div>
             <div class="field full">
-              <label for="post_summary">Краткое описание</label>
+              <label for="post_summary">{{T .Lang "admin.posts.summary"}}</label>
               <input type="text" id="post_summary" name="summary" value="{{if .EditPost}}{{.EditPost.Summary}}{{end}}">
             </div>
             <div class="field full">
-              <label for="post_body_md">Markdown</label>
+              <label for="post_body_md">{{T .Lang "admin.posts.body_md"}}</label>
               <textarea id="post_body_md" name="body_md" rows="12" class="mono">{{if .EditPost}}{{.EditPost.BodyMD}}{{end}}</textarea>
             </div>
 
             <div class="field full">
-              <details class="seo-panel" {{if and .EditPost (or .EditPost.SEOTitle .EditPost.SEODescription .EditPost.CanonicalURL .EditPost.OGImageID .EditPost.NoIndex .EditPost.Excerpt)}}open{{end}}>
-                <summary class="mono">[SEO_METADATA_&_PREVIEW]</summary>
+              <details class="seo-panel" {{if and .EditPost (or .EditPost.SEOTitle .EditPost.SEODescription .EditPost.CanonicalURL .EditPost.OGImageID .EditPost.NoIndex .EditPost.Excerpt .EditPost.TranslationGroup)}}open{{end}}>
+                <summary class="mono">{{T .Lang "admin.posts.seo_panel"}}</summary>
                 <div class="form-grid" style="margin-top:0.75rem;">
                   <div class="field">
-                    <label for="post_seo_title">SEO Title <span id="seo-title-count" class="seo-char-counter mono"></span></label>
-                    <input type="text" id="post_seo_title" name="seo_title" maxlength="120" data-char-counter="seo-title-count" data-char-max="60" value="{{if .EditPost}}{{.EditPost.SEOTitle}}{{end}}" placeholder="Оставьте пустым для заголовка статьи">
+                    <label for="post_seo_title">{{T .Lang "admin.posts.seo_title"}} <span id="seo-title-count" class="seo-char-counter mono"></span></label>
+                    <input type="text" id="post_seo_title" name="seo_title" maxlength="120" data-char-counter="seo-title-count" data-char-max="60" value="{{if .EditPost}}{{.EditPost.SEOTitle}}{{end}}" placeholder="{{T .Lang "admin.posts.seo_title_ph"}}">
                   </div>
                   <div class="field">
-                    <label for="post_lang">Language (hreflang / JSON-LD)</label>
+                    <label for="post_lang">{{T .Lang "admin.posts.lang"}}</label>
                     <select id="post_lang" name="lang">
-                      <option value="">Default ({{.Lang}})</option>
-                      <option value="ru" {{if and .EditPost (eq .EditPost.Lang "ru")}}selected{{end}}>ru</option>
-                      <option value="en" {{if and .EditPost (eq .EditPost.Lang "en")}}selected{{end}}>en</option>
+                      <option value="">{{T .Lang "admin.posts.lang_default" "lang" .SiteLang}}</option>
+                      {{range .SupportedLanguages}}
+                      <option value="{{.Code}}" {{if and $.EditPost (eq $.EditPost.Lang .Code)}}selected{{end}}>{{.NativeName}} ({{.Code}})</option>
+                      {{end}}
                     </select>
                   </div>
-                  <div class="field full">
-                    <label for="post_seo_desc">SEO Meta Description <span id="seo-desc-count" class="seo-char-counter mono"></span></label>
-                    <textarea id="post_seo_desc" name="seo_description" rows="2" maxlength="320" data-char-counter="seo-desc-count" data-char-max="160" placeholder="120–160 символов; если пусто — берётся Excerpt или начало Markdown">{{if .EditPost}}{{.EditPost.SEODescription}}{{end}}</textarea>
+                  <div class="field">
+                    <label for="post_tgroup">{{T .Lang "admin.posts.translation_group"}}</label>
+                    <input type="text" id="post_tgroup" name="translation_group" value="{{if .EditPost}}{{.EditPost.TranslationGroup}}{{end}}" placeholder="{{T .Lang "admin.posts.translation_group_ph"}}">
                   </div>
                   <div class="field full">
-                    <label for="post_excerpt">Excerpt (для RSS/Atom и описания)</label>
+                    <label for="post_seo_desc">{{T .Lang "admin.posts.seo_desc"}} <span id="seo-desc-count" class="seo-char-counter mono"></span></label>
+                    <textarea id="post_seo_desc" name="seo_description" rows="2" maxlength="320" data-char-counter="seo-desc-count" data-char-max="160" placeholder="{{T .Lang "admin.posts.seo_desc_ph"}}">{{if .EditPost}}{{.EditPost.SEODescription}}{{end}}</textarea>
+                  </div>
+                  <div class="field full">
+                    <label for="post_excerpt">{{T .Lang "admin.posts.excerpt"}}</label>
                     <input type="text" id="post_excerpt" name="excerpt" value="{{if .EditPost}}{{.EditPost.Excerpt}}{{end}}">
                   </div>
                   <div class="field">
-                    <label for="post_canonical_url">Canonical URL override</label>
-                    <input type="text" id="post_canonical_url" name="canonical_url" value="{{if .EditPost}}{{.EditPost.CanonicalURL}}{{end}}" placeholder="/datalogs/... или https://ваш-домен/...">
+                    <label for="post_canonical_url">{{T .Lang "admin.posts.canonical"}}</label>
+                    <input type="text" id="post_canonical_url" name="canonical_url" value="{{if .EditPost}}{{.EditPost.CanonicalURL}}{{end}}" placeholder="{{T .Lang "admin.posts.canonical_ph"}}">
                   </div>
                   <div class="field">
-                    <label for="post_og_image_id">Custom OG Image (иначе авто-PNG /og/{slug}.png)</label>
+                    <label for="post_og_image_id">{{if .EditPost}}{{T $.Lang "admin.posts.og_image" "slug" .EditPost.Slug}}{{else}}{{T $.Lang "admin.posts.og_image" "slug" "slug"}}{{end}}</label>
                     <select id="post_og_image_id" name="og_image_id">
-                      <option value="">Auto-generated OG card (1200x630 PNG)</option>
+                      <option value="">{{T .Lang "admin.posts.og_auto"}}</option>
                       {{range .MediaList}}
                       <option value="{{.ID}}" {{if and $.EditPost (eq $.EditPost.OGImageID .ID)}}selected{{end}}>{{.OriginalName}} ({{.Width}}x{{.Height}})</option>
                       {{end}}
@@ -122,16 +127,16 @@
                   <div class="field full" style="flex-direction:row; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.75rem;">
                     <label style="display:flex; align-items:center; gap:0.45rem; cursor:pointer;">
                       <input type="checkbox" name="noindex" value="true" {{if and .EditPost .EditPost.NoIndex}}checked{{end}}>
-                      <span class="mono">noindex (скрыть из поисковиков и sitemap.xml)</span>
+                      <span class="mono">{{T .Lang "admin.posts.noindex"}}</span>
                     </label>
-                    <span class="kv-key mono">При смене slug для опубликованного поста автоматически создаётся 301-редирект.</span>
+                    <span class="kv-key mono">{{T .Lang "admin.posts.slug_redirect_note"}}</span>
                   </div>
                   <div class="field full">
                     <button type="button" class="btn mono"
                       hx-post="{{.AdminPath}}/seo/preview"
                       hx-include="closest form"
                       hx-target="#seo-live-preview"
-                      hx-swap="innerHTML">[PREVIEW_SNIPPETS]</button>
+                      hx-swap="innerHTML">{{T .Lang "admin.posts.preview_btn"}}</button>
                     <div id="seo-live-preview"></div>
                   </div>
                 </div>
@@ -139,9 +144,9 @@
             </div>
 
             <div class="field full" style="flex-direction:row; justify-content:space-between; align-items:center;">
-              <button type="submit" class="btn btn-success mono">[SAVE_TO_SQLITE]</button>
+              <button type="submit" class="btn btn-success mono">{{T .Lang "admin.posts.save_btn"}}</button>
               {{if and .EditPost (eq .EditPost.Status "published")}}
-              <a class="btn btn-secondary mono" href="/datalogs/{{.EditPost.Slug}}" target="_blank">[VIEW_PUBLIC]</a>
+              <a class="btn btn-secondary mono" href="/datalogs/{{.EditPost.Slug}}" target="_blank">{{T .Lang "admin.posts.view_public"}}</a>
               {{end}}
             </div>
           </form>
@@ -149,16 +154,16 @@
           {{if .EditPost}}
           <form method="POST" action="{{.AdminPath}}/posts/{{.EditPost.ID}}/delete" style="margin-top:0.85rem;">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-            <button type="submit" class="btn btn-danger mono">[DELETE_POST]</button>
+            <button type="submit" class="btn btn-danger mono">{{T .Lang "admin.posts.delete_btn"}}</button>
           </form>
           {{end}}
 
           {{if .Revisions}}
           <div style="margin-top:1rem; padding-top:0.75rem; border-top:1px solid var(--border);">
-            <div class="kv-key mono" style="margin-bottom:0.4rem;">REVISIONS:</div>
+            <div class="kv-key mono" style="margin-bottom:0.4rem;">{{T .Lang "admin.posts.revisions"}}</div>
             <div class="tag-cloud mono">
               {{range .Revisions}}
-              <span class="tag-chip">{{.RevisionSHA}} · {{formatDateTime .CreatedAt}}</span>
+              <span class="tag-chip">{{.RevisionSHA}} · {{formatDateTimeLang $.Lang .CreatedAt}}</span>
               {{end}}
             </div>
           </div>

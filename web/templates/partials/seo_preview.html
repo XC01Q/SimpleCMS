@@ -1,19 +1,19 @@
 {{define "seo_preview"}}
 <div class="seo-preview-grid">
   <div class="seo-snippet-card">
-    <div class="kv-key mono" style="margin-bottom:0.35rem;">GOOGLE SERP</div>
+    <div class="kv-key mono" style="margin-bottom:0.35rem;">{{T .Lang "seo.preview_google"}}</div>
     <div class="seo-serp-url mono">{{.CanonicalURL}}</div>
     <div class="seo-serp-title">{{.FullTitle}}</div>
     <div class="seo-serp-desc">{{.PageDescription}}</div>
   </div>
   <div class="seo-snippet-card">
-    <div class="kv-key mono" style="margin-bottom:0.35rem;">TWITTER / X ({{.TwitterCard}})</div>
+    <div class="kv-key mono" style="margin-bottom:0.35rem;">{{T .Lang "seo.preview_twitter" "card" .TwitterCard}}</div>
     <div class="seo-serp-title">{{.FullTitle}}</div>
     <div class="seo-serp-desc">{{.PageDescription}}</div>
     <div class="kv-key mono" style="margin-top:0.35rem; font-size:0.7rem;">IMG: {{.OGImageURL}}</div>
   </div>
   <div class="seo-snippet-card">
-    <div class="kv-key mono" style="margin-bottom:0.35rem;">TELEGRAM INSTANT PREVIEW</div>
+    <div class="kv-key mono" style="margin-bottom:0.35rem;">{{T .Lang "seo.preview_telegram"}}</div>
     <div class="seo-serp-url mono">{{.SiteName}}</div>
     <div class="seo-serp-title">{{.FullTitle}}</div>
     <div class="seo-serp-desc">{{.PageDescription}}</div>

@@ -127,6 +127,10 @@ func (s *PostService) List(ctx context.Context, filter domain.PostFilter) ([]dom
 	return s.repo.List(ctx, filter)
 }
 
+func (s *PostService) ListByTranslationGroup(ctx context.Context, group string) ([]domain.Post, error) {
+	return s.repo.ListByTranslationGroup(ctx, group)
+}
+
 func (s *PostService) ListAllTags(ctx context.Context) ([]domain.NameCount, error) {
 	return s.repo.ListAllTags(ctx)
 }

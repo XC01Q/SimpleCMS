@@ -1,5 +1,5 @@
 {{define "layout"}}<!DOCTYPE html>
-<html lang="{{if eq .Lang "EN"}}en{{else}}ru{{end}}" data-theme="{{.DefaultTheme}}">
+<html lang="{{.Lang}}" data-theme="{{.DefaultTheme}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -17,7 +17,8 @@
   {{if .VerifyYandex}}<meta name="yandex-verification" content="{{.VerifyYandex}}">{{end}}
   {{range .HreflangItems}}<link rel="alternate" hreflang="{{.Lang}}" href="{{.Href}}">{{end}}
   <meta property="og:site_name" content="{{.SiteName}}">
-  <meta property="og:locale" content="{{if .OGLocale}}{{.OGLocale}}{{else if eq .Lang "EN"}}en_US{{else}}ru_RU{{end}}">
+  <meta property="og:locale" content="{{if .OGLocale}}{{.OGLocale}}{{else}}en_US{{end}}">
+  {{range .OGLocaleAlternates}}<meta property="og:locale:alternate" content="{{.}}">{{end}}
   <meta property="og:title" content="{{if .FullTitle}}{{.FullTitle}}{{else}}{{.PageTitle}} // {{.SiteName}}{{end}}">
   <meta property="og:description" content="{{.PageDescription}}">
   <meta property="og:type" content="{{if .OGType}}{{.OGType}}{{else}}website{{end}}">
@@ -48,6 +49,7 @@
   {{range .JSONLDScripts}}
   <script type="application/ld+json">{{.}}</script>
   {{end}}
+  <script id="i18n-data" type="application/json">{{.JSi18nJSON}}</script>
   <script src="/static/js/htmx.min.js" defer></script>
   <script src="/static/js/app.js" defer></script>
   <script src="/static/js/anim.js" defer></script>
@@ -80,31 +82,37 @@
     {{if not .IsSetupPage}}
     <header class="hud-bar">
       <div class="hud-brand mono">
-        <span class="hud-dot" title="Node Online"></span>
+        <span class="hud-dot" title="{{T .Lang "hud.node_online_title"}}"></span>
         <span>{{.SiteName}}</span>
         {{if .SiteSubtitle}}<span class="kv-key">// {{.SiteSubtitle}}</span>{{end}}
       </div>
       <nav class="hud-nav mono" aria-label="Primary">
-        <a class="nav-pill {{if eq .ActiveNav "node"}}active{{end}}" href="/">[NODE]</a>
+        <a class="nav-pill {{if eq .ActiveNav "node"}}active{{end}}" href="{{langPath .Lang .SiteLang "/"}}">{{T .Lang "nav.node"}}</a>
         {{if .FeatureDatalogs}}
-        <a class="nav-pill {{if eq .ActiveNav "datalogs"}}active{{end}}" href="/datalogs">[DATALOGS]</a>
+        <a class="nav-pill {{if eq .ActiveNav "datalogs"}}active{{end}}" href="{{langPath .Lang .SiteLang "/datalogs"}}">{{T .Lang "nav.datalogs"}}</a>
         {{end}}
         {{if .FeatureConstructs}}
-        <a class="nav-pill {{if eq .ActiveNav "constructs"}}active{{end}}" href="/constructs">[CONSTRUCTS]</a>
+        <a class="nav-pill {{if eq .ActiveNav "constructs"}}active{{end}}" href="{{langPath .Lang .SiteLang "/constructs"}}">{{T .Lang "nav.constructs"}}</a>
         {{end}}
-        <a class="nav-pill {{if eq .ActiveNav "admin"}}active{{end}}" href="{{.AdminPath}}">[ADMIN]</a>
+        <a class="nav-pill {{if eq .ActiveNav "admin"}}active{{end}}" href="{{.AdminPath}}">{{T .Lang "nav.admin"}}</a>
       </nav>
       <div class="hud-controls">
-        <label for="theme-switcher" class="kv-key mono">THEME:</label>
-        <select id="theme-switcher" class="theme-select mono" aria-label="Select theme">
+        <label for="lang-switcher" class="kv-key mono">{{T .Lang "hud.lang_label"}}</label>
+        <select id="lang-switcher" class="theme-select mono" aria-label="{{T .Lang "hud.lang_aria"}}" data-next="{{.LangSwitchNext}}">
+          {{range .SupportedLanguages}}
+          <option value="{{.Code}}" {{if eq $.Lang .Code}}selected{{end}}>{{.NativeName}}</option>
+          {{end}}
+        </select>
+        <label for="theme-switcher" class="kv-key mono">{{T .Lang "hud.theme_label"}}</label>
+        <select id="theme-switcher" class="theme-select mono" aria-label="{{T .Lang "hud.theme_aria"}}">
           <option value="gnome-dark">gnome-dark</option>
           <option value="blueprint-cyan">blueprint-cyan</option>
           <option value="gits-phosphor">gits-phosphor</option>
           <option value="dedsec-crimson">dedsec-crimson</option>
           <option value="night-city">night-city</option>
         </select>
-        <button id="bg-toggle" type="button" class="theme-select mono" aria-label="Toggle background">[BG: GEN]</button>
-        <button id="anim-toggle" type="button" class="theme-select mono" aria-label="Toggle animations" aria-pressed="true">[ANIM: ON]</button>
+        <button id="bg-toggle" type="button" class="theme-select mono" aria-label="{{T .Lang "hud.toggle_bg_aria"}}" data-label-gen="{{T .Lang "hud.bg_gen"}}" data-label-static="{{T .Lang "hud.bg_static"}}" data-label-off="{{T .Lang "hud.bg_off"}}">{{T .Lang "hud.bg_gen"}}</button>
+        <button id="anim-toggle" type="button" class="theme-select mono" aria-label="{{T .Lang "hud.toggle_anim_aria"}}" aria-pressed="true" data-label-on="{{T .Lang "hud.anim_on"}}" data-label-off="{{T .Lang "hud.anim_off"}}">{{T .Lang "hud.anim_on"}}</button>
       </div>
     </header>
     {{end}}
@@ -116,9 +124,9 @@
     <footer class="footer-bar mono">
       <span>SimpleCMS // Go + SQLite (WAL) + HTMX</span>
       <span>
-        <a href="/rss.xml">RSS</a> ·
-        <a href="/sitemap.xml">Sitemap</a> ·
-        <a href="/api/health">Health</a>
+        <a href="/rss.xml">{{T .Lang "nav.rss"}}</a> ·
+        <a href="/sitemap.xml">{{T .Lang "nav.sitemap"}}</a> ·
+        <a href="/api/health">{{T .Lang "nav.health"}}</a>
       </span>
     </footer>
   </div>

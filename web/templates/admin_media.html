@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="window">
   <div class="window-header">
-    <div class="window-title mono">03 // SYS_ADMIN // MEDIA_MANAGER</div>
+    <div class="window-title mono">{{T .Lang "admin.media.title"}}</div>
     <div class="window-controls" aria-hidden="true">
       <span class="win-btn min"></span>
       <span class="win-btn max"></span>
@@ -16,16 +16,16 @@
     {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
 
     <div class="subpanel" style="margin-bottom:1rem;">
-      <div class="subpanel-header mono">UPLOAD_IMAGE (MAX 5 MB // MAGIC BYTES CHECK)</div>
+      <div class="subpanel-header mono">{{T .Lang "admin.media.upload_title"}}</div>
       <div class="subpanel-body">
         <form method="POST" action="{{.AdminPath}}/media/upload" enctype="multipart/form-data" style="display:flex; flex-wrap:wrap; gap:0.85rem; align-items:center;">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <input type="file" name="file" accept="image/png,image/jpeg,image/gif" required>
           <label class="check-pill">
             <input type="checkbox" name="dither" value="true" checked>
-            <span>Generate Floyd-Steinberg Dither</span>
+            <span>{{T .Lang "admin.media.dither_check"}}</span>
           </label>
-          <button type="submit" class="btn btn-success mono">[ATTACH_IMAGE]</button>
+          <button type="submit" class="btn btn-success mono">{{T .Lang "admin.media.attach"}}</button>
         </form>
       </div>
     </div>
@@ -36,20 +36,20 @@
         <img class="media-thumb" src="/media/{{if .DitheredName}}{{.DitheredName}}{{else}}{{.StoredName}}{{end}}" alt="{{.OriginalName}}">
         <div class="media-meta">
           <strong style="word-break:break-all;">{{.OriginalName}}</strong>
-          <span class="kv-key">{{.Width}}x{{.Height}} · {{formatBytes .SizeBytes}}</span>
+          <span class="kv-key">{{.Width}}x{{.Height}} · {{formatBytesLang $.Lang .SizeBytes}}</span>
           <span class="kv-key">ID: {{.ID}}</span>
           <div>
-            <a href="/media/{{.StoredName}}" target="_blank">[ORIG]</a>
-            {{if .DitheredName}} · <a href="/media/{{.DitheredName}}" target="_blank">[DITHER]</a>{{end}}
+            <a href="/media/{{.StoredName}}" target="_blank">{{T $.Lang "admin.media.orig_badge"}}</a>
+            {{if .DitheredName}} · <a href="/media/{{.DitheredName}}" target="_blank">{{T $.Lang "admin.media.dither_badge"}}</a>{{end}}
           </div>
           <form method="POST" action="{{$.AdminPath}}/media/{{.ID}}/delete" style="margin-top:0.25rem;">
             <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-            <button type="submit" class="btn btn-danger" style="width:100%; padding:0.25rem; font-size:0.75rem;">[DELETE]</button>
+            <button type="submit" class="btn btn-danger" style="width:100%; padding:0.25rem; font-size:0.75rem;">{{T $.Lang "admin.media.delete"}}</button>
           </form>
         </div>
       </div>
       {{else}}
-      <div class="kv-key mono">No media files uploaded yet.</div>
+      <div class="kv-key mono">{{T .Lang "admin.media.empty"}}</div>
       {{end}}
     </div>
   </div>

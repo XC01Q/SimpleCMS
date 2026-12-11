@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="window">
   <div class="window-header">
-    <div class="window-title mono">03 // SYS_ADMIN // CONSTRUCTS_MANAGER</div>
+    <div class="window-title mono">{{T .Lang "admin.constructs.title"}}</div>
     <div class="window-controls" aria-hidden="true">
       <span class="win-btn min"></span>
       <span class="win-btn max"></span>
@@ -17,10 +17,10 @@
 
     <div class="grid-2">
       <div class="subpanel">
-        <div class="subpanel-header mono">REGISTERED_CONSTRUCTS ({{len .Constructs}})</div>
+        <div class="subpanel-header mono">{{T .Lang "admin.constructs.list_title" "count" (len .Constructs)}}</div>
         <div class="subpanel-body">
           <table class="data-table mono">
-            <thead><tr><th>NAME</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
+            <thead><tr><th>{{T .Lang "admin.constructs.name"}}</th><th>{{T .Lang "admin.constructs.status"}}</th><th>{{T .Lang "admin.constructs.actions"}}</th></tr></thead>
             <tbody>
               {{range .Constructs}}
               <tr>
@@ -33,17 +33,17 @@
                   {{if .HealthcheckURL}}
                   <form method="POST" action="{{$.AdminPath}}/constructs/{{.ID}}/probe" style="margin:0;">
                     <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-                    <button type="submit" class="btn btn-secondary" style="padding:0.2rem 0.45rem; font-size:0.74rem;">PROBE</button>
+                    <button type="submit" class="btn btn-secondary" style="padding:0.2rem 0.45rem; font-size:0.74rem;">{{T $.Lang "admin.constructs.btn_probe"}}</button>
                   </form>
                   {{end}}
                   <form method="POST" action="{{$.AdminPath}}/constructs/{{.ID}}/delete" style="margin:0;">
                     <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-                    <button type="submit" class="btn btn-danger" style="padding:0.2rem 0.45rem; font-size:0.74rem;">DEL</button>
+                    <button type="submit" class="btn btn-danger" style="padding:0.2rem 0.45rem; font-size:0.74rem;">{{T $.Lang "admin.constructs.btn_del"}}</button>
                   </form>
                 </td>
               </tr>
               {{else}}
-              <tr><td colspan="3" class="kv-key">No constructs yet.</td></tr>
+              <tr><td colspan="3" class="kv-key">{{T .Lang "admin.constructs.empty"}}</td></tr>
               {{end}}
             </tbody>
           </table>
@@ -52,8 +52,8 @@
 
       <div class="subpanel">
         <div class="subpanel-header mono">
-          <span>{{if .EditConstruct}}EDIT_CONSTRUCT #{{.EditConstruct.ID}}{{else}}ADD_CONSTRUCT{{end}}</span>
-          <a href="{{.AdminPath}}/constructs">[NEW]</a>
+          <span>{{if .EditConstruct}}{{T .Lang "admin.constructs.edit_title" "id" .EditConstruct.ID}}{{else}}{{T .Lang "admin.constructs.add_title"}}{{end}}</span>
+          <a href="{{.AdminPath}}/constructs">{{T .Lang "admin.constructs.new_btn"}}</a>
         </div>
         <div class="subpanel-body">
           <form method="POST" action="{{.AdminPath}}/constructs/save" class="form-grid">
@@ -61,38 +61,51 @@
             <input type="hidden" name="id" value="{{if .EditConstruct}}{{.EditConstruct.ID}}{{end}}">
 
             <div class="field">
-              <label for="c_name">Название *</label>
+              <label for="c_name">{{T .Lang "admin.constructs.name"}}</label>
               <input type="text" id="c_name" name="name" value="{{if .EditConstruct}}{{.EditConstruct.Name}}{{end}}" required>
             </div>
             <div class="field">
-              <label for="c_slug">Slug</label>
+              <label for="c_slug">{{T .Lang "admin.constructs.slug"}}</label>
               <input type="text" id="c_slug" name="slug" value="{{if .EditConstruct}}{{.EditConstruct.Slug}}{{end}}">
             </div>
             <div class="field full">
-              <label for="c_desc">Описание</label>
+              <label for="c_desc">{{T .Lang "admin.constructs.desc"}}</label>
               <textarea id="c_desc" name="description" rows="3">{{if .EditConstruct}}{{.EditConstruct.Description}}{{end}}</textarea>
             </div>
             <div class="field full">
-              <label for="c_stack">Стек (через запятую)</label>
+              <label for="c_stack">{{T .Lang "admin.constructs.stack"}}</label>
               <input type="text" id="c_stack" name="stack_tags" value="{{if .EditConstruct}}{{join .EditConstruct.StackTags ", "}}{{end}}" placeholder="Go, SQLite, HTMX">
             </div>
             <div class="field">
-              <label for="c_repo">Repo URL</label>
+              <label for="c_repo">{{T .Lang "admin.constructs.repo_url"}}</label>
               <input type="url" id="c_repo" name="repo_url" value="{{if .EditConstruct}}{{.EditConstruct.RepoURL}}{{end}}">
             </div>
             <div class="field">
-              <label for="c_live">Live URL</label>
+              <label for="c_live">{{T .Lang "admin.constructs.live_url"}}</label>
               <input type="url" id="c_live" name="live_url" value="{{if .EditConstruct}}{{.EditConstruct.LiveURL}}{{end}}">
             </div>
+            <div class="field">
+              <label for="c_lang">{{T .Lang "admin.constructs.lang"}}</label>
+              <select id="c_lang" name="lang">
+                <option value="">{{T .Lang "admin.posts.lang_default" "lang" .SiteLang}}</option>
+                {{range .SupportedLanguages}}
+                <option value="{{.Code}}" {{if and $.EditConstruct (eq $.EditConstruct.Lang .Code)}}selected{{end}}>{{.NativeName}} ({{.Code}})</option>
+                {{end}}
+              </select>
+            </div>
+            <div class="field">
+              <label for="c_tgroup">{{T .Lang "admin.constructs.translation_group"}}</label>
+              <input type="text" id="c_tgroup" name="translation_group" value="{{if .EditConstruct}}{{.EditConstruct.TranslationGroup}}{{end}}">
+            </div>
             <div class="field full">
-              <label for="c_hc">Healthcheck URL (HTTP GET пинг для спарклайна)</label>
+              <label for="c_hc">{{T .Lang "admin.constructs.healthcheck_url"}}</label>
               <input type="url" id="c_hc" name="healthcheck_url" value="{{if .EditConstruct}}{{.EditConstruct.HealthcheckURL}}{{end}}" placeholder="https://example.org/health">
             </div>
             <div class="field full">
-              <div class="kv-key mono" style="color:var(--warn);">[OPSEC] Исходящие HTTP-проверки (Healthcheck URL) выполняются напрямую с IP-адреса сервера без прокси. Отключить их можно в Settings или через SIMPLECMS_DISABLE_HEALTHCHECKS=true.</div>
+              <div class="kv-key mono" style="color:var(--warn);">{{T .Lang "admin.constructs.opsec_warn"}}</div>
             </div>
             <div class="field full">
-              <button type="submit" class="btn btn-success mono">[SAVE_CONSTRUCT]</button>
+              <button type="submit" class="btn btn-success mono">{{T .Lang "admin.constructs.save_btn"}}</button>
             </div>
           </form>
         </div>

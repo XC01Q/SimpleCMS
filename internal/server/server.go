@@ -20,6 +20,7 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
 	"github.com/simplecms/simplecms/internal/handler"
+	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
 	"github.com/simplecms/simplecms/internal/security"
@@ -189,7 +190,12 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 	var coreHandler http.Handler = s.mux
 	if s.redirectSvc != nil && s.publicH != nil {
 		coreHandler = s.redirectSvc.Middleware(func(w http.ResponseWriter, r *http.Request) {
-			s.publicH.RenderErrorStatus(w, r, http.StatusGone, "410 // SIGNAL_GONE", "This resource has been permanently removed.")
+			lang := "en"
+			if s.settingsRepo != nil {
+				siteDef, _ := s.settingsRepo.Get(r.Context(), "site_lang")
+				lang = i18n.ResolveLang(r, siteDef)
+			}
+			s.publicH.RenderErrorStatus(w, r, http.StatusGone, i18n.T(lang, "err.gone_heading"), i18n.T(lang, "err.gone_msg"))
 		})(coreHandler)
 	}
 	if s.setupSvc != nil {
@@ -282,6 +288,16 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /datalogs", publicH.HandleDatalogs)
 	s.mux.HandleFunc("GET /datalogs/{slug}", publicH.HandleDatalogDetail)
 	s.mux.HandleFunc("GET /constructs", publicH.HandleConstructs)
+	s.mux.HandleFunc("GET /lang/{code}", publicH.HandleLangSwitch)
+	s.mux.HandleFunc("POST /lang/{code}", publicH.HandleLangSwitch)
+	for _, opt := range i18n.SupportedLanguages {
+		prefix := "/" + opt.Code
+		s.mux.HandleFunc("GET "+prefix, publicH.HandleHome)
+		s.mux.HandleFunc("GET "+prefix+"/", publicH.HandleHome)
+		s.mux.HandleFunc("GET "+prefix+"/datalogs", publicH.HandleDatalogs)
+		s.mux.HandleFunc("GET "+prefix+"/datalogs/{slug}", publicH.HandleDatalogDetail)
+		s.mux.HandleFunc("GET "+prefix+"/constructs", publicH.HandleConstructs)
+	}
 	s.mux.HandleFunc("GET /media/{filename}", publicH.HandleMedia)
 	s.mux.HandleFunc("GET /og/{slug}", publicH.HandleOGImage)
 	s.mux.HandleFunc("GET /favicon.ico", publicH.HandleFavicon)

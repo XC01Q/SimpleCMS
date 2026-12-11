@@ -113,7 +113,7 @@ func (h *SEOAdminHandler) recordAudit(ctx context.Context, actor, action, target
 
 func (h *SEOAdminHandler) buildViewData(r *http.Request) SEOAdminViewData {
 	ctx := r.Context()
-	sc := LoadSiteContext(ctx, h.settings, nil)
+	sc := LoadSiteContextForRequest(ctx, r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
 	all, _ := h.settings.GetAll(ctx)
 	gs := seo.LoadGlobalSettings(all)
@@ -512,7 +512,7 @@ func rewriteAuditAdminPath(rep seo.AuditReport, adminBase string) seo.AuditRepor
 // HandlePreview renders live Google/Twitter/Telegram snippet preview HTML partial for HTMX post editor.
 func (h *SEOAdminHandler) HandlePreview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	sc := LoadSiteContext(ctx, h.settings, nil)
+	sc := LoadSiteContextForRequest(ctx, r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
 	all, _ := h.settings.GetAll(ctx)
 	gs := seo.LoadGlobalSettings(all)

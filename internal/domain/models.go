@@ -71,9 +71,10 @@ type Post struct {
 	SEODescription string
 	CanonicalURL   string
 	OGImageID      string
-	NoIndex        bool
-	Lang           string
-	Excerpt        string
+	NoIndex          bool
+	Lang             string
+	TranslationGroup string
+	Excerpt          string
 }
 
 // PostFilter specifies query constraints when listing datalog posts.
@@ -81,6 +82,7 @@ type PostFilter struct {
 	Status PostStatus
 	Tag    string
 	Query  string
+	Lang   string
 	Limit  int
 	Offset int
 }
@@ -125,10 +127,12 @@ type Construct struct {
 	UpdatedAt      time.Time
 
 	// SEO fields
-	SEOTitle       string
-	SEODescription string
-	OGImageID      string
-	NoIndex        bool
+	SEOTitle         string
+	SEODescription   string
+	OGImageID        string
+	NoIndex          bool
+	Lang             string
+	TranslationGroup string
 }
 
 // ConstructHealthCheck records a single health probe sample for sparkline rendering.

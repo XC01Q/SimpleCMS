@@ -3,16 +3,16 @@
 <div class="datalog-list">
   {{range .Posts}}
   <a class="datalog-item {{if and $.ActivePost (eq $.ActivePost.ID .ID)}}active{{end}}"
-     href="/datalogs/{{.Slug}}"
-     hx-get="/datalogs/{{.Slug}}"
+     href="{{langPath $.Lang $.SiteLang (printf "/datalogs/%s" .Slug)}}"
+     hx-get="{{langPath $.Lang $.SiteLang (printf "/datalogs/%s" .Slug)}}"
      hx-target="#datalog-article-container"
      hx-push-url="true">
     <div class="datalog-item-title mono">{{.Title}}</div>
-    <div class="datalog-item-meta mono">{{formatDate .PublishedAt}} · {{.ReadingTimeMin}}m{{if .Tags}} · {{join .Tags ", "}}{{end}}</div>
+    <div class="datalog-item-meta mono">{{formatDateLang $.Lang .PublishedAt}} · {{Tn $.Lang "datalogs.read_time" .ReadingTimeMin}}{{if .Tags}} · {{join .Tags ", "}}{{end}}</div>
   </a>
   {{end}}
 </div>
 {{else}}
-<div class="kv-key mono">{{t .Lang "no_posts"}}</div>
+<div class="kv-key mono">{{T .Lang "home.no_posts"}}</div>
 {{end}}
 {{end}}

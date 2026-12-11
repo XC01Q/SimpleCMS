@@ -3,10 +3,12 @@ package handler
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/simplecms/simplecms/internal/auth"
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/turnstile"
 )
 
@@ -42,10 +44,18 @@ func (h *SetupHandler) HandleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	uiLang := i18n.ResolveLang(r, "en")
 	sc := SiteContext{
-		SiteName:     "SimpleCMS",
-		Lang:         "RU",
-		DefaultTheme: "gnome-dark",
+		SiteName:           "SimpleCMS",
+		SiteLang:           uiLang,
+		AdminLang:          uiLang,
+		Lang:               uiLang,
+		LangUpper:          strings.ToUpper(uiLang),
+		LangNative:         i18n.NativeName(uiLang),
+		SupportedLanguages: i18n.SupportedLanguages,
+		DefaultTheme:       "gnome-dark",
+		DefaultAnimations:  "on",
+		DefaultBackground:  "generative",
 	}
 	if h.turnstile != nil {
 		tsCfg := h.turnstile.PublicConfig(r.Context(), "setup")
@@ -62,7 +72,8 @@ func (h *SetupHandler) HandleGet(w http.ResponseWriter, r *http.Request) {
 		IsSetupPage:     true,
 		CSRFToken:       tok,
 		Form: cms.SetupInput{
-			SiteLang:     "RU",
+			SiteLang:     uiLang,
+			AdminLang:    uiLang,
 			DefaultTheme: "gnome-dark",
 		},
 	}
@@ -74,7 +85,7 @@ func (h *SetupHandler) HandlePost(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 12<<20)
 	// #nosec G120 -- request body bounded by MaxBytesReader above
 	if err := r.ParseMultipartForm(12 << 20); err != nil {
-		h.renderError(w, r, cms.SetupInput{SiteLang: "RU", DefaultTheme: "gnome-dark"}, "Invalid multipart form submission")
+		h.renderError(w, r, cms.SetupInput{SiteLang: "en", AdminLang: "en", DefaultTheme: "gnome-dark"}, "Invalid multipart form submission")
 		return
 	}
 
@@ -83,11 +94,14 @@ func (h *SetupHandler) HandlePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	siteLang := i18n.NormalizeLang(r.FormValue("site_lang"))
+	adminLang := i18n.NormalizeLang(fallbackStr(r.FormValue("admin_lang"), siteLang))
 	input := cms.SetupInput{
 		SiteName:          r.FormValue("site_name"),
 		SiteDomain:        r.FormValue("site_domain"),
 		SiteSubtitle:      r.FormValue("site_subtitle"),
-		SiteLang:          r.FormValue("site_lang"),
+		SiteLang:          siteLang,
+		AdminLang:         adminLang,
 		DefaultTheme:      r.FormValue("default_theme"),
 		OwnerName:         r.FormValue("owner_name"),
 		OwnerRole:         r.FormValue("owner_role"),
@@ -143,14 +157,26 @@ func (h *SetupHandler) renderError(w http.ResponseWriter, r *http.Request, form 
 		form.DefaultTheme = "gnome-dark"
 	}
 	if form.SiteLang == "" {
-		form.SiteLang = "RU"
+		form.SiteLang = "en"
+	} else {
+		form.SiteLang = i18n.NormalizeLang(form.SiteLang)
+	}
+	if form.AdminLang == "" {
+		form.AdminLang = form.SiteLang
 	}
 
 	h.renderer.RenderPage(w, http.StatusUnprocessableEntity, "setup.html", PageViewData{
 		SiteContext: SiteContext{
-			SiteName:     "SimpleCMS",
-			Lang:         form.SiteLang,
-			DefaultTheme: form.DefaultTheme,
+			SiteName:           "SimpleCMS",
+			SiteLang:           form.SiteLang,
+			AdminLang:          form.AdminLang,
+			Lang:               form.SiteLang,
+			LangUpper:          strings.ToUpper(form.SiteLang),
+			LangNative:         i18n.NativeName(form.SiteLang),
+			SupportedLanguages: i18n.SupportedLanguages,
+			DefaultTheme:       form.DefaultTheme,
+			DefaultAnimations:  "on",
+			DefaultBackground:  "generative",
 		},
 		PageTitle:   "Setup Wizard",
 		IsSetupPage: true,

@@ -39,7 +39,7 @@ sec-check:
 	go run github.com/securego/gosec/v2/cmd/gosec@$(GOSEC_VERSION) ./...
 
 scripts-check:
-	@bash -c 'set -euo pipefail; shopt -s nullglob; files=(install.sh scripts/*.sh); for f in "$${files[@]}"; do shebang=$$(head -n 1 "$$f"); case "$$shebang" in *bash*) bash -n "$$f"; command -v shellcheck >/dev/null 2>&1 && shellcheck -s bash "$$f" || true ;; *sh*) sh -n "$$f"; command -v shellcheck >/dev/null 2>&1 && shellcheck -s sh "$$f" || true ;; *) echo "Missing shebang in $$f" >&2; exit 1 ;; esac; done; bash ./scripts/check-docs.sh'
+	@bash -c 'set -euo pipefail; shopt -s nullglob; files=(install.sh scripts/*.sh); for f in "$${files[@]}"; do shebang=$$(head -n 1 "$$f"); case "$$shebang" in *bash*) bash -n "$$f"; command -v shellcheck >/dev/null 2>&1 && shellcheck -s bash "$$f" || true ;; *sh*) sh -n "$$f"; command -v shellcheck >/dev/null 2>&1 && shellcheck -s sh "$$f" || true ;; *) echo "Missing shebang in $$f" >&2; exit 1 ;; esac; done; bash ./scripts/check-i18n.sh; bash ./scripts/check-docs.sh'
 
 ci: vet lint sec-check test-race scripts-check build
 

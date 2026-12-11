@@ -15,6 +15,7 @@ import (
 	"golang.org/x/image/font/gofont/gobold"
 	"golang.org/x/image/font/gofont/gomono"
 	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
 )
 
@@ -150,6 +151,9 @@ func (g *OGGenerator) RenderCard(siteName, title, dateStr, slug, theme string) (
 	if err := g.initFonts(); err != nil {
 		return nil, "", err
 	}
+	safeSite := g.ensureRenderableText(g.monoFont, siteName, "SIMPLECMS")
+	safeTitle := g.ensureRenderableText(g.boldFont, title, humanizeSlug(slug, safeSite))
+	safeSlug := g.ensureRenderableText(g.monoFont, slug, "node")
 
 	titleFace, err := opentype.NewFace(g.boldFont, &opentype.FaceOptions{
 		Size:    48,
@@ -196,11 +200,11 @@ func (g *OGGenerator) RenderCard(siteName, title, dateStr, slug, theme string) (
 	fillCircle(img, OGWidth-116, 86, 7, pal.success)
 	fillCircle(img, OGWidth-92, 86, 7, pal.muted)
 
-	headerText := "01 // DATALOG // " + strings.ToUpper(siteName)
+	headerText := "01 // DATALOG // " + strings.ToUpper(safeSite)
 	drawText(img, monoFace, pal.muted, 120, 94, headerText)
 
 	// Wrapped Title
-	lines := wrapText(titleFace, title, OGWidth-200, 4)
+	lines := wrapText(titleFace, safeTitle, OGWidth-200, 4)
 	y := 220
 	for _, line := range lines {
 		drawText(img, titleFace, pal.text, 104, y, line)
@@ -209,9 +213,9 @@ func (g *OGGenerator) RenderCard(siteName, title, dateStr, slug, theme string) (
 
 	// Bottom metadata bar
 	drawHLine(img, 104, OGHeight-132, OGWidth-104, 2, pal.border)
-	metaLeft := "/" + slug
-	if slug == "" {
-		metaLeft = siteName
+	metaLeft := "/" + safeSlug
+	if safeSlug == "" {
+		metaLeft = safeSite
 	}
 	drawText(img, monoFace, pal.accent, 104, OGHeight-88, metaLeft)
 	if dateStr != "" {
@@ -303,4 +307,83 @@ func fillCircle(img *image.RGBA, cx, cy, r int, col color.Color) {
 			}
 		}
 	}
+}
+
+// ensureRenderableText verifies every glyph is covered by f (to prevent missing-glyph tofu boxes
+// on CJK or non-WGL4 runes), transliterating Cyrillic and falling back to ASCII/slug when needed.
+func (g *OGGenerator) ensureRenderableText(f *opentype.Font, text, fallback string) string {
+	if strings.TrimSpace(text) == "" {
+		return fallback
+	}
+	if allGlyphsSupported(f, text) {
+		return text
+	}
+	translit := transliterateToASCII(text)
+	if strings.TrimSpace(translit) != "" && allGlyphsSupported(f, translit) {
+		return translit
+	}
+	var asciiBuf strings.Builder
+	for _, r := range translit {
+		if r >= 0x20 && r <= 0x7e {
+			asciiBuf.WriteRune(r)
+		}
+	}
+	cleaned := strings.TrimSpace(reSpaces.ReplaceAllString(asciiBuf.String(), " "))
+	if len([]rune(cleaned)) >= 3 {
+		return cleaned
+	}
+	if allGlyphsSupported(f, fallback) {
+		return fallback
+	}
+	return "SIMPLECMS NODE"
+}
+
+func allGlyphsSupported(f *opentype.Font, text string) bool {
+	if f == nil {
+		return false
+	}
+	var buf sfnt.Buffer
+	for _, r := range text {
+		if r <= ' ' {
+			continue
+		}
+		idx, err := f.GlyphIndex(&buf, r)
+		if err != nil || idx == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func humanizeSlug(slug, fallback string) string {
+	s := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(slug, "-", " "), "_", " "))
+	if s == "" {
+		return fallback
+	}
+	return strings.ToUpper(s)
+}
+
+func transliterateToASCII(s string) string {
+	repl := map[rune]string{
+		'а': "a", 'б': "b", 'в': "v", 'г': "g", 'ґ': "g", 'д': "d", 'е': "e", 'є': "ye",
+		'ё': "yo", 'ж': "zh", 'з': "z", 'и': "i", 'і': "i", 'ї': "yi", 'й': "y", 'к': "k",
+		'л': "l", 'м': "m", 'н': "n", 'о': "o", 'п': "p", 'р': "r", 'с': "s", 'т': "t",
+		'у': "u", 'ф': "f", 'х': "kh", 'ц': "ts", 'ч': "ch", 'ш': "sh", 'щ': "shch",
+		'ъ': "", 'ы': "y", 'ь': "", 'э': "e", 'ю': "yu", 'я': "ya",
+		'А': "A", 'Б': "B", 'В': "V", 'Г': "G", 'Ґ': "G", 'Д': "D", 'Е': "E", 'Є': "Ye",
+		'Ё': "Yo", 'Ж': "Zh", 'З': "Z", 'И': "I", 'І': "I", 'Ї': "Yi", 'Й': "Y", 'К': "K",
+		'Л': "L", 'М': "M", 'Н': "N", 'О': "O", 'П': "P", 'Р': "R", 'С': "S", 'Т': "T",
+		'У': "U", 'Ф': "F", 'Х': "Kh", 'Ц': "Ts", 'Ч': "Ch", 'Ш': "Sh", 'Щ': "Shch",
+		'Ъ': "", 'Ы': "Y", 'Ь': "", 'Э': "E", 'Ю': "Yu", 'Я': "Ya",
+		'—': "-", '–': "-", '«': "\"", '»': "\"", '’': "'", '…': "...",
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if sub, ok := repl[r]; ok {
+			b.WriteString(sub)
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
 	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/web"
@@ -46,8 +47,17 @@ func NewTemplateRenderer() (*TemplateRenderer, error) {
 		"safeHTML": func(s string) template.HTML {
 			return template.HTML(s) // #nosec G203 -- sanitized by bluemonday.UGCPolicy()
 		},
-		"t":                 translate,
-		"sparklineSVG":      buildSparklineSVG,
+		"T":                  i18n.T,
+		"Tn":                 i18n.Tn,
+		"t":                  translateCompat,
+		"formatDateLang":     i18n.FormatDate,
+		"formatDateTimeLang": i18n.FormatDateTime,
+		"formatBytesLang":    i18n.FormatBytes,
+		"formatNumberLang":   i18n.FormatNumber,
+		"nativeLangName":     i18n.NativeName,
+		"supportedLanguages": func() []i18n.LangOption { return i18n.SupportedLanguages },
+		"langPath":           LangPath,
+		"sparklineSVG":       buildSparklineSVG,
 		"topologySVG":       buildTopologySVG,
 		"analyticsChartSVG": buildAnalyticsChartSVG,
 		"formatBytes":       formatBytes,
@@ -151,25 +161,33 @@ func (tr *TemplateRenderer) RenderPartial(w http.ResponseWriter, status int, blo
 
 // SiteContext holds site-wide configuration loaded dynamically from settings.
 type SiteContext struct {
-	SiteName          string
-	SiteDomain        string
-	SiteSubtitle      string
-	Lang              string
-	DefaultTheme      string
-	DefaultAnimations string
-	DefaultBackground string
-	OwnerName         string
-	OwnerRole         string
-	OwnerBio          string
-	AvatarURL         string
-	BannerURL         string
-	FeatureDatalogs     bool
-	FeatureConstructs   bool
-	FeatureCLI          bool
-	FeatureTelemetry    bool
-	FeatureAnalytics    bool
+	SiteName           string
+	SiteDomain         string
+	SiteSubtitle       string
+	SiteLang           string
+	AdminLang          string
+	Lang               string
+	LangUpper          string
+	LangNative         string
+	LangPrefix         string
+	LangSwitchNext     string
+	SupportedLanguages []i18n.LangOption
+	JSi18nJSON         template.JS
+	DefaultTheme       string
+	DefaultAnimations  string
+	DefaultBackground  string
+	OwnerName          string
+	OwnerRole          string
+	OwnerBio           string
+	AvatarURL          string
+	BannerURL          string
+	FeatureDatalogs    bool
+	FeatureConstructs  bool
+	FeatureCLI         bool
+	FeatureTelemetry   bool
+	FeatureAnalytics   bool
 	FeatureHealthchecks bool
-	AdminPath           string
+	AdminPath          string
 
 	TurnstileAnyEnabled bool
 	TurnstileEnabled    bool
@@ -178,25 +196,127 @@ type SiteContext struct {
 	TurnstileWidgetMode string
 }
 
+// PostTranslationLink represents an available sibling translation of a post or construct.
+type PostTranslationLink struct {
+	Lang       string
+	NativeName string
+	Slug       string
+	Href       string
+	IsCurrent  bool
+}
+
+// LangPath builds a locale-prefixed public path (default site language uses root path unless forced).
+func LangPath(lang, defaultLang, rawPath string) string {
+	norm := i18n.NormalizeLang(lang)
+	def := i18n.NormalizeLang(defaultLang)
+	p := rawPath
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	if norm == def {
+		return p
+	}
+	if p == "/" {
+		return "/" + norm + "/"
+	}
+	return "/" + norm + p
+}
+
+// StripLangPrefix removes any leading /{code} language segment from a path.
+func StripLangPrefix(rawPath string) (lang string, stripped string, hasPrefix bool) {
+	if rawPath == "" || rawPath[0] != '/' {
+		return "", rawPath, false
+	}
+	rest := rawPath[1:]
+	seg := rest
+	tail := ""
+	if idx := strings.IndexByte(rest, '/'); idx >= 0 {
+		seg = rest[:idx]
+		tail = rest[idx:]
+	}
+	if len(seg) == 2 && i18n.IsSupported(seg) {
+		if tail == "" {
+			tail = "/"
+		}
+		return i18n.NormalizeLang(seg), tail, true
+	}
+	return "", rawPath, false
+}
+
 // LoadSiteContext loads runtime settings and resolves avatar/banner media URLs.
 func LoadSiteContext(ctx context.Context, settingsRepo domain.SettingsRepository, mediaRepo domain.MediaRepository) SiteContext {
+	return LoadSiteContextForRequest(ctx, nil, settingsRepo, mediaRepo, "", false)
+}
+
+// LoadSiteContextForRequest resolves UI language from URL prefix, cookie, settings, or Accept-Language.
+func LoadSiteContextForRequest(
+	ctx context.Context,
+	r *http.Request,
+	settingsRepo domain.SettingsRepository,
+	mediaRepo domain.MediaRepository,
+	forcedLang string,
+	isAdmin bool,
+) SiteContext {
 	all, _ := settingsRepo.GetAll(ctx)
+	siteLang := i18n.NormalizeLang(fallbackStr(all["site_lang"], "en"))
+	adminLang := i18n.NormalizeLang(fallbackStr(all["admin_lang"], siteLang))
+	var activeLang string
+	if isAdmin {
+		activeLang = adminLang
+		if r != nil {
+			if q := strings.TrimSpace(r.URL.Query().Get("lang")); i18n.IsSupported(q) {
+				activeLang = i18n.NormalizeLang(q)
+			} else if c, err := r.Cookie("admin_lang"); err == nil && i18n.IsSupported(c.Value) {
+				activeLang = i18n.NormalizeLang(c.Value)
+			}
+		}
+	} else if forcedLang != "" && i18n.IsSupported(forcedLang) {
+		activeLang = i18n.NormalizeLang(forcedLang)
+	} else {
+		activeLang = i18n.ResolveLang(r, siteLang)
+	}
+
+	prefix := ""
+	if activeLang != siteLang {
+		prefix = "/" + activeLang
+	}
+	switchNext := "/"
+	if r != nil {
+		_, basePath, _ := StripLangPrefix(r.URL.Path)
+		if basePath == "" {
+			basePath = "/"
+		}
+		switchNext = basePath
+	}
+
+	rawJS := i18n.ForJSJSON(activeLang)
+	rawJS = strings.ReplaceAll(rawJS, "</", "<\\/")
+
 	sc := SiteContext{
-		SiteName:          fallbackStr(all["site_name"], "SimpleCMS"),
-		SiteDomain:        all["site_domain"],
-		SiteSubtitle:      all["site_subtitle"],
-		Lang:              fallbackStr(all["site_lang"], "RU"),
-		DefaultTheme:      fallbackStr(all["default_theme"], "gnome-dark"),
-		OwnerName:         fallbackStr(all["owner_name"], "Operator"),
-		OwnerRole:         all["owner_role"],
-		OwnerBio:          all["owner_bio"],
-		FeatureDatalogs:   all["feature_datalogs"] != "false",
-		FeatureConstructs: all["feature_constructs"] != "false",
-		FeatureCLI:          all["feature_cli"] != "false",
-		FeatureTelemetry:    all["feature_telemetry"] != "false",
-		FeatureAnalytics:    all["feature_analytics"] != "false",
+		SiteName:           fallbackStr(all["site_name"], "SimpleCMS"),
+		SiteDomain:         all["site_domain"],
+		SiteSubtitle:       all["site_subtitle"],
+		SiteLang:           siteLang,
+		AdminLang:          adminLang,
+		Lang:               activeLang,
+		LangUpper:          strings.ToUpper(activeLang),
+		LangNative:         i18n.NativeName(activeLang),
+		LangPrefix:         prefix,
+		LangSwitchNext:     switchNext,
+		SupportedLanguages: i18n.SupportedLanguages,
+		// #nosec G203 -- inert application/json block with </ escaped
+		JSi18nJSON:         template.JS(rawJS),
+		DefaultTheme:       fallbackStr(all["default_theme"], "gnome-dark"),
+		OwnerName:          fallbackStr(all["owner_name"], "Operator"),
+		OwnerRole:          all["owner_role"],
+		OwnerBio:           all["owner_bio"],
+		FeatureDatalogs:    all["feature_datalogs"] != "false",
+		FeatureConstructs:  all["feature_constructs"] != "false",
+		FeatureCLI:         all["feature_cli"] != "false",
+		FeatureTelemetry:   all["feature_telemetry"] != "false",
+		FeatureAnalytics:   all["feature_analytics"] != "false",
 		FeatureHealthchecks: all["feature_healthchecks"] != "false",
-		AdminPath:           "/_sysadmin",
+		AdminPath:          "/_sysadmin",
 	}
 	if !cms.IsValidTheme(sc.DefaultTheme) {
 		sc.DefaultTheme = "gnome-dark"
@@ -255,9 +375,10 @@ type HeadSEO struct {
 	OGImageURL       string
 	OGImageWidth     int
 	OGImageHeight    int
-	OGImageAlt       string
-	OGLocale         string
-	ArticlePublished string
+	OGImageAlt         string
+	OGLocale           string
+	OGLocaleAlternates []string
+	ArticlePublished   string
 	ArticleModified  string
 	ArticleTags      []string
 	VerifyGoogle     string
@@ -288,12 +409,16 @@ type PageViewData struct {
 	Constructs  []domain.Construct
 
 	// Datalogs
-	Posts       []domain.Post
-	ActivePost  *domain.Post
-	AllTags     []domain.NameCount
-	ActiveTag   string
-	Query       string
-	Breadcrumbs []seo.BreadcrumbItem
+	Posts              []domain.Post
+	ActivePost         *domain.Post
+	AllTags            []domain.NameCount
+	ActiveTag          string
+	Query              string
+	Breadcrumbs        []seo.BreadcrumbItem
+	TranslationLinks   []PostTranslationLink
+	TranslationMissing bool
+	OriginalPostURL    string
+	OriginalPostLang   string
 
 	// Constructs
 	ConstructCards []ConstructCard
@@ -339,41 +464,22 @@ type AdminViewData struct {
 	AllowedThemes []string
 }
 
-var i18nDict = map[string]map[string]string{
-	"RU": {
-		"identity_sub":       "СЕТЕВОЙ УЗЕЛ",
-		"bio_title":          "ОПЕРАТОР // ДАННЫЕ",
-		"bio_empty":          "Описание узла ещё не заполнено.",
-		"no_posts":           "Записи пока отсутствуют.",
-		"no_constructs":      "Проекты пока не добавлены.",
-		"archive":            "АРХИВ",
-		"search_placeholder": "Поиск по заголовкам и тегам...",
-		"select_entry":       "Выберите запись из списка.",
-		"daemons":            "ДЕМОНЫ",
-	},
-	"EN": {
-		"identity_sub":       "NETWORK NODE",
-		"bio_title":          "OPERATOR // BRIEF",
-		"bio_empty":          "Node description is not configured yet.",
-		"no_posts":           "No datalog entries found.",
-		"no_constructs":      "No constructs registered yet.",
-		"archive":            "ARCHIVE",
-		"search_placeholder": "Search titles & tags...",
-		"select_entry":       "Select an entry from the list.",
-		"daemons":            "DAEMONS",
-	},
-}
-
-func translate(lang, key string) string {
-	if m, ok := i18nDict[strings.ToUpper(lang)]; ok {
-		if v, ok := m[key]; ok {
-			return v
-		}
+func translateCompat(lang, key string) string {
+	legacy := map[string]string{
+		"identity_sub":       "home.identity_sub",
+		"bio_title":          "home.bio_title",
+		"bio_empty":          "home.bio_empty",
+		"no_posts":           "home.no_posts",
+		"no_constructs":      "home.no_constructs",
+		"archive":            "datalogs.archive",
+		"search_placeholder": "datalogs.search_placeholder",
+		"select_entry":       "datalogs.select_entry",
+		"daemons":            "constructs.daemons",
 	}
-	if v, ok := i18nDict["EN"][key]; ok {
-		return v
+	if mapped, ok := legacy[key]; ok {
+		return i18n.T(lang, mapped)
 	}
-	return key
+	return i18n.T(lang, key)
 }
 
 func buildSparklineSVG(points []int) template.HTML {

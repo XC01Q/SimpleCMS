@@ -37,9 +37,9 @@ func (r *ConstructRepo) Create(ctx context.Context, c *domain.Construct) error {
 		noindex = 1
 	}
 	res, err := r.db.ExecContext(ctx, `
-INSERT INTO constructs (slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-`, c.Slug, c.Name, c.Description, joinTags(c.StackTags), c.RepoURL, c.LiveURL, c.HealthcheckURL, string(c.Status), c.LastLatencyMS, formatNullTime(c.LastCheckedAt), iconID, c.SortOrder, formatTime(now), formatTime(now), c.SEOTitle, c.SEODescription, c.OGImageID, noindex)
+INSERT INTO constructs (slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex, lang, translation_group)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`, c.Slug, c.Name, c.Description, joinTags(c.StackTags), c.RepoURL, c.LiveURL, c.HealthcheckURL, string(c.Status), c.LastLatencyMS, formatNullTime(c.LastCheckedAt), iconID, c.SortOrder, formatTime(now), formatTime(now), c.SEOTitle, c.SEODescription, c.OGImageID, noindex, c.Lang, c.TranslationGroup)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -69,9 +69,9 @@ func (r *ConstructRepo) Update(ctx context.Context, c *domain.Construct) error {
 	}
 	res, err := r.db.ExecContext(ctx, `
 UPDATE constructs
-SET slug = ?, name = ?, description = ?, stack_tags = ?, repo_url = ?, live_url = ?, healthcheck_url = ?, status = ?, last_latency_ms = ?, last_checked_at = ?, icon_media_id = ?, sort_order = ?, updated_at = ?, seo_title = ?, seo_description = ?, og_image_id = ?, noindex = ?
+SET slug = ?, name = ?, description = ?, stack_tags = ?, repo_url = ?, live_url = ?, healthcheck_url = ?, status = ?, last_latency_ms = ?, last_checked_at = ?, icon_media_id = ?, sort_order = ?, updated_at = ?, seo_title = ?, seo_description = ?, og_image_id = ?, noindex = ?, lang = ?, translation_group = ?
 WHERE id = ?
-`, c.Slug, c.Name, c.Description, joinTags(c.StackTags), c.RepoURL, c.LiveURL, c.HealthcheckURL, string(c.Status), c.LastLatencyMS, formatNullTime(c.LastCheckedAt), iconID, c.SortOrder, formatTime(now), c.SEOTitle, c.SEODescription, c.OGImageID, noindex, c.ID)
+`, c.Slug, c.Name, c.Description, joinTags(c.StackTags), c.RepoURL, c.LiveURL, c.HealthcheckURL, string(c.Status), c.LastLatencyMS, formatNullTime(c.LastCheckedAt), iconID, c.SortOrder, formatTime(now), c.SEOTitle, c.SEODescription, c.OGImageID, noindex, c.Lang, c.TranslationGroup, c.ID)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -102,14 +102,14 @@ func (r *ConstructRepo) Delete(ctx context.Context, id int64) error {
 
 func (r *ConstructRepo) GetByID(ctx context.Context, id int64) (*domain.Construct, error) {
 	return r.scanConstruct(r.db.QueryRowContext(ctx, `
-SELECT id, slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex
+SELECT id, slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex, lang, translation_group
 FROM constructs WHERE id = ?
 `, id))
 }
 
 func (r *ConstructRepo) GetBySlug(ctx context.Context, slug string) (*domain.Construct, error) {
 	return r.scanConstruct(r.db.QueryRowContext(ctx, `
-SELECT id, slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex
+SELECT id, slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex, lang, translation_group
 FROM constructs WHERE slug = ?
 `, slug))
 }
@@ -121,7 +121,7 @@ func (r *ConstructRepo) scanConstruct(row rowScanner) (*domain.Construct, error)
 	var checkedRaw, createdRaw, updatedRaw any
 	var noindexInt int
 
-	err := row.Scan(&c.ID, &c.Slug, &c.Name, &c.Description, &stackRaw, &c.RepoURL, &c.LiveURL, &c.HealthcheckURL, &status, &c.LastLatencyMS, &checkedRaw, &iconID, &c.SortOrder, &createdRaw, &updatedRaw, &c.SEOTitle, &c.SEODescription, &c.OGImageID, &noindexInt)
+	err := row.Scan(&c.ID, &c.Slug, &c.Name, &c.Description, &stackRaw, &c.RepoURL, &c.LiveURL, &c.HealthcheckURL, &status, &c.LastLatencyMS, &checkedRaw, &iconID, &c.SortOrder, &createdRaw, &updatedRaw, &c.SEOTitle, &c.SEODescription, &c.OGImageID, &noindexInt, &c.Lang, &c.TranslationGroup)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.ErrNotFound
 	}
@@ -149,7 +149,7 @@ func (r *ConstructRepo) scanConstruct(row rowScanner) (*domain.Construct, error)
 
 func (r *ConstructRepo) List(ctx context.Context) ([]domain.Construct, error) {
 	rows, err := r.db.QueryContext(ctx, `
-SELECT id, slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex
+SELECT id, slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex, lang, translation_group
 FROM constructs
 ORDER BY sort_order ASC, id ASC
 `)

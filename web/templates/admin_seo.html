@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="window">
   <div class="win-titlebar">
-    <span class="win-title mono">03 // SYS_ADMIN // SEO_CONTROL</span>
+    <span class="win-title mono">{{T .Lang "admin.seo.title"}}</span>
     <div class="win-controls" aria-hidden="true">
       <span class="win-btn min"></span>
       <span class="win-btn max"></span>
@@ -15,106 +15,106 @@
     {{if .Success}}<div class="alert alert-ok mono">{{.Success}}</div>{{end}}
 
     <div class="stat-grid mono">
-      <div class="stat-card"><div class="stat-label">SEO SCORE</div><div class="stat-val">{{.Audit.Score}}/100</div></div>
-      <div class="stat-card"><div class="stat-label">ISSUES FOUND</div><div class="stat-val">{{.Audit.IssueCount}}</div></div>
-      <div class="stat-card"><div class="stat-label">ACTIVE REDIRECTS</div><div class="stat-val">{{len .Redirects}}</div></div>
-      <div class="stat-card"><div class="stat-label">404 PATHS</div><div class="stat-val">{{len .NotFoundList}}</div></div>
+      <div class="stat-card"><div class="stat-label">{{T .Lang "admin.seo.score_label"}}</div><div class="stat-val">{{.Audit.Score}}/100</div></div>
+      <div class="stat-card"><div class="stat-label">{{T .Lang "admin.seo.issues_count"}}</div><div class="stat-val">{{.Audit.IssueCount}}</div></div>
+      <div class="stat-card"><div class="stat-label">{{T .Lang "admin.seo.redirects_active"}}</div><div class="stat-val">{{len .Redirects}}</div></div>
+      <div class="stat-card"><div class="stat-label">{{T .Lang "admin.seo.status_404"}}</div><div class="stat-val">{{len .NotFoundList}}</div></div>
     </div>
 
     <nav class="hud-nav mono" aria-label="SEO sections" style="flex-wrap:wrap;">
-      <a class="nav-pill" href="#tab-audit">[1.AUDIT]</a>
-      <a class="nav-pill" href="#tab-settings">[2.GLOBAL]</a>
-      <a class="nav-pill" href="#tab-redirects">[3.REDIRECTS]</a>
-      <a class="nav-pill" href="#tab-404">[4.404_MONITOR]</a>
-      <a class="nav-pill" href="#tab-sitemap">[5.SITEMAP_&_INDEXNOW]</a>
-      <a class="nav-pill" href="#tab-verify">[6.VERIFICATION]</a>
+      <a class="nav-pill" href="#tab-audit">{{T .Lang "admin.seo.tab_audit"}}</a>
+      <a class="nav-pill" href="#tab-settings">{{T .Lang "admin.seo.tab_global"}}</a>
+      <a class="nav-pill" href="#tab-redirects">{{T .Lang "admin.seo.tab_redirects"}}</a>
+      <a class="nav-pill" href="#tab-404">{{T .Lang "admin.seo.tab_404"}}</a>
+      <a class="nav-pill" href="#tab-sitemap">{{T .Lang "admin.seo.tab_sitemap"}}</a>
+      <a class="nav-pill" href="#tab-verify">{{T .Lang "admin.seo.tab_verify"}}</a>
       {{if .CFTokenConnected}}
-      <a class="nav-pill" href="#tab-cloudflare">[7.CF_PURGE]</a>
+      <a class="nav-pill" href="#tab-cloudflare">{{T .Lang "admin.seo.tab_cf"}}</a>
       {{end}}
     </nav>
 
     <!-- 1. SEO Audit & Priority Fixes -->
     <section id="tab-audit" class="subpanel">
       <div class="subpanel-header mono">
-        <span>1 // SEO AUDIT &amp; PRIORITY FIXES</span>
-        <span>Score: {{.Audit.Score}}/100 ({{.Audit.TotalItems}} items)</span>
+        <span>{{T .Lang "admin.seo.audit_title"}}</span>
+        <span>{{T .Lang "admin.seo.score_badge" "score" .Audit.Score "count" .Audit.TotalItems}}</span>
       </div>
       <div class="subpanel-body">
         {{if .Audit.Issues}}
         <table class="data-table mono">
-          <thead><tr><th>SEVERITY</th><th>TARGET</th><th>ISSUE</th><th>ACTION</th></tr></thead>
+          <thead><tr><th>{{T .Lang "admin.seo.th_severity"}}</th><th>{{T .Lang "admin.seo.th_target"}}</th><th>{{T .Lang "admin.seo.th_issue"}}</th><th>{{T .Lang "admin.seo.th_action"}}</th></tr></thead>
           <tbody>
             {{range .Audit.Issues}}
             <tr>
               <td><span class="status-badge {{if eq .Severity "HIGH"}}status-offline{{else if eq .Severity "MEDIUM"}}status-degraded{{else}}status-sleeping{{end}}">{{.Severity}}</span></td>
               <td>{{.Kind}}: {{.Title}}</td>
               <td>{{.Message}}</td>
-              <td>{{if .EditURL}}<a class="btn mono" href="{{.EditURL}}">[EDIT]</a>{{end}}</td>
+              <td>{{if .EditURL}}<a class="btn mono" href="{{.EditURL}}">{{T $.Lang "admin.seo.btn_edit"}}</a>{{end}}</td>
             </tr>
             {{end}}
           </tbody>
         </table>
         {{else}}
-        <p class="mono" style="color:var(--success); margin:0;">ALL CHECKS PASSED — ZERO SEO ISSUES DETECTED.</p>
+        <p class="mono" style="color:var(--success); margin:0;">{{T .Lang "admin.seo.all_clear"}}</p>
         {{end}}
       </div>
     </section>
 
     <!-- 2. Global SEO Settings -->
     <section id="tab-settings" class="subpanel">
-      <div class="subpanel-header mono"><span>2 // GLOBAL SEO SETTINGS</span></div>
+      <div class="subpanel-header mono"><span>{{T .Lang "admin.seo.global_title"}}</span></div>
       <div class="subpanel-body">
         <form method="post" action="{{$.AdminPath}}/seo/settings" class="form-grid">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <div class="field">
-            <label for="seo_title_template">Title Template (%title%, %site%)</label>
+            <label for="seo_title_template">{{T .Lang "admin.seo.title_tpl"}}</label>
             <input type="text" id="seo_title_template" name="seo_title_template" value="{{.GS.TitleTemplate}}">
           </div>
           <div class="field">
-            <label for="seo_twitter_handle">Twitter / X Handle</label>
+            <label for="seo_twitter_handle">{{T .Lang "admin.seo.twitter"}}</label>
             <input type="text" id="seo_twitter_handle" name="seo_twitter_handle" value="{{.GS.TwitterHandle}}" placeholder="@handle">
           </div>
           <div class="field full">
-            <label for="seo_default_description">Default Meta Description <span id="global-desc-count" class="seo-char-counter mono"></span></label>
+            <label for="seo_default_description">{{T .Lang "admin.seo.default_desc"}} <span id="global-desc-count" class="seo-char-counter mono"></span></label>
             <textarea id="seo_default_description" name="seo_default_description" rows="2" maxlength="320" data-char-counter="global-desc-count" data-char-max="160">{{.GS.DefaultDescription}}</textarea>
           </div>
           <div class="field">
-            <label for="seo_default_og_image_id">Default OG Image (optional)</label>
+            <label for="seo_default_og_image_id">{{T .Lang "admin.seo.default_og"}}</label>
             <select id="seo_default_og_image_id" name="seo_default_og_image_id">
-              <option value="">Dynamic theme-matched OG PNG (/og/node.png)</option>
+              <option value="">{{T .Lang "admin.seo.default_og_auto"}}</option>
               {{range .MediaList}}
               <option value="{{.ID}}" {{if eq $.GS.DefaultOGImageID .ID}}selected{{end}}>{{.OriginalName}} ({{.Width}}x{{.Height}})</option>
               {{end}}
             </select>
           </div>
           <div class="field">
-            <label for="seo_security_contact">RFC 9116 security.txt Contact (mailto:/https:)</label>
+            <label for="seo_security_contact">{{T .Lang "admin.seo.sec_contact"}}</label>
             <input type="text" id="seo_security_contact" name="seo_security_contact" value="{{.GS.SecurityContact}}" placeholder="mailto:security@example.com">
           </div>
           <div class="field">
-            <label for="seo_indexnow_key">IndexNow Key (auto-served at /&lt;key&gt;.txt)</label>
+            <label for="seo_indexnow_key">{{T .Lang "admin.seo.indexnow_key"}}</label>
             <div style="display:flex; gap:0.5rem;">
               <input type="text" id="seo_indexnow_key" name="seo_indexnow_key" value="{{.GS.IndexNowKey}}" placeholder="32-char hex key">
               <label style="display:flex; align-items:center; gap:0.35rem; white-space:nowrap;">
                 <input type="checkbox" name="generate_indexnow_key" value="true">
-                <span class="mono">Regenerate</span>
+                <span class="mono">{{T .Lang "admin.seo.regenerate"}}</span>
               </label>
             </div>
           </div>
           <div class="field full">
-            <label for="seo_robots_extra">Extra robots.txt directives</label>
+            <label for="seo_robots_extra">{{T .Lang "admin.seo.robots_extra"}}</label>
             <textarea id="seo_robots_extra" name="seo_robots_extra" rows="3" class="mono" placeholder="User-agent: GPTBot&#10;Allow: /">{{.GS.RobotsExtra}}</textarea>
           </div>
           <div class="field full" style="display:flex; flex-direction:row; flex-wrap:wrap; gap:1rem;">
-            <label style="display:flex; align-items:center; gap:0.4rem;"><input type="checkbox" name="seo_index_site" value="true" {{if .GS.IndexSite}}checked{{end}}><span>Allow indexing (site-wide)</span></label>
-            <label style="display:flex; align-items:center; gap:0.4rem;"><input type="checkbox" name="seo_llms_txt_enabled" value="true" {{if .GS.LLMsTxtEnabled}}checked{{end}}><span>Enable /llms.txt</span></label>
-            <label style="display:flex; align-items:center; gap:0.4rem;"><input type="checkbox" name="seo_show_generator" value="true" {{if .GS.ShowGenerator}}checked{{end}}><span>Emit meta generator</span></label>
-            <label style="display:flex; align-items:center; gap:0.4rem;"><input type="checkbox" name="seo_feed_full_content" value="true" {{if .GS.FeedFullContent}}checked{{end}}><span>Full HTML in RSS/Atom</span></label>
-            <label style="display:flex; align-items:center; gap:0.4rem;"><input type="checkbox" name="seo_media_noindex" value="true" {{if .GS.MediaNoIndex}}checked{{end}}><span>X-Robots-Tag noindex on /media/*</span></label>
-            <label style="display:flex; align-items:center; gap:0.4rem; color:var(--warn);"><input type="checkbox" name="confirm_disallow_root" value="true"><span>Confirm if robots_extra uses Disallow: /</span></label>
+            <label style="display:flex; align-items:center; gap:0.4rem;"><input type="checkbox" name="seo_index_site" value="true" {{if .GS.IndexSite}}checked{{end}}><span>{{T .Lang "admin.seo.index_site"}}</span></label>
+            <label style="display:flex; align-items:center; gap:0.4rem;"><input type="checkbox" name="seo_llms_txt_enabled" value="true" {{if .GS.LLMsTxtEnabled}}checked{{end}}><span>{{T .Lang "admin.seo.llms_enabled"}}</span></label>
+            <label style="display:flex; align-items:center; gap:0.4rem;"><input type="checkbox" name="seo_show_generator" value="true" {{if .GS.ShowGenerator}}checked{{end}}><span>{{T .Lang "admin.seo.show_generator"}}</span></label>
+            <label style="display:flex; align-items:center; gap:0.4rem;"><input type="checkbox" name="seo_feed_full_content" value="true" {{if .GS.FeedFullContent}}checked{{end}}><span>{{T .Lang "admin.seo.feed_full"}}</span></label>
+            <label style="display:flex; align-items:center; gap:0.4rem;"><input type="checkbox" name="seo_media_noindex" value="true" {{if .GS.MediaNoIndex}}checked{{end}}><span>{{T .Lang "admin.seo.media_noindex"}}</span></label>
+            <label style="display:flex; align-items:center; gap:0.4rem; color:var(--warn);"><input type="checkbox" name="confirm_disallow_root" value="true"><span>{{T .Lang "admin.seo.confirm_disallow"}}</span></label>
           </div>
           <div class="field full">
-            <button type="submit" class="btn btn-success mono">[SAVE_GLOBAL_SEO]</button>
+            <button type="submit" class="btn btn-success mono">{{T .Lang "admin.seo.save_global"}}</button>
           </div>
         </form>
       </div>
@@ -123,39 +123,39 @@
     <!-- 3. Redirects Manager -->
     <section id="tab-redirects" class="subpanel">
       <div class="subpanel-header mono">
-        <span>3 // REDIRECTS (301 / 302 / 410)</span>
-        <a class="btn mono" href="{{$.AdminPath}}/seo/redirects/export">[EXPORT_CSV]</a>
+        <span>{{T .Lang "admin.seo.redirects_title"}}</span>
+        <a class="btn mono" href="{{$.AdminPath}}/seo/redirects/export">{{T .Lang "admin.seo.export_csv"}}</a>
       </div>
       <div class="subpanel-body" style="display:flex; flex-direction:column; gap:0.85rem;">
         <form method="post" action="{{$.AdminPath}}/seo/redirects/save" style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:flex-end;">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <div class="field" style="flex:1; min-width:180px;">
-            <label>From Path</label>
+            <label>{{T .Lang "admin.seo.from_path"}}</label>
             <input type="text" name="from_path" placeholder="/old-slug" required>
           </div>
           <div class="field" style="flex:1; min-width:200px;">
-            <label>Target URL (empty for 410)</label>
+            <label>{{T .Lang "admin.seo.to_url"}}</label>
             <input type="text" name="to_url" placeholder="/datalogs/new-slug">
           </div>
           <div class="field" style="width:110px;">
-            <label>Code</label>
+            <label>{{T .Lang "admin.seo.code"}}</label>
             <select name="code">
               <option value="301">301</option>
               <option value="302">302</option>
               <option value="410">410</option>
             </select>
           </div>
-          <button type="submit" class="btn btn-success mono">[ADD_REDIRECT]</button>
+          <button type="submit" class="btn btn-success mono">{{T .Lang "admin.seo.add_redirect"}}</button>
         </form>
 
         <form method="post" action="{{$.AdminPath}}/seo/redirects/import" enctype="multipart/form-data" style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <input type="file" name="csv_file" accept=".csv,text/csv">
-          <button type="submit" class="btn mono">[IMPORT_CSV]</button>
+          <button type="submit" class="btn mono">{{T .Lang "admin.seo.import_csv"}}</button>
         </form>
 
         <table class="data-table mono">
-          <thead><tr><th>FROM</th><th>TO</th><th>CODE</th><th>HITS</th><th>DEL</th></tr></thead>
+          <thead><tr><th>{{T .Lang "admin.seo.th_from"}}</th><th>{{T .Lang "admin.seo.th_to"}}</th><th>{{T .Lang "admin.seo.th_code"}}</th><th>{{T .Lang "admin.seo.th_hits"}}</th><th>{{T .Lang "admin.seo.th_del"}}</th></tr></thead>
           <tbody>
             {{if .Redirects}}
               {{range .Redirects}}
@@ -167,13 +167,13 @@
                 <td>
                   <form method="post" action="{{$.AdminPath}}/seo/redirects/{{.ID}}/delete">
                     <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-                    <button type="submit" class="btn btn-danger mono">[DEL]</button>
+                    <button type="submit" class="btn btn-danger mono">[X]</button>
                   </form>
                 </td>
               </tr>
               {{end}}
             {{else}}
-              <tr><td colspan="5" class="kv-key">No redirects configured.</td></tr>
+              <tr><td colspan="5" class="kv-key">{{T .Lang "admin.seo.redirects_empty"}}</td></tr>
             {{end}}
           </tbody>
         </table>
@@ -183,15 +183,15 @@
     <!-- 4. 404 Monitor -->
     <section id="tab-404" class="subpanel">
       <div class="subpanel-header mono">
-        <span>4 // 404 MONITOR (NO PII / PRIVACY-SAFE)</span>
+        <span>{{T .Lang "admin.seo.not_found_title"}}</span>
         <form method="post" action="{{$.AdminPath}}/seo/404/clear">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-          <button type="submit" class="btn btn-danger mono">[CLEAR_ALL]</button>
+          <button type="submit" class="btn btn-danger mono">{{T .Lang "admin.seo.clear_all"}}</button>
         </form>
       </div>
       <div class="subpanel-body">
         <table class="data-table mono">
-          <thead><tr><th>PATH</th><th>HITS</th><th>REFERER HOST</th><th>QUICK 301</th><th>DISMISS</th></tr></thead>
+          <thead><tr><th>{{T .Lang "admin.seo.th_path"}}</th><th>{{T .Lang "admin.seo.th_hits"}}</th><th>{{T .Lang "admin.seo.th_referer"}}</th><th>{{T .Lang "admin.seo.th_quick301"}}</th><th>{{T .Lang "admin.seo.th_dismiss"}}</th></tr></thead>
           <tbody>
             {{if .NotFoundList}}
               {{range .NotFoundList}}
@@ -218,7 +218,7 @@
               </tr>
               {{end}}
             {{else}}
-              <tr><td colspan="5" class="kv-key">No 404 misses recorded yet.</td></tr>
+              <tr><td colspan="5" class="kv-key">{{T .Lang "admin.seo.not_found_empty"}}</td></tr>
             {{end}}
           </tbody>
         </table>
@@ -228,10 +228,10 @@
     <!-- 5. Sitemap, Robots & IndexNow -->
     <section id="tab-sitemap" class="subpanel">
       <div class="subpanel-header mono">
-        <span>5 // SITEMAP, ROBOTS &amp; INDEXNOW ({{.SiteURLCount}} URLs)</span>
+        <span>{{T .Lang "admin.seo.sitemap_title"}} ({{.SiteURLCount}} URLs)</span>
         <form method="post" action="{{$.AdminPath}}/seo/indexnow/ping">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-          <button type="submit" class="btn btn-success mono">[PING_ALL_URLS]</button>
+          <button type="submit" class="btn btn-success mono">{{T .Lang "admin.seo.ping_all"}}</button>
         </form>
       </div>
       <div class="subpanel-body" style="display:flex; flex-direction:column; gap:0.75rem;">
@@ -244,16 +244,16 @@
           {{if .GS.LLMsTxtEnabled}}<a href="/llms.txt" target="_blank" rel="noopener">/llms.txt</a>{{end}}
         </div>
         <pre class="cli-window mono" style="margin:0;">{{.RobotsPreview}}</pre>
-        <div class="kv-key mono" style="color:var(--warn);">[OPSEC] Исходящие пинги IndexNow выполняются напрямую с IP-адреса сервера к api.indexnow.org. Отключить автоматический пинг можно, очистив ключ IndexNow.</div>
+        <div class="kv-key mono" style="color:var(--warn);">{{T .Lang "admin.seo.indexnow_opsec"}}</div>
         <table class="data-table mono">
-          <thead><tr><th>TIME (UTC)</th><th>URLS</th><th>HTTP</th><th>RESULT</th></tr></thead>
+          <thead><tr><th>{{T .Lang "admin.seo.th_time"}}</th><th>{{T .Lang "admin.seo.th_urls"}}</th><th>{{T .Lang "admin.seo.th_http"}}</th><th>{{T .Lang "admin.seo.th_result"}}</th></tr></thead>
           <tbody>
             {{if .IndexNowLogs}}
               {{range .IndexNowLogs}}
-              <tr><td>{{formatDateTime .CreatedAt}}</td><td>{{.URLCount}}</td><td>{{.StatusCode}}</td><td>{{.Result}}</td></tr>
+              <tr><td>{{formatDateTimeLang $.Lang .CreatedAt}}</td><td>{{.URLCount}}</td><td>{{.StatusCode}}</td><td>{{.Result}}</td></tr>
               {{end}}
             {{else}}
-              <tr><td colspan="4" class="kv-key">No IndexNow submissions recorded yet.</td></tr>
+              <tr><td colspan="4" class="kv-key">{{T .Lang "admin.seo.indexnow_empty"}}</td></tr>
             {{end}}
           </tbody>
         </table>
@@ -262,25 +262,25 @@
 
     <!-- 6. Webmaster Verification -->
     <section id="tab-verify" class="subpanel">
-      <div class="subpanel-header mono"><span>6 // SEARCH ENGINE VERIFICATION</span></div>
+      <div class="subpanel-header mono"><span>{{T .Lang "admin.seo.verify_title"}}</span></div>
       <div class="subpanel-body">
-        <p class="kv-key" style="margin-top:0;">Вставьте только значение атрибута <code>content="..."</code> из HTML-тега верификации каждой консоли (и отправьте <code>{{.BaseURL}}/sitemap.xml</code>):</p>
+        <p class="kv-key" style="margin-top:0;">{{T .Lang "admin.seo.verify_help"}} <code>{{.BaseURL}}/sitemap.xml</code></p>
         <form method="post" action="{{$.AdminPath}}/seo/verify" class="form-grid">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <div class="field">
-            <label for="seo_verify_google">Google Search Console (google-site-verification)</label>
+            <label for="seo_verify_google">{{T .Lang "admin.seo.verify_google"}}</label>
             <input type="text" id="seo_verify_google" name="seo_verify_google" value="{{.GS.VerifyGoogle}}" placeholder="token...">
           </div>
           <div class="field">
-            <label for="seo_verify_bing">Bing Webmaster Tools (msvalidate.01)</label>
+            <label for="seo_verify_bing">{{T .Lang "admin.seo.verify_bing"}}</label>
             <input type="text" id="seo_verify_bing" name="seo_verify_bing" value="{{.GS.VerifyBing}}" placeholder="token...">
           </div>
           <div class="field">
-            <label for="seo_verify_yandex">Yandex Webmaster (yandex-verification)</label>
+            <label for="seo_verify_yandex">{{T .Lang "admin.seo.verify_yandex"}}</label>
             <input type="text" id="seo_verify_yandex" name="seo_verify_yandex" value="{{.GS.VerifyYandex}}" placeholder="token...">
           </div>
           <div class="field full">
-            <button type="submit" class="btn btn-success mono">[SAVE_VERIFICATION]</button>
+            <button type="submit" class="btn btn-success mono">{{T .Lang "admin.seo.save_verify"}}</button>
           </div>
         </form>
       </div>
@@ -290,22 +290,22 @@
     {{if .CFTokenConnected}}
     <section id="tab-cloudflare" class="subpanel">
       <div class="subpanel-header mono">
-        <span>7 // CLOUDFLARE CDN CACHE PURGE</span>
+        <span>{{T .Lang "admin.seo.cf_purge_title"}}</span>
         <form method="post" action="{{$.AdminPath}}/seo/cf-purge">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <input type="hidden" name="purge_scope" value="core">
-          <button type="submit" class="btn mono">[PURGE_CORE_ROUTES]</button>
+          <button type="submit" class="btn mono">{{T .Lang "admin.seo.cf_purge_core"}}</button>
         </form>
       </div>
       <div class="subpanel-body">
         <form method="post" action="{{$.AdminPath}}/seo/cf-purge" class="form-grid">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           <div class="field full">
-            <label for="cf_purge_urls">Paths or full URLs to purge (one per line)</label>
+            <label for="cf_purge_urls">{{T .Lang "admin.seo.cf_purge_urls"}}</label>
             <textarea id="cf_purge_urls" name="urls" rows="3" class="mono" placeholder="/&#10;/datalogs&#10;/sitemap.xml"></textarea>
           </div>
           <div class="field full">
-            <button type="submit" class="btn btn-success mono">[PURGE_SELECTED_URLS]</button>
+            <button type="submit" class="btn btn-success mono">{{T .Lang "admin.seo.cf_purge_selected"}}</button>
           </div>
         </form>
       </div>

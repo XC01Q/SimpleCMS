@@ -156,7 +156,7 @@ func TestSetupPublicPagesCLISeoAndEmbeddedStatic(t *testing.T) {
 		wantSub   string
 		wantTheme string
 	}{
-		{cmd: "help", wantSub: "Available commands"},
+		{cmd: "help", wantSub: "whoami"},
 		{cmd: "theme blueprint-cyan", wantSub: "blueprint-cyan", wantTheme: "blueprint-cyan"},
 		{cmd: "ls logs", wantSub: "pochemu-go-dlya-cms.md"},
 	} {

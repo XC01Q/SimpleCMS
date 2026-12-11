@@ -18,11 +18,27 @@
     return true;
   }
 
+  var i18nData = {};
+  try {
+    var rawI18n = document.getElementById("i18n-data");
+    if (rawI18n && rawI18n.textContent) i18nData = JSON.parse(rawI18n.textContent);
+  } catch (e) {}
+  window.SimpleCMSI18n = i18nData;
+
   window.SimpleCMS = {
     setTheme: applyTheme
   };
 
   document.addEventListener("DOMContentLoaded", function () {
+    // Sync language selector with URL/cookie endpoint
+    var langSel = document.getElementById("lang-switcher");
+    if (langSel) {
+      langSel.addEventListener("change", function () {
+        var next = langSel.getAttribute("data-next") || window.location.pathname || "/";
+        window.location.href = "/lang/" + encodeURIComponent(langSel.value) + "?next=" + encodeURIComponent(next);
+      });
+    }
+
     // Sync theme selector with active theme
     var current = document.documentElement.getAttribute("data-theme") || "gnome-dark";
     var select = document.getElementById("theme-switcher");
@@ -122,7 +138,7 @@
           .catch(function () {
             var errLine = document.createElement("div");
             errLine.className = "cli-line-res mono";
-            errLine.textContent = "error: connection interrupted";
+            errLine.textContent = i18nData["js.conn_error"] || "error: connection interrupted";
             cliOutput.appendChild(errLine);
           });
       });

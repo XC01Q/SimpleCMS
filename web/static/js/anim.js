@@ -27,6 +27,10 @@
     }, 2200);
   }
 
+  function tr(key, fallback) {
+    return (window.SimpleCMSI18n && window.SimpleCMSI18n[key]) || fallback;
+  }
+
   function setAnimState(enabled, persist, silent) {
     var val = enabled ? "on" : "off";
     document.documentElement.setAttribute("data-anim", val);
@@ -35,10 +39,12 @@
     }
     var btn = document.getElementById("anim-toggle");
     if (btn) {
-      btn.textContent = enabled ? "[ANIM: ON]" : "[ANIM: OFF]";
+      var lblOn = btn.getAttribute("data-label-on") || tr("hud.anim_on", "[ANIM: ON]");
+      var lblOff = btn.getAttribute("data-label-off") || tr("hud.anim_off", "[ANIM: OFF]");
+      btn.textContent = enabled ? lblOn : lblOff;
       btn.setAttribute("aria-pressed", enabled ? "true" : "false");
     }
-    if (!silent) showToast(enabled ? "Animations enabled" : "Animations disabled");
+    if (!silent) showToast(enabled ? tr("js.anim_enabled", "Animations enabled") : tr("js.anim_disabled", "Animations disabled"));
   }
 
   function decryptText(el) {
@@ -157,7 +163,7 @@
           sessionStorage.setItem("simplecms_booted", "1");
           var boot = document.createElement("div");
           boot.className = "sc-boot-bar mono";
-          boot.textContent = "INITIALIZING NODE… OK";
+          boot.textContent = tr("js.boot_ok", "INITIALIZING NODE… OK");
           boot.addEventListener("click", function () {
             if (boot.parentNode) boot.parentNode.removeChild(boot);
           });
@@ -182,7 +188,7 @@
           document.body.classList.add("sc-theme-glitch");
           setTimeout(function () { document.body.classList.remove("sc-theme-glitch"); }, 240);
         }
-        showToast("Theme: " + sel.value);
+        showToast(tr("js.theme_toast", "Theme: {name}").replace("{name}", sel.value));
       });
     }
 

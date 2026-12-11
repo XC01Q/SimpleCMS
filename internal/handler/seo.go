@@ -13,6 +13,7 @@ import (
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/config"
 	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/seo"
 )
 
@@ -253,6 +254,7 @@ type urlSet struct {
 	XMLName xml.Name     `xml:"urlset"`
 	Xmlns   string       `xml:"xmlns,attr"`
 	ImageNS string       `xml:"xmlns:image,attr,omitempty"`
+	XHTMLNS string       `xml:"xmlns:xhtml,attr,omitempty"`
 	URLs    []sitemapURL `xml:"url"`
 }
 
@@ -260,6 +262,13 @@ type sitemapURL struct {
 	Loc     string        `xml:"loc"`
 	LastMod string        `xml:"lastmod,omitempty"`
 	Image   *sitemapImage `xml:"image:image,omitempty"`
+	Links   []sitemapAlt  `xml:"xhtml:link,omitempty"`
+}
+
+type sitemapAlt struct {
+	Rel      string `xml:"rel,attr"`
+	Hreflang string `xml:"hreflang,attr"`
+	Href     string `xml:"href,attr"`
 }
 
 type sitemapImage struct {
@@ -288,14 +297,58 @@ func (h *SEOHandler) collectSitemapURLs(r *http.Request) ([]sitemapURL, time.Tim
 
 	base := h.baseURL(r, sc)
 	latest := time.Time{}
-	urls := []sitemapURL{{Loc: base + "/"}}
+
+	staticAlts := func(rawPath string) []sitemapAlt {
+		alts := make([]sitemapAlt, 0, len(i18n.SupportedLanguages)+1)
+		for _, opt := range i18n.SupportedLanguages {
+			alts = append(alts, sitemapAlt{
+				Rel:      "alternate",
+				Hreflang: opt.Code,
+				Href:     base + LangPath(opt.Code, sc.SiteLang, rawPath),
+			})
+		}
+		alts = append(alts, sitemapAlt{
+			Rel:      "alternate",
+			Hreflang: "x-default",
+			Href:     base + LangPath(sc.SiteLang, sc.SiteLang, rawPath),
+		})
+		return alts
+	}
+
+	urls := []sitemapURL{{Loc: base + "/", Links: staticAlts("/")}}
+	for _, opt := range i18n.SupportedLanguages {
+		if opt.Code == sc.SiteLang {
+			continue
+		}
+		urls = append(urls, sitemapURL{
+			Loc:   base + LangPath(opt.Code, sc.SiteLang, "/"),
+			Links: staticAlts("/"),
+		})
+	}
 
 	if sc.FeatureDatalogs && h.posts != nil {
-		urls = append(urls, sitemapURL{Loc: base + "/datalogs"})
+		urls = append(urls, sitemapURL{Loc: base + "/datalogs", Links: staticAlts("/datalogs")})
+		for _, opt := range i18n.SupportedLanguages {
+			if opt.Code == sc.SiteLang {
+				continue
+			}
+			urls = append(urls, sitemapURL{
+				Loc:   base + LangPath(opt.Code, sc.SiteLang, "/datalogs"),
+				Links: staticAlts("/datalogs"),
+			})
+		}
+
 		posts, _ := h.posts.List(r.Context(), domain.PostFilter{
 			Status: domain.PostStatusPublished,
 			Limit:  50000,
 		})
+		groups := make(map[string][]domain.Post)
+		for _, p := range posts {
+			if !p.NoIndex && p.TranslationGroup != "" {
+				groups[p.TranslationGroup] = append(groups[p.TranslationGroup], p)
+			}
+		}
+
 		for _, p := range posts {
 			if p.NoIndex {
 				continue
@@ -303,9 +356,30 @@ func (h *SEOHandler) collectSitemapURLs(r *http.Request) ([]sitemapURL, time.Tim
 			if p.UpdatedAt.After(latest) {
 				latest = p.UpdatedAt
 			}
+			postLang := i18n.NormalizeLang(fallbackStr(p.Lang, sc.SiteLang))
+			loc := base + LangPath(postLang, sc.SiteLang, "/datalogs/"+p.Slug)
 			u := sitemapURL{
-				Loc:     base + "/datalogs/" + p.Slug,
+				Loc:     loc,
 				LastMod: p.UpdatedAt.UTC().Format(time.RFC3339),
+			}
+			if grp := groups[p.TranslationGroup]; len(grp) > 0 {
+				var xlinks []sitemapAlt
+				var defaultHref string
+				for _, tr := range grp {
+					tl := i18n.NormalizeLang(fallbackStr(tr.Lang, sc.SiteLang))
+					th := base + LangPath(tl, sc.SiteLang, "/datalogs/"+tr.Slug)
+					xlinks = append(xlinks, sitemapAlt{Rel: "alternate", Hreflang: tl, Href: th})
+					if tl == sc.SiteLang || defaultHref == "" {
+						defaultHref = th
+					}
+				}
+				xlinks = append(xlinks, sitemapAlt{Rel: "alternate", Hreflang: "x-default", Href: defaultHref})
+				u.Links = xlinks
+			} else {
+				u.Links = []sitemapAlt{
+					{Rel: "alternate", Hreflang: postLang, Href: loc},
+					{Rel: "alternate", Hreflang: "x-default", Href: loc},
+				}
 			}
 			if p.OGImageID != "" && h.media != nil {
 				if m, err := h.media.GetByID(r.Context(), p.OGImageID); err == nil {
@@ -323,7 +397,16 @@ func (h *SEOHandler) collectSitemapURLs(r *http.Request) ([]sitemapURL, time.Tim
 	}
 
 	if sc.FeatureConstructs && len(urls) < 50000 {
-		urls = append(urls, sitemapURL{Loc: base + "/constructs"})
+		urls = append(urls, sitemapURL{Loc: base + "/constructs", Links: staticAlts("/constructs")})
+		for _, opt := range i18n.SupportedLanguages {
+			if opt.Code == sc.SiteLang || len(urls) >= 50000 {
+				continue
+			}
+			urls = append(urls, sitemapURL{
+				Loc:   base + LangPath(opt.Code, sc.SiteLang, "/constructs"),
+				Links: staticAlts("/constructs"),
+			})
+		}
 	}
 
 	if latest.IsZero() {
@@ -360,6 +443,7 @@ func (h *SEOHandler) HandleSitemap(w http.ResponseWriter, r *http.Request) {
 		out, _ = xml.Marshal(urlSet{
 			Xmlns:   "http://www.sitemaps.org/schemas/sitemap/0.9",
 			ImageNS: "http://www.google.com/schemas/sitemap-image/1.1",
+			XHTMLNS: "http://www.w3.org/1999/xhtml",
 			URLs:    urls,
 		})
 	}
@@ -414,6 +498,7 @@ func (h *SEOHandler) serveSitemapPageNumber(w http.ResponseWriter, r *http.Reque
 	out, _ := xml.Marshal(urlSet{
 		Xmlns:   "http://www.sitemaps.org/schemas/sitemap/0.9",
 		ImageNS: "http://www.google.com/schemas/sitemap-image/1.1",
+		XHTMLNS: "http://www.w3.org/1999/xhtml",
 		URLs:    urls[start:end],
 	})
 	writeCachedXML(w, r, append([]byte(xml.Header), out...), latest)

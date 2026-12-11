@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="window">
   <div class="window-header">
-    <div class="window-title mono">03 // SYS_ADMIN // CMS CONTROL</div>
+    <div class="window-title mono">{{T .Lang "admin.dash.title"}}</div>
     <div class="window-controls" aria-hidden="true">
       <span class="win-btn min"></span>
       <span class="win-btn max"></span>
@@ -15,21 +15,21 @@
     <div class="admin-grid">
       <!-- Left: System Telemetry & Backups -->
       <aside class="subpanel">
-        <div class="subpanel-header mono">TELEMETRY &amp; BACKUP</div>
+        <div class="subpanel-header mono">{{T .Lang "admin.dash.telemetry_backup"}}</div>
         <div class="subpanel-body mono">
           <div class="kv-list" style="margin-bottom:0.85rem;">
-            <span class="kv-key">SQLITE:</span><span class="kv-val">{{.DBSizeStr}}</span>
-            <span class="kv-key">RAM:</span><span class="kv-val">{{printf "%.1f" .MemMB}} MB</span>
-            <span class="kv-key">UPTIME:</span><span class="kv-val">{{.Metrics.UptimeSec}}s</span>
-            <span class="kv-key">GOROUTINES:</span><span class="kv-val">{{.Metrics.Goroutines}}</span>
-            <span class="kv-key">HTTP_REQS:</span><span class="kv-val">{{.Metrics.HTTPRequests}}</span>
-            <span class="kv-key">AVG_LAT:</span><span class="kv-val">{{printf "%.2f" .Metrics.AvgLatencyMS}}ms</span>
-            <span class="kv-key">DROPPED:</span><span class="kv-val">{{.Metrics.AnalyticsDropped}}</span>
+            <span class="kv-key">{{T .Lang "admin.dash.sqlite"}}</span><span class="kv-val">{{.DBSizeStr}}</span>
+            <span class="kv-key">{{T .Lang "admin.dash.ram"}}</span><span class="kv-val">{{printf "%.1f" .MemMB}} {{T .Lang "time.unit_mb"}}</span>
+            <span class="kv-key">{{T .Lang "admin.dash.uptime"}}</span><span class="kv-val">{{T .Lang "time.sec_short" "count" .Metrics.UptimeSec}}</span>
+            <span class="kv-key">{{T .Lang "admin.dash.goroutines"}}</span><span class="kv-val">{{.Metrics.Goroutines}}</span>
+            <span class="kv-key">{{T .Lang "admin.dash.http_reqs"}}</span><span class="kv-val">{{formatNumberLang .Lang .Metrics.HTTPRequests}}</span>
+            <span class="kv-key">{{T .Lang "admin.dash.avg_lat"}}</span><span class="kv-val">{{printf "%.2f" .Metrics.AvgLatencyMS}}ms</span>
+            <span class="kv-key">{{T .Lang "admin.dash.dropped"}}</span><span class="kv-val">{{.Metrics.AnalyticsDropped}}</span>
           </div>
 
           <div style="display:flex; flex-direction:column; gap:0.5rem;">
-            <a class="btn btn-success" href="{{.AdminPath}}/backup.zip">[BACKUP .ZIP]</a>
-            <a class="btn btn-secondary" href="{{.AdminPath}}/export-md.zip">[EXPORT .MD]</a>
+            <a class="btn btn-success" href="{{.AdminPath}}/backup.zip">{{T .Lang "admin.dash.backup_zip"}}</a>
+            <a class="btn btn-secondary" href="{{.AdminPath}}/export-md.zip">{{T .Lang "admin.dash.export_md"}}</a>
           </div>
         </div>
       </aside>
@@ -38,25 +38,25 @@
       <div>
         <div class="stat-grid mono">
           <div class="stat-card">
-            <div class="stat-label">VIEWS (30D)</div>
-            <div class="stat-value">{{if .Analytics}}{{.Analytics.TotalViews}}{{else}}0{{end}}</div>
+            <div class="stat-label">{{T .Lang "admin.dash.views_30d"}}</div>
+            <div class="stat-value">{{if .Analytics}}{{formatNumberLang .Lang .Analytics.TotalViews}}{{else}}0{{end}}</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">UNIQUE (30D)</div>
-            <div class="stat-value">{{if .Analytics}}{{.Analytics.UniqueVisitors}}{{else}}0{{end}}</div>
+            <div class="stat-label">{{T .Lang "admin.dash.unique_30d"}}</div>
+            <div class="stat-value">{{if .Analytics}}{{formatNumberLang .Lang .Analytics.UniqueVisitors}}{{else}}0{{end}}</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">READERS_LIVE</div>
+            <div class="stat-label">{{T .Lang "admin.dash.readers_live"}}</div>
             <div class="stat-value">{{.Metrics.ActiveReaders}}</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">SSE_CLIENTS</div>
+            <div class="stat-label">{{T .Lang "admin.dash.sse_clients"}}</div>
             <div class="stat-value">{{.Metrics.SSESubscribers}}</div>
           </div>
         </div>
 
         <div class="subpanel" style="margin-bottom:1rem;">
-          <div class="subpanel-header mono">TRAFFIC // DAILY VIEWS &amp; UNIQUES (30D)</div>
+          <div class="subpanel-header mono">{{T .Lang "admin.dash.traffic_chart"}}</div>
           <div class="subpanel-body">
             {{if .Analytics}}
               {{analyticsChartSVG .Analytics.DailySeries}}
@@ -68,17 +68,17 @@
 
         <div class="grid-2">
           <div class="subpanel">
-            <div class="subpanel-header mono">TOP_PATHS</div>
+            <div class="subpanel-header mono">{{T .Lang "admin.dash.top_paths"}}</div>
             <div class="subpanel-body">
               <table class="data-table mono">
-                <thead><tr><th>PATH</th><th>VIEWS</th><th>UNIQ</th></tr></thead>
+                <thead><tr><th>{{T .Lang "admin.dash.path"}}</th><th>{{T .Lang "admin.dash.views"}}</th><th>{{T .Lang "admin.dash.uniq"}}</th></tr></thead>
                 <tbody>
                   {{if and .Analytics .Analytics.TopPaths}}
                     {{range .Analytics.TopPaths}}
-                    <tr><td>{{.Path}}</td><td>{{.Views}}</td><td>{{.Unique}}</td></tr>
+                    <tr><td>{{.Path}}</td><td>{{formatNumberLang $.Lang .Views}}</td><td>{{formatNumberLang $.Lang .Unique}}</td></tr>
                     {{end}}
                   {{else}}
-                    <tr><td colspan="3" class="kv-key">No events yet</td></tr>
+                    <tr><td colspan="3" class="kv-key">{{T .Lang "admin.dash.no_events"}}</td></tr>
                   {{end}}
                 </tbody>
               </table>
@@ -86,10 +86,10 @@
           </div>
 
           <div class="subpanel">
-            <div class="subpanel-header mono">OS &amp; BROWSERS</div>
+            <div class="subpanel-header mono">{{T .Lang "admin.dash.os_browsers"}}</div>
             <div class="subpanel-body">
               <table class="data-table mono">
-                <thead><tr><th>CLIENT</th><th>COUNT</th></tr></thead>
+                <thead><tr><th>{{T .Lang "admin.dash.client"}}</th><th>{{T .Lang "admin.dash.count"}}</th></tr></thead>
                 <tbody>
                   {{if .Analytics}}
                     {{range .Analytics.OSStats}}
@@ -100,7 +100,7 @@
                     {{end}}
                   {{end}}
                   {{if or (not .Analytics) (and (not .Analytics.OSStats) (not .Analytics.BrowserStats))}}
-                    <tr><td colspan="2" class="kv-key">No client stats yet</td></tr>
+                    <tr><td colspan="2" class="kv-key">{{T .Lang "admin.dash.no_clients"}}</td></tr>
                   {{end}}
                 </tbody>
               </table>
@@ -109,31 +109,31 @@
 
           <div class="subpanel" style="grid-column:1 / -1;">
             <div class="subpanel-header mono">
-              <span>SEARCH_TRAFFIC (30d)</span>
-              {{if .SearchTraffic}}<span class="kv-key">{{.SearchTraffic.TotalSearchViews}} visits ({{printf "%.1f" .SearchTraffic.SearchSharePct}}%)</span>{{end}}
+              <span>{{T .Lang "admin.dash.search_traffic"}}</span>
+              {{if .SearchTraffic}}<span class="kv-key">{{T .Lang "admin.dash.search_summary" "visits" .SearchTraffic.TotalSearchViews "pct" (printf "%.1f" .SearchTraffic.SearchSharePct)}}</span>{{end}}
             </div>
             <div class="subpanel-body" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.75rem;">
               <table class="data-table mono">
-                <thead><tr><th>SEARCH ENGINE</th><th>VISITS</th></tr></thead>
+                <thead><tr><th>{{T .Lang "admin.dash.search_engine"}}</th><th>{{T .Lang "admin.dash.visits"}}</th></tr></thead>
                 <tbody>
                   {{if and .SearchTraffic .SearchTraffic.Engines}}
                     {{range .SearchTraffic.Engines}}
                     <tr><td>{{.Name}}</td><td>{{.Count}}</td></tr>
                     {{end}}
                   {{else}}
-                    <tr><td colspan="2" class="kv-key">No organic search referrers yet</td></tr>
+                    <tr><td colspan="2" class="kv-key">{{T .Lang "admin.dash.no_search"}}</td></tr>
                   {{end}}
                 </tbody>
               </table>
               <table class="data-table mono">
-                <thead><tr><th>TOP LANDING PATH</th><th>VIEWS</th></tr></thead>
+                <thead><tr><th>{{T .Lang "admin.dash.top_landing"}}</th><th>{{T .Lang "admin.dash.views"}}</th></tr></thead>
                 <tbody>
                   {{if and .SearchTraffic .SearchTraffic.TopLandingPaths}}
                     {{range .SearchTraffic.TopLandingPaths}}
                     <tr><td>{{.Path}}</td><td>{{.Views}}</td></tr>
                     {{end}}
                   {{else}}
-                    <tr><td colspan="2" class="kv-key">No landing pages recorded yet</td></tr>
+                    <tr><td colspan="2" class="kv-key">{{T .Lang "admin.dash.no_landing"}}</td></tr>
                   {{end}}
                 </tbody>
               </table>
@@ -145,12 +145,12 @@
       <!-- Right: Live SSE Backend Log Terminal -->
       <aside class="subpanel">
         <div class="subpanel-header mono">
-          <span>SSE_LOG_STREAM</span>
-          <span class="status-badge status-online">LIVE</span>
+          <span>{{T .Lang "admin.dash.sse_stream"}}</span>
+          <span class="status-badge status-online">{{T .Lang "admin.dash.live_badge"}}</span>
         </div>
         <div class="subpanel-body">
           <div id="admin-sse-logs" class="admin-terminal mono" data-sse-url="{{.AdminPath}}/sse/logs">
-            <div class="admin-log-line ok">[SSE] connected to {{.AdminPath}}/sse/logs</div>
+            <div class="admin-log-line ok">{{T .Lang "admin.dash.sse_connected" "path" .AdminPath}}</div>
           </div>
         </div>
       </aside>

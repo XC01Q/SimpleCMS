@@ -158,7 +158,7 @@ func (h *CloudflareHandler) verifyAdminPassword(ctx context.Context, r *http.Req
 
 func (h *CloudflareHandler) buildViewData(r *http.Request) CloudflareViewData {
 	ctx := r.Context()
-	sc := LoadSiteContext(ctx, h.settings, nil)
+	sc := LoadSiteContextForRequest(ctx, r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
 	sess, user := currentSession(r)
 	var csrfTok, username string

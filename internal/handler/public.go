@@ -13,6 +13,7 @@ import (
 
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
 	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/internal/turnstile"
@@ -79,7 +80,8 @@ func (h *PublicHandler) adminBase() string {
 
 func (h *PublicHandler) siteContextWithSettings(r *http.Request) (SiteContext, seo.GlobalSettings) {
 	all, _ := h.settings.GetAll(r.Context())
-	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	forcedLang, _, _ := StripLangPrefix(r.URL.Path)
+	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, forcedLang, false)
 	sc.AdminPath = h.adminBase()
 	if h.turnstile != nil {
 		cliTS := h.turnstile.PublicConfig(r.Context(), "cli")
@@ -163,17 +165,12 @@ func (h *PublicHandler) buildHeadSEO(
 		robots = "noindex, follow"
 	}
 
-	langCode := "ru"
-	locale := "ru_RU"
-	if post != nil && post.Lang != "" {
-		if strings.EqualFold(post.Lang, "en") {
-			langCode = "en"
-			locale = "en_US"
-		}
-	} else if strings.EqualFold(sc.Lang, "en") {
-		langCode = "en"
-		locale = "en_US"
+	langCode := sc.Lang
+	if post != nil && strings.TrimSpace(post.Lang) != "" {
+		langCode = i18n.NormalizeLang(post.Lang)
 	}
+	locale := i18n.OGLocale(langCode)
+	altLocales := i18n.AlternateOGLocales(langCode)
 
 	ogURL := h.mediaURLByID(r, base, ogImageID)
 	ogW, ogH := 0, 0
@@ -196,25 +193,39 @@ func (h *PublicHandler) buildHeadSEO(
 
 	fullTitle := seo.ResolveTitle(seoTitle, pageTitle, sc.SiteName, gs.TitleTemplate)
 
+	_, strippedPath, _ := StripLangPrefix(strings.SplitN(rawPathWithQuery, "?", 2)[0])
+	if strippedPath == "" {
+		strippedPath = "/"
+	}
+	hreflangs := make([]seo.HreflangItem, 0, len(i18n.SupportedLanguages)+1)
+	for _, opt := range i18n.SupportedLanguages {
+		hreflangs = append(hreflangs, seo.HreflangItem{
+			Lang: opt.Code,
+			Href: base + LangPath(opt.Code, sc.SiteLang, strippedPath),
+		})
+	}
+	hreflangs = append(hreflangs, seo.HreflangItem{
+		Lang: "x-default",
+		Href: base + LangPath(sc.SiteLang, sc.SiteLang, strippedPath),
+	})
+
 	hs := HeadSEO{
-		FullTitle:     fullTitle,
-		RobotsMeta:    robots,
-		ThemeColor:    seo.ThemeColorHex(sc.DefaultTheme),
-		ShowGenerator: gs.ShowGenerator,
-		TwitterHandle: gs.TwitterHandle,
-		TwitterCard:   twitterCard,
-		OGImageURL:    ogURL,
-		OGImageWidth:  ogW,
-		OGImageHeight: ogH,
-		OGImageAlt:    ogAlt,
-		OGLocale:      locale,
-		VerifyGoogle:  gs.VerifyGoogle,
-		VerifyBing:    gs.VerifyBing,
-		VerifyYandex:  gs.VerifyYandex,
-		HreflangItems: []seo.HreflangItem{
-			{Lang: langCode, Href: canonical},
-			{Lang: "x-default", Href: canonical},
-		},
+		FullTitle:          fullTitle,
+		RobotsMeta:         robots,
+		ThemeColor:         seo.ThemeColorHex(sc.DefaultTheme),
+		ShowGenerator:      gs.ShowGenerator,
+		TwitterHandle:      gs.TwitterHandle,
+		TwitterCard:        twitterCard,
+		OGImageURL:         ogURL,
+		OGImageWidth:       ogW,
+		OGImageHeight:      ogH,
+		OGImageAlt:         ogAlt,
+		OGLocale:           locale,
+		OGLocaleAlternates: altLocales,
+		VerifyGoogle:       gs.VerifyGoogle,
+		VerifyBing:         gs.VerifyBing,
+		VerifyYandex:       gs.VerifyYandex,
+		HreflangItems:      hreflangs,
 	}
 
 	if post != nil {
@@ -262,12 +273,82 @@ func (h *PublicHandler) RenderErrorStatus(w http.ResponseWriter, r *http.Request
 
 // RenderNotFound renders the standard styled 404 page (used both for unknown routes and disabled/locked routes).
 func (h *PublicHandler) RenderNotFound(w http.ResponseWriter, r *http.Request) {
-	h.RenderErrorStatus(w, r, http.StatusNotFound, "404 // SIGNAL_NOT_FOUND", "The requested node or path could not be located.")
+	sc, _ := h.siteContextWithSettings(r)
+	h.RenderErrorStatus(w, r, http.StatusNotFound, i18n.T(sc.Lang, "err.not_found_heading"), i18n.T(sc.Lang, "err.not_found_msg"))
 }
 
-// HandleHome renders 00 // IDENT_NODE (GET /), /{indexnow-key}.txt, or 404.
+// HandleLangSwitch persists the explicit non-PII lang cookie and redirects to the target localized path.
+func (h *PublicHandler) HandleLangSwitch(w http.ResponseWriter, r *http.Request) {
+	code := strings.ToLower(strings.TrimSpace(r.PathValue("code")))
+	if !i18n.IsSupported(code) {
+		h.RenderNotFound(w, r)
+		return
+	}
+	norm := i18n.NormalizeLang(code)
+	sc, _ := h.siteContextWithSettings(r)
+	isHTTPS := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+
+	// #nosec G124 -- non-PII UI language preference cookie; Secure tracks TLS scheme for localhost compatibility
+	http.SetCookie(w, &http.Cookie{
+		Name:     "lang",
+		Value:    norm,
+		Path:     "/",
+		MaxAge:   86400 * 365,
+		SameSite: http.SameSiteLaxMode,
+		HttpOnly: true,
+		Secure:   isHTTPS,
+	})
+
+	next := sanitizeLocalPath(r.URL.Query().Get("next"), h.adminBase())
+	if next == "" {
+		next = sanitizeLocalPath(r.FormValue("next"), h.adminBase())
+	}
+	_, stripped, _ := StripLangPrefix(next)
+	if stripped == "" {
+		stripped = "/"
+	}
+	if strings.HasPrefix(stripped, h.adminBase()) {
+		// #nosec G124 -- non-PII admin UI language preference cookie; Secure tracks TLS scheme for localhost compatibility
+		http.SetCookie(w, &http.Cookie{
+			Name:     "admin_lang",
+			Value:    norm,
+			Path:     "/",
+			MaxAge:   86400 * 365,
+			SameSite: http.SameSiteLaxMode,
+			HttpOnly: true,
+			Secure:   isHTTPS,
+		})
+		// #nosec G706 G710 -- stripped validated via sanitizeLocalPath as relative local path
+		http.Redirect(w, r, stripped, http.StatusSeeOther)
+		return
+	}
+	target := LangPath(norm, sc.SiteLang, stripped)
+	// #nosec G706 G710 -- target validated via sanitizeLocalPath + LangPath relative prefix
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+func sanitizeLocalPath(raw, _ string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || s[0] != '/' || strings.HasPrefix(s, "//") || strings.ContainsAny(s, "\\\r\n") {
+		return "/"
+	}
+	return s
+}
+
+var langHomePaths = map[string]string{
+	"en": "/en/",
+	"ru": "/ru/",
+	"fr": "/fr/",
+	"es": "/es/",
+	"de": "/de/",
+	"uk": "/uk/",
+	"ja": "/ja/",
+}
+
+// HandleHome renders 00 // IDENT_NODE (GET / and /{lang}/), /{indexnow-key}.txt, or 404.
 func (h *PublicHandler) HandleHome(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
+	_, stripped, hasPrefix := StripLangPrefix(r.URL.Path)
+	if !hasPrefix && r.URL.Path != "/" {
 		if h.seoH != nil {
 			if h.seoH.ServeSitemapPagePath(w, r) || h.seoH.ServeIndexNowKey(w, r) {
 				return
@@ -276,8 +357,25 @@ func (h *PublicHandler) HandleHome(w http.ResponseWriter, r *http.Request) {
 		h.RenderNotFound(w, r)
 		return
 	}
+	if hasPrefix && stripped != "/" {
+		h.RenderNotFound(w, r)
+		return
+	}
 
 	sc, gs := h.siteContextWithSettings(r)
+
+	// Bot-safe first-visit redirect strictly on GET "/" when no explicit lang cookie is set.
+	if r.URL.Path == "/" && !i18n.IsBot(r.UserAgent()) {
+		if _, err := r.Cookie("lang"); err != nil {
+			if matched, ok := i18n.MatchAcceptLanguage(r.Header.Get("Accept-Language")); ok && matched != sc.SiteLang {
+				if redirURL, found := langHomePaths[matched]; found {
+					w.Header().Add("Vary", "Accept-Language")
+					http.Redirect(w, r, redirURL, http.StatusFound)
+					return
+				}
+			}
+		}
+	}
 	var snap metrics.SystemMetrics
 	if h.metrics != nil {
 		snap = h.metrics.Snapshot(r.Context())
@@ -307,7 +405,7 @@ func (h *PublicHandler) HandleHome(w http.ResponseWriter, r *http.Request) {
 	if homeTitle == "" {
 		homeTitle = "00 // IDENT_NODE"
 	}
-	hs, canonical, base := h.buildHeadSEO(r, sc, gs, "", homeTitle, "/", "", "", "node", sc.SiteName, false, nil)
+	hs, canonical, base := h.buildHeadSEO(r, sc, gs, "", homeTitle, LangPath(sc.Lang, sc.SiteLang, "/"), "", "", "node", sc.SiteName, false, nil)
 	if sc.SiteSubtitle == "" {
 		hs.FullTitle = sc.SiteName
 	}
@@ -364,14 +462,14 @@ func (h *PublicHandler) HandleDatalogs(w http.ResponseWriter, r *http.Request) {
 	tags, _ := h.posts.ListAllTags(r.Context())
 
 	desc := seo.ResolveDescription("", "", "Technical datalogs and notes", "", gs.DefaultDescription)
-	hs, canonical, base := h.buildHeadSEO(r, sc, gs, "", "Datalogs", r.URL.RequestURI(), "", "", "node", sc.SiteName+" Datalogs", filtered, nil)
+	hs, canonical, base := h.buildHeadSEO(r, sc, gs, "", "Datalogs", LangPath(sc.Lang, sc.SiteLang, "/datalogs"), "", "", "node", sc.SiteName+" Datalogs", filtered, nil)
 
 	var crumbs []seo.BreadcrumbItem
 	if activePost != nil {
 		crumbs = []seo.BreadcrumbItem{
-			{Name: sc.SiteName, URL: base + "/"},
-			{Name: "DATALOGS", URL: base + "/datalogs"},
-			{Name: activePost.Title, URL: base + "/datalogs/" + activePost.Slug},
+			{Name: sc.SiteName, URL: base + LangPath(sc.Lang, sc.SiteLang, "/")},
+			{Name: "DATALOGS", URL: base + LangPath(sc.Lang, sc.SiteLang, "/datalogs")},
+			{Name: activePost.Title, URL: base + LangPath(sc.Lang, sc.SiteLang, "/datalogs/"+activePost.Slug)},
 		}
 	}
 
@@ -422,18 +520,49 @@ func (h *PublicHandler) HandleDatalogDetail(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	postLang := i18n.NormalizeLang(fallbackStr(post.Lang, sc.SiteLang))
 	desc := seo.ResolveDescription(post.SEODescription, post.Excerpt, post.Summary, post.BodyMD, gs.DefaultDescription)
 	hs, canonical, base := h.buildHeadSEO(
 		r, sc, gs,
 		post.SEOTitle, post.Title,
-		"/datalogs/"+post.Slug, post.CanonicalURL,
+		LangPath(sc.Lang, sc.SiteLang, "/datalogs/"+post.Slug), post.CanonicalURL,
 		post.OGImageID, post.Slug, post.Title,
 		post.NoIndex, post,
 	)
 
+	var transLinks []PostTranslationLink
+	hasCurrentTranslation := postLang == sc.Lang
+	if post.TranslationGroup != "" {
+		if siblings, err := h.posts.ListByTranslationGroup(r.Context(), post.TranslationGroup); err == nil && len(siblings) > 0 {
+			var postHreflangs []seo.HreflangItem
+			var defaultHref string
+			for _, sib := range siblings {
+				sl := i18n.NormalizeLang(fallbackStr(sib.Lang, sc.SiteLang))
+				sh := LangPath(sl, sc.SiteLang, "/datalogs/"+sib.Slug)
+				if sl == sc.Lang {
+					hasCurrentTranslation = true
+				}
+				transLinks = append(transLinks, PostTranslationLink{
+					Lang:       sl,
+					NativeName: i18n.NativeName(sl),
+					Slug:       sib.Slug,
+					Href:       sh,
+					IsCurrent:  sib.ID == post.ID,
+				})
+				postHreflangs = append(postHreflangs, seo.HreflangItem{Lang: sl, Href: base + sh})
+				if sl == sc.SiteLang || defaultHref == "" {
+					defaultHref = base + sh
+				}
+			}
+			postHreflangs = append(postHreflangs, seo.HreflangItem{Lang: "x-default", Href: defaultHref})
+			hs.HreflangItems = postHreflangs
+		}
+	}
+	origURL := LangPath(postLang, sc.SiteLang, "/datalogs/"+post.Slug)
+
 	crumbs := []seo.BreadcrumbItem{
-		{Name: sc.SiteName, URL: base + "/"},
-		{Name: "DATALOGS", URL: base + "/datalogs"},
+		{Name: sc.SiteName, URL: base + LangPath(sc.Lang, sc.SiteLang, "/")},
+		{Name: "DATALOGS", URL: base + LangPath(sc.Lang, sc.SiteLang, "/datalogs")},
 		{Name: post.Title, URL: canonical},
 	}
 
@@ -442,20 +571,24 @@ func (h *PublicHandler) HandleDatalogDetail(w http.ResponseWriter, r *http.Reque
 		pubAt = *post.PublishedAt
 	}
 	hs.JSONLDScripts = appendJSONLD(hs.JSONLDScripts, seo.BuildBlogPostingJSONLD(
-		post.Title, desc, canonical, hs.OGImageURL, sc.OwnerName, sc.SiteName, post.Lang, pubAt, post.UpdatedAt, post.Tags,
+		post.Title, desc, canonical, hs.OGImageURL, sc.OwnerName, sc.SiteName, postLang, pubAt, post.UpdatedAt, post.Tags,
 	))
 	hs.JSONLDScripts = appendJSONLD(hs.JSONLDScripts, seo.BuildBreadcrumbJSONLD(crumbs))
 
 	data := PageViewData{
-		SiteContext:     sc,
-		HeadSEO:         hs,
-		PageTitle:       post.Title,
-		PageDescription: desc,
-		OGType:          "article",
-		CanonicalURL:    canonical,
-		ActiveNav:       "datalogs",
-		ActivePost:      post,
-		Breadcrumbs:     crumbs,
+		SiteContext:        sc,
+		HeadSEO:            hs,
+		PageTitle:          post.Title,
+		PageDescription:    desc,
+		OGType:             "article",
+		CanonicalURL:       canonical,
+		ActiveNav:          "datalogs",
+		ActivePost:         post,
+		Breadcrumbs:        crumbs,
+		TranslationLinks:   transLinks,
+		TranslationMissing: !hasCurrentTranslation,
+		OriginalPostURL:    origURL,
+		OriginalPostLang:   i18n.NativeName(postLang),
 	}
 
 	if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "datalog-article-container" {
@@ -513,7 +646,7 @@ func (h *PublicHandler) HandleConstructs(w http.ResponseWriter, r *http.Request)
 	}
 
 	desc := seo.ResolveDescription("", "", "Active constructs, projects and daemons", "", gs.DefaultDescription)
-	hs, canonical, _ := h.buildHeadSEO(r, sc, gs, "", "Constructs", "/constructs", "", "", "node", sc.SiteName+" Constructs", false, nil)
+	hs, canonical, _ := h.buildHeadSEO(r, sc, gs, "", "Constructs", LangPath(sc.Lang, sc.SiteLang, "/constructs"), "", "", "node", sc.SiteName+" Constructs", false, nil)
 	for _, c := range list {
 		if c.NoIndex {
 			continue

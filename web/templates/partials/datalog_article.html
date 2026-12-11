@@ -9,8 +9,22 @@
     {{end}}
   </nav>
   {{end}}
+  {{if or .TranslationMissing .TranslationLinks}}
+  <div class="translation-bar mono" style="display:flex; flex-wrap:wrap; align-items:center; gap:0.5rem; margin-bottom:0.65rem;">
+    {{if .TranslationMissing}}
+    <span class="kv-key">{{T .Lang "datalogs.no_translation" "lang" .LangNative "orig" .OriginalPostLang}}</span>
+    <a class="tag-chip" href="{{.OriginalPostURL}}">{{T .Lang "datalogs.view_original"}}</a>
+    {{end}}
+    {{if .TranslationLinks}}
+    <span class="kv-key">{{T .Lang "datalogs.available_langs"}}</span>
+    {{range .TranslationLinks}}
+    <a class="tag-chip {{if .IsCurrent}}active{{end}}" href="{{.Href}}">{{.NativeName}}</a>
+    {{end}}
+    {{end}}
+  </div>
+  {{end}}
   <div class="kv-key mono" style="margin-bottom:0.4rem;">
-    // {{.ActivePost.Slug}}.md · {{formatDate .ActivePost.PublishedAt}} · {{.ActivePost.ReadingTimeMin}} min · rev:{{.ActivePost.RevisionSHA}}
+    // {{.ActivePost.Slug}}.md · {{formatDateLang .Lang .ActivePost.PublishedAt}} · {{Tn .Lang "datalogs.read_time" .ActivePost.ReadingTimeMin}} · rev:{{.ActivePost.RevisionSHA}}
   </div>
   <h1 style="margin-top:0.2rem;">{{.ActivePost.Title}}</h1>
   {{if .ActivePost.Tags}}
@@ -24,6 +38,6 @@
   </div>
 </div>
 {{else}}
-<div class="article-body mono kv-key">{{t .Lang "no_posts"}}</div>
+<div class="article-body mono kv-key">{{T .Lang "home.no_posts"}}</div>
 {{end}}
 {{end}}

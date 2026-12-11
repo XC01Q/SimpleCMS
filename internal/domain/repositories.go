@@ -39,6 +39,7 @@ type PostRepository interface {
 	GetByID(ctx context.Context, id int64) (*Post, error)
 	GetBySlug(ctx context.Context, slug string) (*Post, error)
 	List(ctx context.Context, filter PostFilter) ([]Post, error)
+	ListByTranslationGroup(ctx context.Context, group string) ([]Post, error)
 	ListAllTags(ctx context.Context) ([]NameCount, error)
 	PublishScheduled(ctx context.Context, now time.Time) (int64, error)
 	AddRevision(ctx context.Context, rev *PostRevision) error

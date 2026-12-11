@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="window">
   <div class="window-header">
-    <div class="window-title mono">03 // SYS_ADMIN // CLOUDFLARE_CONTROL</div>
+    <div class="window-title mono">{{T .Lang "admin.cloudflare.title"}}</div>
     <div class="window-controls" aria-hidden="true">
       <span class="win-btn min"></span>
       <span class="win-btn max"></span>
@@ -14,7 +14,7 @@
   <div class="window-body">
     {{if not .OriginProtected}}
     <div class="alert mono" style="border-color:var(--danger); color:var(--danger); margin-bottom:1rem;">
-      <strong>[ORIGIN НЕ ЗАЩИЩЁН]:</strong> {{.OriginWarning}}
+      <strong>{{T .Lang "admin.cloudflare.origin_unprotected"}}</strong> {{.OriginWarning}}
     </div>
     {{end}}
     {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
@@ -23,10 +23,10 @@
     <!-- 1. STATUS -->
     <div class="subpanel" style="margin-bottom:1rem;">
       <div class="subpanel-header mono">
-        <span>1. CLOUDFLARE_STATUS</span>
+        <span>{{T .Lang "admin.cloudflare.status_title"}}</span>
         <form method="POST" action="{{.AdminPath}}/cloudflare/refresh-ranges" style="margin:0;">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-          <button type="submit" class="btn btn-secondary mono" style="padding:0.2rem 0.55rem; font-size:0.74rem;">[REFRESH_RANGES]</button>
+          <button type="submit" class="btn btn-secondary mono" style="padding:0.2rem 0.55rem; font-size:0.74rem;">{{T .Lang "admin.cloudflare.refresh_ranges"}}</button>
         </form>
       </div>
       <div class="subpanel-body">
@@ -37,7 +37,7 @@
           </div>
           <div class="stat-card">
             <div class="stat-label">ORIGIN_LOCK</div>
-            <div class="stat-value">{{if .CFOriginLock}}LOCKED{{else}}OPEN{{end}}</div>
+            <div class="stat-value">{{if .CFOriginLock}}{{T .Lang "admin.cloudflare.origin_locked"}}{{else}}{{T .Lang "admin.cloudflare.origin_open"}}{{end}}</div>
           </div>
           <div class="stat-card">
             <div class="stat-label">API_TOKEN</div>
@@ -50,15 +50,15 @@
         </div>
 
         <div class="kv-list mono" style="margin-bottom:0.9rem;">
-          <span class="kv-key">VISIBLE_IP:</span><span class="kv-val">{{.VisibleIP}}</span>
-          <span class="kv-key">CF_RAY:</span><span class="kv-val">{{if .CFRay}}{{.CFRay}}{{else}}(none — direct request){{end}}</span>
-          <span class="kv-key">CF_COUNTRY:</span><span class="kv-val">{{if .CFIPCountry}}{{.CFIPCountry}}{{else}}-{{end}}</span>
-          <span class="kv-key">CF_IP_RANGES:</span><span class="kv-val">{{.RangesCount}} CIDRs (updated {{.RangesUpdated}})</span>
+          <span class="kv-key">{{T .Lang "admin.cloudflare.visible_ip"}}</span><span class="kv-val">{{.VisibleIP}}</span>
+          <span class="kv-key">{{T .Lang "admin.cloudflare.cf_ray"}}</span><span class="kv-val">{{if .CFRay}}{{.CFRay}}{{else}}{{T .Lang "admin.cloudflare.cf_ray_none"}}{{end}}</span>
+          <span class="kv-key">{{T .Lang "admin.cloudflare.cf_country"}}</span><span class="kv-val">{{if .CFIPCountry}}{{.CFIPCountry}}{{else}}-{{end}}</span>
+          <span class="kv-key">{{T .Lang "admin.cloudflare.ip_ranges"}}</span><span class="kv-val">{{T .Lang "admin.cloudflare.ip_ranges_fmt" "count" .RangesCount "date" .RangesUpdated}}</span>
         </div>
 
         <form method="POST" action="{{.AdminPath}}/cloudflare/network" class="checkbox-row" style="align-items:center;">
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-          <label class="mono" for="cf_mode_sel">Mode:</label>
+          <label class="mono" for="cf_mode_sel">{{T .Lang "admin.cloudflare.mode_label"}}</label>
           <select id="cf_mode_sel" name="cf_mode" class="theme-select mono">
             <option value="off" {{if eq .CFMode "off"}}selected{{end}}>off</option>
             <option value="proxy" {{if eq .CFMode "proxy"}}selected{{end}}>proxy</option>
@@ -66,9 +66,9 @@
           </select>
           <label class="check-pill">
             <input type="checkbox" name="cf_origin_lock" value="true" {{if .CFOriginLock}}checked{{end}}>
-            <span>Origin Lock (require X-Origin-Auth or trusted Cloudflare/Tunnel peer)</span>
+            <span>{{T .Lang "admin.cloudflare.origin_lock_label"}}</span>
           </label>
-          <button type="submit" class="btn btn-secondary mono">[SAVE_NETWORK]</button>
+          <button type="submit" class="btn btn-secondary mono">{{T .Lang "admin.cloudflare.save_network"}}</button>
         </form>
       </div>
     </div>
@@ -76,54 +76,52 @@
     <!-- 2. API TOKEN CONNECTION -->
     <div class="grid-2" style="margin-bottom:1rem;">
       <div class="subpanel">
-        <div class="subpanel-header mono">2. API_TOKEN_VAULT (AES-256-GCM + HKDF)</div>
+        <div class="subpanel-header mono">{{T .Lang "admin.cloudflare.connect_title"}}</div>
         <div class="subpanel-body">
           {{if not .VaultEnabled}}
-          <div class="alert mono">SIMPLECMS_SECRET is not set (min 16 chars). API token storage is disabled.</div>
+          <div class="alert mono">{{T .Lang "admin.cloudflare.vault_disabled"}}</div>
           {{end}}
 
           {{if .TokenConnected}}
           <div class="kv-list mono" style="margin-bottom:0.85rem;">
-            <span class="kv-key">STORED_TOKEN:</span><span class="kv-val">{{.TokenMask}} (encrypted)</span>
-            <span class="kv-key">VERIFY_STATE:</span><span class="kv-val">{{.TokenStatus}}</span>
+            <span class="kv-key">{{T .Lang "admin.cloudflare.stored_token"}}</span><span class="kv-val">{{.TokenMask}}</span>
+            <span class="kv-key">{{T .Lang "admin.cloudflare.verify_state"}}</span><span class="kv-val">{{.TokenStatus}}</span>
           </div>
           <div style="display:flex; gap:0.55rem; flex-wrap:wrap; margin-bottom:0.9rem;">
             <form method="POST" action="{{.AdminPath}}/cloudflare/verify" style="margin:0;">
               <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-              <button type="submit" class="btn mono">[VERIFY]</button>
+              <button type="submit" class="btn mono">{{T .Lang "admin.cloudflare.verify"}}</button>
             </form>
             <form method="POST" action="{{.AdminPath}}/cloudflare/disconnect" style="margin:0;">
               <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-              <button type="submit" class="btn btn-danger mono">[DISCONNECT]</button>
+              <button type="submit" class="btn btn-danger mono">{{T .Lang "admin.cloudflare.disconnect"}}</button>
             </form>
           </div>
-          <p class="kv-key mono" style="font-size:0.75rem; margin-top:0;">
-            [DISCONNECT] erases local encrypted secrets only. Resources already created in Cloudflare are NOT deleted.
-          </p>
+          <p class="kv-key mono" style="font-size:0.75rem; margin-top:0;">{{T .Lang "admin.cloudflare.disconnect_note"}}</p>
           {{end}}
 
           <form method="POST" action="{{.AdminPath}}/cloudflare/connect" class="form-grid" style="grid-template-columns:1fr;">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <div class="field">
-              <label for="api_token">Cloudflare API Token (write-only)</label>
+              <label for="api_token">{{T .Lang "admin.cloudflare.api_token"}}</label>
               <input type="password" id="api_token" name="api_token" autocomplete="off" {{if not .VaultEnabled}}disabled{{end}} required>
             </div>
             <div class="field">
-              <label for="connect_admin_pw">Подтвердите пароль администратора *</label>
+              <label for="connect_admin_pw">{{T .Lang "admin.cloudflare.confirm_pw"}}</label>
               <input type="password" id="connect_admin_pw" name="admin_password" autocomplete="current-password" {{if not .VaultEnabled}}disabled{{end}} required>
             </div>
             <div>
-              <button type="submit" class="btn btn-success mono" {{if not .VaultEnabled}}disabled{{end}}>[SAVE_ENCRYPTED_TOKEN]</button>
+              <button type="submit" class="btn btn-success mono" {{if not .VaultEnabled}}disabled{{end}}>{{T .Lang "admin.cloudflare.save_token"}}</button>
             </div>
           </form>
         </div>
       </div>
 
       <div class="subpanel">
-        <div class="subpanel-header mono">CREATE_SCOPED_TOKEN_GUIDE</div>
+        <div class="subpanel-header mono">{{T .Lang "admin.cloudflare.guide_title"}}</div>
         <div class="subpanel-body mono" style="font-size:0.8rem;">
           <p style="margin-top:0;">
-            Создайте кастомный токен: <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener noreferrer">dash.cloudflare.com/profile/api-tokens</a>
+            {{T .Lang "admin.cloudflare.guide_intro"}} <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener noreferrer">dash.cloudflare.com/profile/api-tokens</a>
           </p>
           <ul style="padding-left:1.2rem; margin:0.4rem 0;">
             <li>Zone &rarr; Zone: <strong>Read</strong></li>
@@ -131,17 +129,17 @@
             <li>Zone &rarr; Zone Settings: <strong>Edit</strong></li>
             <li>Account &rarr; Cloudflare Tunnel: <strong>Edit</strong></li>
             <li>Account &rarr; Turnstile: <strong>Edit</strong></li>
-            <li><em>(Optional Origin CA)</em> Zone &rarr; SSL and Certificates: <strong>Edit</strong></li>
-            <li><em>(Optional Admin WAF)</em> Zone &rarr; Zone WAF: <strong>Edit</strong></li>
+            <li>(Origin CA) Zone &rarr; SSL and Certificates: <strong>Edit</strong></li>
+            <li>(WAF) Zone &rarr; Zone WAF: <strong>Edit</strong></li>
           </ul>
           {{if .Capabilities}}
           <hr style="border:none; border-top:1px solid var(--border); margin:0.65rem 0;">
           {{if .Capabilities.Missing}}
           <div class="alert" style="margin-bottom:0;">
-            Missing / unreachable scopes: {{join .Capabilities.Missing ", "}}
+            {{T .Lang "admin.cloudflare.missing_scopes"}} {{join .Capabilities.Missing ", "}}
           </div>
           {{else}}
-          <div class="alert success" style="margin-bottom:0;">All probed Cloudflare scopes are accessible.</div>
+          <div class="alert success" style="margin-bottom:0;">{{T .Lang "admin.cloudflare.all_scopes_ok"}}</div>
           {{end}}
           {{end}}
         </div>
@@ -150,11 +148,11 @@
 
     <!-- 3. AUTO-SETUP PLAN & APPLY -->
     <div class="subpanel" style="margin-bottom:1rem;">
-      <div class="subpanel-header mono">3. AUTO_SETUP_WIZARD (PLAN &rarr; APPLY)</div>
+      <div class="subpanel-header mono">{{T .Lang "admin.cloudflare.wizard_title"}}</div>
       <div class="subpanel-body">
         {{if .ApplyResults}}
         <div class="subpanel" style="margin-bottom:1rem;">
-          <div class="subpanel-header mono">APPLY_RESULTS</div>
+          <div class="subpanel-header mono">{{T .Lang "admin.cloudflare.apply_results"}}</div>
           <div class="subpanel-body mono">
             {{range .ApplyResults}}
             <div style="margin-bottom:0.25rem;">{{.}}</div>
@@ -166,14 +164,14 @@
         {{if .OneTimeTunnelToken}}
         <div class="alert success mono">
           <strong>ONE-TIME TUNNEL TOKEN ({{.OneTimeTunnelName}}):</strong><br>
-          Добавьте в <code>.env</code> и запустите <code>docker compose --profile tunnel up -d</code>:<br>
+          {{T .Lang "admin.cloudflare.tunnel_token_note"}}<br>
           <textarea rows="2" readonly class="mono" style="width:100%; margin-top:0.4rem; background:var(--bg); color:var(--text); border:1px solid var(--border); padding:0.4rem;">CLOUDFLARE_TUNNEL_TOKEN={{.OneTimeTunnelToken}}</textarea>
         </div>
         {{end}}
 
         {{if .OneTimeOriginCert}}
         <div class="alert success mono">
-          <strong>ONE-TIME ORIGIN CA CERTIFICATE &amp; PRIVATE KEY (ключ не сохраняется на сервере!):</strong>
+          <strong>{{T .Lang "admin.cloudflare.origin_cert_note"}}</strong>
           <div class="grid-2" style="margin-top:0.5rem;">
             <div>
               <div><code>origin.pem</code></div>
@@ -191,22 +189,22 @@
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
 
           <div class="field">
-            <label for="plan_domain">Домен сайта *</label>
+            <label for="plan_domain">{{T .Lang "admin.cloudflare.plan_domain"}}</label>
             <input type="text" id="plan_domain" name="domain" value="{{.PlanReq.Domain}}" required>
           </div>
           <div class="field">
-            <label for="plan_mode">Режим маршрутизации</label>
+            <label for="plan_mode">{{T .Lang "admin.cloudflare.plan_mode"}}</label>
             <select id="plan_mode" name="mode">
-              <option value="tunnel" {{if eq .PlanReq.Mode "tunnel"}}selected{{end}}>Tunnel (cloudflared — порт 80/443 не открывается)</option>
-              <option value="proxy" {{if eq .PlanReq.Mode "proxy"}}selected{{end}}>Proxy (A/AAAA с оранжевым облаком)</option>
+              <option value="tunnel" {{if eq .PlanReq.Mode "tunnel"}}selected{{end}}>{{T .Lang "admin.cloudflare.mode_tunnel"}}</option>
+              <option value="proxy" {{if eq .PlanReq.Mode "proxy"}}selected{{end}}>{{T .Lang "admin.cloudflare.mode_proxy"}}</option>
             </select>
           </div>
           <div class="field">
-            <label for="plan_ip">IP сервера (только для режима Proxy)</label>
+            <label for="plan_ip">{{T .Lang "admin.cloudflare.plan_ip"}}</label>
             <input type="text" id="plan_ip" name="origin_ip" value="{{.PlanReq.OriginIP}}" placeholder="203.0.113.10">
           </div>
           <div class="field">
-            <label for="plan_ts_mode">Тип виджета Turnstile</label>
+            <label for="plan_ts_mode">{{T .Lang "admin.cloudflare.ts_widget"}}</label>
             <select id="plan_ts_mode" name="turnstile_widget_mode">
               <option value="managed" {{if eq .PlanReq.TurnstileWidgetMode "managed"}}selected{{end}}>managed</option>
               <option value="non-interactive" {{if eq .PlanReq.TurnstileWidgetMode "non-interactive"}}selected{{end}}>non-interactive</option>
@@ -215,31 +213,31 @@
           </div>
 
           <div class="field full checkbox-row">
-            <label class="check-pill"><input type="checkbox" name="apply_mode" value="true" {{if .PlanReq.ApplyMode}}checked{{end}}><span>1. Настроить Tunnel / Proxy DNS</span></label>
-            <label class="check-pill"><input type="checkbox" name="apply_ssl" value="true" {{if .PlanReq.ApplySSL}}checked{{end}}><span>2. SSL/TLS (Full / Strict + HTTPS + TLS 1.2+)</span></label>
-            <label class="check-pill"><input type="checkbox" name="enable_hsts" value="true" {{if .PlanReq.EnableHSTS}}checked{{end}}><span>2b. Включить HSTS (сложно откатить!)</span></label>
-            <label class="check-pill"><input type="checkbox" name="apply_turnstile" value="true" {{if .PlanReq.ApplyTurnstile}}checked{{end}}><span>3. Создать виджет Turnstile</span></label>
-            <label class="check-pill"><input type="checkbox" name="apply_origin_ca" value="true" {{if .PlanReq.ApplyOriginCA}}checked{{end}}><span>4. Выпустить Origin Certificate</span></label>
-            <label class="check-pill"><input type="checkbox" name="apply_waf" value="true" {{if .PlanReq.ApplyWAF}}checked{{end}}><span>5. WAF Managed Challenge для /_sysadmin*</span></label>
+            <label class="check-pill"><input type="checkbox" name="apply_mode" value="true" {{if .PlanReq.ApplyMode}}checked{{end}}><span>{{T .Lang "admin.cloudflare.step_mode"}}</span></label>
+            <label class="check-pill"><input type="checkbox" name="apply_ssl" value="true" {{if .PlanReq.ApplySSL}}checked{{end}}><span>{{T .Lang "admin.cloudflare.step_ssl"}}</span></label>
+            <label class="check-pill"><input type="checkbox" name="enable_hsts" value="true" {{if .PlanReq.EnableHSTS}}checked{{end}}><span>{{T .Lang "admin.cloudflare.step_hsts"}}</span></label>
+            <label class="check-pill"><input type="checkbox" name="apply_turnstile" value="true" {{if .PlanReq.ApplyTurnstile}}checked{{end}}><span>{{T .Lang "admin.cloudflare.step_ts"}}</span></label>
+            <label class="check-pill"><input type="checkbox" name="apply_origin_ca" value="true" {{if .PlanReq.ApplyOriginCA}}checked{{end}}><span>{{T .Lang "admin.cloudflare.step_ca"}}</span></label>
+            <label class="check-pill"><input type="checkbox" name="apply_waf" value="true" {{if .PlanReq.ApplyWAF}}checked{{end}}><span>{{T .Lang "admin.cloudflare.step_waf"}}</span></label>
           </div>
 
           <div class="field full" style="flex-direction:row; gap:0.75rem; align-items:center;">
-            <button type="submit" class="btn mono" {{if not .TokenConnected}}disabled{{end}}>[RUN_PLAN_DRY_RUN]</button>
+            <button type="submit" class="btn mono" {{if not .TokenConnected}}disabled{{end}}>{{T .Lang "admin.cloudflare.run_plan"}}</button>
           </div>
         </form>
 
         {{if .Plan}}
         <div style="margin-top:1rem; padding-top:1rem; border-top:1px solid var(--border);">
-          <h3 class="mono" style="margin-top:0;">PLAN_DIFF (Zone: {{.Plan.Zone.Name}} / {{.Plan.Zone.ID}})</h3>
+          <h3 class="mono" style="margin-top:0;">{{T .Lang "admin.cloudflare.plan_diff" "zone" .Plan.Zone.Name "id" .Plan.Zone.ID}}</h3>
           <table class="data-table mono" style="margin-bottom:0.9rem;">
-            <thead><tr><th>STEP</th><th>CURRENT</th><th>PROPOSED_CHANGE</th><th>STATUS</th></tr></thead>
+            <thead><tr><th>{{T .Lang "admin.cloudflare.th_step"}}</th><th>{{T .Lang "admin.cloudflare.th_current"}}</th><th>{{T .Lang "admin.cloudflare.th_proposed"}}</th><th>{{T .Lang "admin.cloudflare.th_status"}}</th></tr></thead>
             <tbody>
               {{range .Plan.Items}}
               <tr>
                 <td><strong>{{.Title}}</strong></td>
                 <td>{{.Current}}</td>
                 <td>{{.Target}}</td>
-                <td>{{if .Allowed}}<span class="status-badge status-online">READY</span>{{else}}<span class="status-badge status-offline">BLOCKED</span><div class="kv-key">{{.Warning}}</div>{{end}}</td>
+                <td>{{if .Allowed}}<span class="status-badge status-online">{{T $.Lang "admin.cloudflare.ready"}}</span>{{else}}<span class="status-badge status-offline">{{T $.Lang "admin.cloudflare.blocked"}}</span><div class="kv-key">{{.Warning}}</div>{{end}}</td>
               </tr>
               {{end}}
             </tbody>
@@ -259,11 +257,11 @@
             {{if .PlanReq.ApplyWAF}}<input type="hidden" name="apply_waf" value="true">{{end}}
 
             <div class="field">
-              <label for="apply_admin_pw">Пароль администратора для подтверждения Apply *</label>
+              <label for="apply_admin_pw">{{T .Lang "admin.cloudflare.apply_pw"}}</label>
               <input type="password" id="apply_admin_pw" name="admin_password" autocomplete="current-password" required>
             </div>
             <div class="field" style="justify-content:flex-end;">
-              <button type="submit" class="btn btn-success mono">[CONFIRM_AND_APPLY]</button>
+              <button type="submit" class="btn btn-success mono">{{T .Lang "admin.cloudflare.confirm_apply"}}</button>
             </div>
           </form>
         </div>
@@ -274,15 +272,15 @@
     <!-- 4. TURNSTILE & 5. IP LEAK CHECKLIST -->
     <div class="grid-2" style="margin-bottom:1rem;">
       <div class="subpanel">
-        <div class="subpanel-header mono">4. TURNSTILE_CAPTCHA</div>
+        <div class="subpanel-header mono">{{T .Lang "admin.cloudflare.turnstile_title"}}</div>
         <div class="subpanel-body">
           {{if .TurnstileCfg.FromEnv}}
-          <div class="alert success mono">Active keys overridden by env (<code>SIMPLECMS_TURNSTILE_SITEKEY</code> / <code>SECRET</code>).</div>
+          <div class="alert success mono">{{T .Lang "admin.cloudflare.ts_env_override"}}</div>
           {{end}}
           <form method="POST" action="{{.AdminPath}}/cloudflare/turnstile" class="form-grid" style="grid-template-columns:1fr;">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <div class="field">
-              <label for="ts_mode">Режим защиты</label>
+              <label for="ts_mode">{{T .Lang "admin.cloudflare.ts_mode"}}</label>
               <select id="ts_mode" name="turnstile_mode">
                 <option value="off" {{if eq .TurnstileCfg.Mode "off"}}selected{{end}}>off</option>
                 <option value="login" {{if eq .TurnstileCfg.Mode "login"}}selected{{end}}>login</option>
@@ -290,7 +288,7 @@
               </select>
             </div>
             <div class="field">
-              <label for="ts_widget">Вид виджета</label>
+              <label for="ts_widget">{{T .Lang "admin.cloudflare.ts_widget"}}</label>
               <select id="ts_widget" name="turnstile_widget_mode">
                 <option value="managed" {{if eq .TurnstileCfg.WidgetMode "managed"}}selected{{end}}>managed</option>
                 <option value="non-interactive" {{if eq .TurnstileCfg.WidgetMode "non-interactive"}}selected{{end}}>non-interactive</option>
@@ -298,33 +296,30 @@
               </select>
             </div>
             <div class="field">
-              <label for="ts_sitekey">Site Key</label>
+              <label for="ts_sitekey">{{T .Lang "admin.cloudflare.ts_sitekey"}}</label>
               <input type="text" id="ts_sitekey" name="turnstile_sitekey" value="{{.TurnstileCfg.SiteKey}}">
             </div>
             <div class="field">
-              <label for="ts_secret">Secret Key (write-only; {{if .HasStoredTSSec}}stored encrypted{{else}}not stored{{end}})</label>
-              <input type="password" id="ts_secret" name="turnstile_secret" autocomplete="off" placeholder="Leave blank to keep existing secret">
+              <label for="ts_secret">{{T .Lang "admin.cloudflare.ts_secret"}}</label>
+              <input type="password" id="ts_secret" name="turnstile_secret" autocomplete="off" placeholder="{{T .Lang "admin.cloudflare.ts_secret_ph"}}">
             </div>
             <div>
-              <button type="submit" class="btn btn-success mono">[SAVE_TURNSTILE]</button>
+              <button type="submit" class="btn btn-success mono">{{T .Lang "admin.cloudflare.save_ts"}}</button>
             </div>
           </form>
           <p class="kv-key mono" style="font-size:0.75rem; margin-bottom:0;">
-            Аварийное отключение при недоступности Cloudflare: <code>simplecms turnstile disable</code>
+            {{T .Lang "admin.cloudflare.ts_emergency"}} <code>simplecms turnstile disable</code>
           </p>
         </div>
       </div>
 
       <div class="subpanel">
-        <div class="subpanel-header mono">5. ORIGIN_IP_LEAK_CHECKLIST &amp; FIRST-RUN OPSEC</div>
+        <div class="subpanel-header mono">{{T .Lang "admin.cloudflare.leak_check"}}</div>
         <div class="subpanel-body">
-          <div class="kv-key mono" style="margin-bottom:0.75rem;">
-            <strong>Чеклист первого запуска:</strong> [ ] NS перенесены на Cloudflare → [ ] Файрвол провайдера / <code>DOCKER-USER</code> закрывает <code>:8080</code> (и <code>:80/:443</code> для Tunnel) → [ ] Режим <code>tunnel</code> или <code>proxy</code> + <code>SIMPLECMS_SECRET</code> + <code>X-Origin-Auth</code> активен → [ ] Выполнен <code>scripts/check-origin.sh</code>.<br>
-            См. подробнее: <code>docs/CLOUDFLARE.md</code> и <code>docs/HIDE-ORIGIN-IP.md</code>. Исходящие запросы Cloudflare API и Turnstile выполняются с IP-адреса сервера.
-          </div>
+          <div class="kv-key mono" style="margin-bottom:0.75rem;">{{T .Lang "admin.cloudflare.checklist_intro"}}</div>
           {{if .IPLeaks}}
           <table class="data-table mono">
-            <thead><tr><th>STATUS</th><th>TARGET</th><th>DETAIL &amp; FIX</th></tr></thead>
+            <thead><tr><th>{{T .Lang "admin.cloudflare.th_status"}}</th><th>TARGET</th><th>{{T .Lang "admin.cloudflare.th_detail"}}</th></tr></thead>
             <tbody>
               {{range .IPLeaks}}
               <tr>
@@ -336,7 +331,7 @@
             </tbody>
           </table>
           {{else}}
-          <div class="kv-key mono">Запустите <strong>[RUN_PLAN_DRY_RUN]</strong>, чтобы просканировать DNS-записи зоны на утечки IP (непроксированные A/AAAA, mail./dev., MX/SPF).</div>
+          <div class="kv-key mono">{{T .Lang "admin.cloudflare.leak_empty"}}</div>
           {{end}}
         </div>
       </div>
@@ -344,21 +339,21 @@
 
     <!-- AUDIT LOG -->
     <div class="subpanel">
-      <div class="subpanel-header mono">AUDIT_LOG (RECENT)</div>
+      <div class="subpanel-header mono">{{T .Lang "admin.cloudflare.audit_log"}}</div>
       <div class="subpanel-body">
         <table class="data-table mono">
-          <thead><tr><th>TIME</th><th>ACTOR</th><th>ACTION</th><th>STATUS</th><th>DETAIL</th></tr></thead>
+          <thead><tr><th>{{T .Lang "admin.cloudflare.th_time"}}</th><th>{{T .Lang "admin.cloudflare.th_actor"}}</th><th>{{T .Lang "admin.cloudflare.th_action"}}</th><th>{{T .Lang "admin.cloudflare.th_status"}}</th><th>{{T .Lang "admin.cloudflare.th_detail"}}</th></tr></thead>
           <tbody>
             {{range .Audits}}
             <tr>
-              <td>{{formatDateTime .CreatedAt}}</td>
+              <td>{{formatDateTimeLang $.Lang .CreatedAt}}</td>
               <td>{{.Actor}}</td>
               <td>{{.Action}}</td>
               <td>{{.Status}}</td>
               <td>{{.Detail}}</td>
             </tr>
             {{else}}
-            <tr><td colspan="5" class="kv-key">No audit events recorded yet.</td></tr>
+            <tr><td colspan="5" class="kv-key">{{T .Lang "admin.cloudflare.audit_empty"}}</td></tr>
             {{end}}
           </tbody>
         </table>

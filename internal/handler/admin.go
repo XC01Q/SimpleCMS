@@ -16,6 +16,7 @@ import (
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
+	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
 	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/internal/turnstile"
@@ -141,7 +142,7 @@ func currentSession(r *http.Request) (*domain.Session, *domain.User) {
 }
 
 func (h *AdminHandler) baseData(r *http.Request, adminNav, pageTitle string) AdminViewData {
-	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
 	sess, user := currentSession(r)
 	var csrfTok, username string
@@ -186,7 +187,7 @@ func (h *AdminHandler) HandleLoginGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
 	if h.turnstile != nil {
 		tsCfg := h.turnstile.PublicConfig(r.Context(), "login")
@@ -239,7 +240,7 @@ func (h *AdminHandler) HandleLoginPost(w http.ResponseWriter, r *http.Request) {
 func (h *AdminHandler) renderLoginError(w http.ResponseWriter, r *http.Request, msg string) {
 	tok, _ := h.csrfMgr.GenerateToken()
 	_ = h.csrfMgr.SetFormCookie(r.Context(), w, tok)
-	sc := LoadSiteContext(r.Context(), h.settings, nil)
+	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
 	if h.turnstile != nil {
 		tsCfg := h.turnstile.PublicConfig(r.Context(), "login")
@@ -348,10 +349,14 @@ func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 		SEOTitle:       strings.TrimSpace(r.FormValue("seo_title")),
 		SEODescription: strings.TrimSpace(r.FormValue("seo_description")),
 		CanonicalURL:   canonicalURL,
-		OGImageID:      strings.TrimSpace(r.FormValue("og_image_id")),
-		NoIndex:        noIndexVal,
-		Lang:           strings.TrimSpace(r.FormValue("lang")),
-		Excerpt:        strings.TrimSpace(r.FormValue("excerpt")),
+		OGImageID:        strings.TrimSpace(r.FormValue("og_image_id")),
+		NoIndex:          noIndexVal,
+		Lang:             i18n.NormalizeLang(fallbackStr(r.FormValue("lang"), allSettings["site_lang"])),
+		TranslationGroup: strings.TrimSpace(r.FormValue("translation_group")),
+		Excerpt:          strings.TrimSpace(r.FormValue("excerpt")),
+	}
+	if strings.TrimSpace(r.FormValue("lang")) == "" {
+		post.Lang = ""
 	}
 
 	var err error
@@ -457,13 +462,18 @@ func (h *AdminHandler) HandleConstructSave(w http.ResponseWriter, r *http.Reques
 	}
 
 	c := &domain.Construct{
-		Slug:           r.FormValue("slug"),
-		Name:           r.FormValue("name"),
-		Description:    r.FormValue("description"),
-		StackTags:      stack,
-		RepoURL:        r.FormValue("repo_url"),
-		LiveURL:        r.FormValue("live_url"),
-		HealthcheckURL: r.FormValue("healthcheck_url"),
+		Slug:             r.FormValue("slug"),
+		Name:             r.FormValue("name"),
+		Description:      r.FormValue("description"),
+		StackTags:        stack,
+		RepoURL:          r.FormValue("repo_url"),
+		LiveURL:          r.FormValue("live_url"),
+		HealthcheckURL:   r.FormValue("healthcheck_url"),
+		Lang:             strings.TrimSpace(r.FormValue("lang")),
+		TranslationGroup: strings.TrimSpace(r.FormValue("translation_group")),
+	}
+	if c.Lang != "" {
+		c.Lang = i18n.NormalizeLang(c.Lang)
 	}
 
 	var err error
@@ -583,7 +593,7 @@ func (h *AdminHandler) HandleSettingsGet(w http.ResponseWriter, r *http.Request)
 	data := h.baseData(r, "settings", "03 // RUNTIME_SETTINGS")
 	data.Settings, _ = h.settings.GetAll(r.Context())
 	if r.URL.Query().Get("saved") == "1" {
-		data.Success = "Runtime settings saved."
+		data.Success = i18n.T(data.Lang, "admin.settings.saved")
 	}
 	h.renderer.RenderPage(w, http.StatusOK, "admin_settings.html", data)
 }
@@ -600,17 +610,16 @@ func (h *AdminHandler) HandleSettingsPost(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	lang := strings.ToUpper(strings.TrimSpace(r.FormValue("site_lang")))
-	if lang != "RU" && lang != "EN" {
-		lang = "RU"
-	}
+	siteLang := i18n.NormalizeLang(r.FormValue("site_lang"))
+	adminLang := i18n.NormalizeLang(fallbackStr(r.FormValue("admin_lang"), siteLang))
 
 	analyticsEnabled := r.FormValue("feature_analytics") == "true"
 	updates := map[string]string{
 		"site_name":          siteName,
 		"site_domain":        strings.TrimSpace(r.FormValue("site_domain")),
 		"site_subtitle":      strings.TrimSpace(r.FormValue("site_subtitle")),
-		"site_lang":          lang,
+		"site_lang":          siteLang,
+		"admin_lang":         adminLang,
 		"owner_name":         strings.TrimSpace(r.FormValue("owner_name")),
 		"owner_role":         strings.TrimSpace(r.FormValue("owner_role")),
 		"owner_bio":          strings.TrimSpace(r.FormValue("owner_bio")),

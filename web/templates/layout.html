@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="default-theme" content="{{.DefaultTheme}}">
   <meta name="default-anim" content="{{if .DefaultAnimations}}{{.DefaultAnimations}}{{else}}on{{end}}">
+  <meta name="default-bg" content="{{if .DefaultBackground}}{{.DefaultBackground}}{{else}}generative{{end}}">
   <title>{{if .FullTitle}}{{.FullTitle}}{{else}}{{.PageTitle}} // {{.SiteName}}{{end}}</title>
   {{if .PageDescription}}<meta name="description" content="{{.PageDescription}}">{{end}}
   {{if .CanonicalURL}}<link rel="canonical" href="{{.CanonicalURL}}">{{end}}
@@ -50,6 +51,7 @@
   <script src="/static/js/htmx.min.js" defer></script>
   <script src="/static/js/app.js" defer></script>
   <script src="/static/js/anim.js" defer></script>
+  <script type="module" src="/static/js/background.js"></script>
   {{if .TurnstileAnyEnabled}}
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
   <script src="/static/js/turnstile.js" defer></script>
@@ -57,7 +59,8 @@
 </head>
 <body{{if eq .ActiveNav "admin"}} data-admin="true"{{end}}>
   <div class="pcb-bg" aria-hidden="true">
-    <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+    <canvas id="bg-canvas" class="bg-canvas" data-bg-seed="{{if .SiteName}}{{.SiteName}}{{else}}simplecms-node{{end}}"></canvas>
+    <svg class="bg-static-svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
       <path class="pcb-trace" d="M0,120 H180 L220,160 H420 M120,0 V90 L160,130 V280 L210,330 H360" />
       <path class="pcb-trace" d="M1440,140 H1220 L1170,190 H980 M1320,0 V110 L1270,160 V340" />
       <path class="pcb-trace" d="M0,760 H210 L260,710 H520 M180,900 V790 L220,750" />
@@ -100,6 +103,7 @@
           <option value="dedsec-crimson">dedsec-crimson</option>
           <option value="night-city">night-city</option>
         </select>
+        <button id="bg-toggle" type="button" class="theme-select mono" aria-label="Toggle background">[BG: GEN]</button>
         <button id="anim-toggle" type="button" class="theme-select mono" aria-label="Toggle animations" aria-pressed="true">[ANIM: ON]</button>
       </div>
     </header>

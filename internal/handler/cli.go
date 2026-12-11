@@ -39,9 +39,10 @@ type cliRequest struct {
 }
 
 type cliResponse struct {
-	Output   string `json:"output"`
-	Theme    string `json:"theme,omitempty"`
-	Navigate string `json:"navigate,omitempty"`
+	Output     string `json:"output"`
+	Theme      string `json:"theme,omitempty"`
+	Background string `json:"background,omitempty"`
+	Navigate   string `json:"navigate,omitempty"`
 }
 
 // Handle executes safe read-only terminal commands and returns JSON output.
@@ -86,6 +87,7 @@ func (h *CLIHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			"  status            Show live node telemetry",
 			"  themes            List available color themes",
 			"  theme <name>      Switch active UI theme",
+			"  bg <mode>         Set background (generative|static|off)",
 			"  clear             Clear terminal output",
 		}, "\n")
 
@@ -180,6 +182,19 @@ func (h *CLIHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		}
 		resp.Theme = target
 		resp.Output = fmt.Sprintf("theme switched to %q", target)
+
+	case "bg":
+		if len(args) == 0 {
+			resp.Output = "usage: bg <generative|static|off>"
+			break
+		}
+		mode := strings.ToLower(args[0])
+		if mode != "generative" && mode != "static" && mode != "off" {
+			resp.Output = fmt.Sprintf("unknown background mode %q (generative|static|off)", mode)
+			break
+		}
+		resp.Background = mode
+		resp.Output = fmt.Sprintf("background mode set to %q", mode)
 
 	default:
 		resp.Output = fmt.Sprintf("command not found: %s (type 'help')", cmd)

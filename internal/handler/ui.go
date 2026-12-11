@@ -155,8 +155,9 @@ type SiteContext struct {
 	SiteDomain        string
 	SiteSubtitle      string
 	Lang              string
-	DefaultTheme        string
-	DefaultAnimations   string
+	DefaultTheme      string
+	DefaultAnimations string
+	DefaultBackground string
 	OwnerName         string
 	OwnerRole         string
 	OwnerBio          string
@@ -203,6 +204,10 @@ func LoadSiteContext(ctx context.Context, settingsRepo domain.SettingsRepository
 	sc.DefaultAnimations = "on"
 	if strings.EqualFold(strings.TrimSpace(all["default_animations"]), "off") {
 		sc.DefaultAnimations = "off"
+	}
+	sc.DefaultBackground = strings.ToLower(strings.TrimSpace(all["default_background"]))
+	if sc.DefaultBackground != "generative" && sc.DefaultBackground != "static" && sc.DefaultBackground != "off" {
+		sc.DefaultBackground = "generative"
 	}
 
 	if mediaRepo != nil {

@@ -51,6 +51,41 @@ a:hover {
   opacity: 0.85;
 }
 
+.bg-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.bg-static-svg {
+  display: none;
+}
+
+html[data-bg-effective="static"] .bg-canvas,
+html[data-bg="static"] .bg-canvas,
+html[data-bg="off"] .bg-canvas,
+html[data-bg="off"] .bg-static-svg,
+html[data-bg-effective="off"] .bg-canvas,
+html[data-bg-effective="off"] .bg-static-svg {
+  display: none;
+}
+
+html[data-bg-effective="static"] .bg-static-svg,
+html[data-bg="static"] .bg-static-svg {
+  display: block;
+}
+
+html[data-bg="generative"]:not([data-bg-effective="generative"]):not([data-bg-effective="off"]) .bg-static-svg {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-canvas { display: none; }
+  html:not([data-bg="off"]) .bg-static-svg { display: block; }
+}
+
 .pcb-trace {
   fill: none;
   stroke: var(--trace-color);

@@ -87,8 +87,8 @@ html[data-anim="on"] body:not([data-admin="true"]) .window:hover .window-header:
 
 html[data-anim="on"] .subpanel:hover { border-color: var(--accent); }
 
-/* PCB parallax transform readiness */
-.pcb-bg svg { transition: transform 0.25s ease-out; will-change: transform; }
+/* Generative/static background transition readiness */
+.pcb-bg canvas { transition: opacity 0.3s ease; }
 
 /* Card & list hover */
 html[data-anim="on"] .construct-card:hover,

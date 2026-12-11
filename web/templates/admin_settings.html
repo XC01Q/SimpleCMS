@@ -74,6 +74,14 @@
           <option value="off" {{if eq (index .Settings "default_animations") "off"}}selected{{end}}>off (выключены)</option>
         </select>
       </div>
+      <div class="field">
+        <label for="s_bg">Фон по умолчанию</label>
+        <select id="s_bg" name="default_background">
+          <option value="generative" {{if or (eq (index .Settings "default_background") "") (eq (index .Settings "default_background") "generative")}}selected{{end}}>generative (Canvas neuro-PCB)</option>
+          <option value="static" {{if eq (index .Settings "default_background") "static"}}selected{{end}}>static (SVG узор без JS)</option>
+          <option value="off" {{if eq (index .Settings "default_background") "off"}}selected{{end}}>off (выключен)</option>
+        </select>
+      </div>
 
       <div class="field full">
         <label>Модули (Feature Flags)</label>

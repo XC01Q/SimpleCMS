@@ -186,18 +186,6 @@
       });
     }
 
-    // Desktop-only PCB parallax
-    var pcb = document.querySelector(".pcb-bg svg");
-    var desktopFine = window.matchMedia && window.matchMedia("(pointer: fine) and (min-width: 900px)").matches;
-    if (pcb && desktopFine && !isAdmin()) {
-      window.addEventListener("mousemove", function (ev) {
-        if (!animOn() || document.hidden) return;
-        var dx = ((ev.clientX / window.innerWidth) - 0.5) * -14;
-        var dy = ((ev.clientY / window.innerHeight) - 0.5) * -10;
-        pcb.style.transform = "translate3d(" + dx.toFixed(1) + "px," + dy.toFixed(1) + "px,0)";
-      }, { passive: true });
-    }
-
     // Button & pill pointer ripple
     document.addEventListener("click", function (ev) {
       if (!animOn()) return;

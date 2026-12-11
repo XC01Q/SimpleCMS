@@ -106,6 +106,9 @@
             if (data.theme && applyTheme(data.theme, true)) {
               // Theme applied
             }
+            if (data.background && window.SimpleCMSBg && typeof window.SimpleCMSBg.setMode === "function") {
+              window.SimpleCMSBg.setMode(data.background, true);
+            }
             if (data.navigate) {
               window.location.href = data.navigate;
               return;

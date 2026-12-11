@@ -618,6 +618,7 @@ func (h *AdminHandler) HandleSettingsPost(w http.ResponseWriter, r *http.Request
 		"owner_banner_id":    strings.TrimSpace(r.FormValue("owner_banner_id")),
 		"default_theme":        theme,
 		"default_animations":   fallbackStr(strings.ToLower(strings.TrimSpace(r.FormValue("default_animations"))), "on"),
+		"default_background":   normalizeBackgroundMode(r.FormValue("default_background")),
 		"feature_datalogs":   strconv.FormatBool(r.FormValue("feature_datalogs") == "true"),
 		"feature_constructs": strconv.FormatBool(r.FormValue("feature_constructs") == "true"),
 		"feature_cli":        strconv.FormatBool(r.FormValue("feature_cli") == "true"),
@@ -700,5 +701,16 @@ func (h *AdminHandler) HandleSSELogs(w http.ResponseWriter, r *http.Request) {
 			_, _ = fmt.Fprintf(w, "event: log\ndata: %s\n\n", b)
 			flusher.Flush()
 		}
+	}
+}
+
+func normalizeBackgroundMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "static":
+		return "static"
+	case "off":
+		return "off"
+	default:
+		return "generative"
 	}
 }

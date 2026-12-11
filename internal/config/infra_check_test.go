@@ -48,6 +48,13 @@ func TestInfraComposeAndCaddyHardening(t *testing.T) {
 	if !strings.Contains(cfIPs, "(cloudflare_ips)") || !strings.Contains(cfIPs, "remote_ip ") {
 		t.Error("deploy/cloudflare-ips.caddy must define (cloudflare_ips) remote_ip snippet")
 	}
+
+	qsCompose := repoFile(t, "docker-compose.quickstart.yml")
+	for _, want := range []string{"ghcr.io/xc01q/simplecms:latest", "127.0.0.1:8080:8080", "/api/health"} {
+		if !strings.Contains(qsCompose, want) {
+			t.Errorf("docker-compose.quickstart.yml missing %q", want)
+		}
+	}
 }
 
 func TestEveryEnvVarDocumentedInExample(t *testing.T) {
@@ -85,33 +92,54 @@ func TestEveryEnvVarDocumentedInExample(t *testing.T) {
 }
 
 func TestDocsLinksAndEnvParity(t *testing.T) {
-	docFiles := []string{"README.md", "README.ru.md", "docs/CLOUDFLARE.md", "docs/HIDE-ORIGIN-IP.md"}
-	linkRe := regexp.MustCompile(`\[[^\]]*\]\(([^)]+)\)`)
+	langs := []string{"en", "ru", "fr", "es", "de", "uk", "ja"}
+	docNames := []string{"README.md", "QUICKSTART.md", "CLOUDFLARE.md", "HIDE-ORIGIN-IP.md", "SEO.md", "CONFIGURATION.md", "TROUBLESHOOTING.md"}
+	docFiles := []string{"README.md", "docs/i18n/GLOSSARY.md", "docs/i18n/README.md"}
+	for _, lang := range langs {
+		for _, name := range docNames {
+			docFiles = append(docFiles, filepath.ToSlash(filepath.Join("docs", lang, name)))
+		}
+	}
+
+	linkRe := regexp.MustCompile(`\[[^\]]*\]\(([^)\s]+)\)`)
 	for _, rel := range docFiles {
 		content := repoFile(t, rel)
 		dir := filepath.Dir(filepath.Join("..", "..", rel))
-		for _, m := range linkRe.FindAllStringSubmatch(content, -1) {
-			target := m[1]
-			if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") ||
-				strings.HasPrefix(target, "mailto:") || strings.HasPrefix(target, "#") {
+		inFence := false
+		for _, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
+			if strings.HasPrefix(line, "```") {
+				inFence = !inFence
 				continue
 			}
-			pathOnly := strings.SplitN(target, "#", 2)[0]
-			if pathOnly == "" {
+			if inFence {
 				continue
 			}
-			resolved := filepath.Join(dir, filepath.FromSlash(pathOnly))
-			if _, err := os.Stat(resolved); err != nil {
-				t.Errorf("broken relative link in %s: %q -> %v", rel, target, err)
+			for _, m := range linkRe.FindAllStringSubmatch(line, -1) {
+				target := m[1]
+				if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") ||
+					strings.HasPrefix(target, "mailto:") || strings.HasPrefix(target, "#") {
+					continue
+				}
+				pathOnly := strings.SplitN(target, "#", 2)[0]
+				if pathOnly == "" {
+					continue
+				}
+				resolved := filepath.Join(dir, filepath.FromSlash(pathOnly))
+				if _, err := os.Stat(resolved); err != nil {
+					t.Errorf("broken relative link in %s: %q -> %v", rel, target, err)
+				}
 			}
 		}
 	}
 
 	cfgSrc := repoFile(t, "internal/config/config.go")
 	envRe := regexp.MustCompile(`"(SIMPLECMS_[A-Z0-9_]+)"`)
-	readme := repoFile(t, "README.md")
-	readmeRU := repoFile(t, "README.ru.md")
 	envEx := repoFile(t, ".env.example")
+	configDocs := make(map[string]string, len(langs))
+	for _, lang := range langs {
+		p := filepath.ToSlash(filepath.Join("docs", lang, "CONFIGURATION.md"))
+		configDocs[p] = repoFile(t, p)
+	}
 
 	seen := map[string]bool{}
 	for _, m := range envRe.FindAllStringSubmatch(cfgSrc, -1) {
@@ -124,11 +152,10 @@ func TestDocsLinksAndEnvParity(t *testing.T) {
 		if !strings.Contains(envEx, k+"=") {
 			t.Errorf("env var %s missing from .env.example", k)
 		}
-		if !strings.Contains(readme, k) {
-			t.Errorf("env var %s missing from README.md", k)
-		}
-		if !strings.Contains(readmeRU, k) {
-			t.Errorf("env var %s missing from README.ru.md", k)
+		for docPath, body := range configDocs {
+			if !strings.Contains(body, k) {
+				t.Errorf("env var %s missing from %s", k, docPath)
+			}
 		}
 	}
 }

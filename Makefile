@@ -1,4 +1,4 @@
-.PHONY: dev build test test-race vet lint sec-check scripts-check tools ci docker-up docker-down clean
+.PHONY: dev build quickstart test test-race vet lint sec-check scripts-check tools ci docker-up docker-down clean
 
 GOLANGCI_LINT_VERSION := v2.15.0
 GOVULNCHECK_VERSION   := v1.10.0
@@ -15,6 +15,9 @@ dev:
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(BINARY) ./cmd/simplecms
+
+quickstart: build
+	@bash -c 'set -euo pipefail; secret="$${SIMPLECMS_SECRET:-}"; if [ -z "$$secret" ]; then secret=$$(openssl rand -hex 24 2>/dev/null || printf "local-quickstart-dev-secret-change-me-123456"); fi; echo "SimpleCMS quickstart listening at http://127.0.0.1:8080 (open /setup)"; SIMPLECMS_SECRET="$$secret" SIMPLECMS_ADDR=127.0.0.1:8080 SIMPLECMS_BASE_URL=http://127.0.0.1:8080 SIMPLECMS_SECURE_COOKIES=false SIMPLECMS_CF_MODE=off SIMPLECMS_CF_ORIGIN_LOCK=false ./$(BINARY)'
 
 vet:
 	go vet ./...

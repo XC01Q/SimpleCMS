@@ -1,0 +1,60 @@
+[English](../en/CONFIGURATION.md) | [Русский](../ru/CONFIGURATION.md) | [Français](../fr/CONFIGURATION.md) | [Español](../es/CONFIGURATION.md) | [Deutsch](../de/CONFIGURATION.md) | [Українська](../uk/CONFIGURATION.md) | [日本語](../ja/CONFIGURATION.md)
+
+# Référence de configuration
+
+SimpleCMS se configure via des variables d'environnement (fichier `.env` avec Docker Compose ou shell) pour l'infrastructure, et via SQLite (`/setup` puis `<ADMIN_PATH>/settings`) pour les réglages éditoriaux et visuels.
+
+## 1. Variables d'environnement
+
+| Variable | Défaut | Rôle |
+| :--- | :--- | :--- |
+| `SIMPLECMS_ADDR` | `:8080` | Adresse d'écoute HTTP (`127.0.0.1:8080` conseillé hors réseau Docker). |
+| `SIMPLECMS_DB_PATH` | `./data/simplecms.db` | Chemin de la base SQLite WAL (`/data/simplecms.db` dans le conteneur). |
+| `SIMPLECMS_MEDIA_DIR` | `./data/media` | Dossier de stockage des médias téléversés et tramés. |
+| `SIMPLECMS_BASE_URL` | `http://localhost:8080` | Origine canonique publique utilisée pour OpenGraph, Sitemap, RSS, IndexNow et redirections. |
+| `SIMPLECMS_SECRET` | `""` | **Requis en production** (16 car. min.) : dérive les clés HMAC cookies/CSRF, AES-256-GCM (HKDF) en base et `X-Origin-Auth`. Éphémère par démarrage si absent. |
+| `SIMPLECMS_SECURE_COOKIES` | `true` | Active l'attribut `Secure` sur les cookies auth/CSRF (`false` uniquement pour tests locaux `http://`). |
+| `SIMPLECMS_ADMIN_PATH` | `/_sysadmin` | Préfixe personnalisé de l'administration (l'ancien `/_sysadmin` renvoie `404`). |
+| `SIMPLECMS_METRICS_TOKEN` | `""` | Jeton Bearer autorisant `GET /metrics` au format Prometheus (`404` si vide). |
+| `SIMPLECMS_HEALTHCHECK_INTERVAL` | `300s` | Intervalle des sondes d'état des Constructs (`<= 0` désactive le planificateur). |
+| `SIMPLECMS_DISABLE_HEALTHCHECKS` | `false` | Mettre à `true` pour empêcher toute requête sortante de contrôle IP. |
+| `SIMPLECMS_CF_MODE` | `off` | Mode Cloudflare : `off`, `proxy` ou `tunnel`. |
+| `SIMPLECMS_CF_ORIGIN_LOCK` | `false` | Coupe les requêtes directes non fiables à `true` (`Hijack+Close` hors mode `off`). |
+| `SIMPLECMS_ORIGIN_AUTH_TOKEN` | `""` | Secret HKDF partagé vérifié en temps constant sur `X-Origin-Auth` (`simplecms origin-auth-token`). |
+| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16` | Plages CIDR de confiance autorisées à transmettre `CF-Connecting-IP` ou `X-Origin-Auth`. |
+| `SIMPLECMS_TURNSTILE_SITEKEY` | `""` | Surcharge d'environnement pour la clé publique Cloudflare Turnstile (prioritaire sur la base). |
+| `SIMPLECMS_TURNSTILE_SECRET` | `""` | Surcharge d'environnement pour le secret `siteverify` Turnstile (jamais exposé). |
+| `CLOUDFLARE_TUNNEL_TOKEN` | `""` | Jeton Zero Trust Tunnel utilisé par `cloudflared` sous `--profile tunnel`. |
+| `SIMPLECMS_DOMAIN` | `localhost` | Domaine interpolé par `Caddyfile` et `Caddyfile.cloudflare`. |
+| `CADDYFILE` | `./Caddyfile` | Configuration Caddy montée par `--profile caddy` (`./Caddyfile` ou `./Caddyfile.cloudflare`). |
+| `SIMPLECMS_AUTO_SETUP` | `false` | Active l'installation automatique sans interface sur base vierge. |
+| `SIMPLECMS_ADMIN_USER` | `""` | Nom d'utilisateur administrateur initial pour `SIMPLECMS_AUTO_SETUP=true`. |
+| `SIMPLECMS_ADMIN_PASS` | `""` | Mot de passe administrateur initial (>= 10 car.) pour `SIMPLECMS_AUTO_SETUP=true`. |
+| `SIMPLECMS_SITE_NAME` | `""` | Titre initial du site défini lors de l'auto-installation. |
+
+> **Modèle de référence :** gardez `.env` aligné avec [`.env.example`](../../.env.example).
+
+## 2. Paramètres d'exécution et indicateurs de modules
+
+Définis dans `/setup` et modifiables en direct dans `<ADMIN_PATH>/settings` :
+
+- **Identité du nœud :** titre du site, sous-titre, domaine, langue par défaut (`en`, `ru`, `fr`, `es`, `de`, `uk`, `ja`).
+- **Profil propriétaire :** nom/pseudo, stack, bio, avatar (avec option tramage 1-bit Floyd-Steinberg) et bannière.
+- **Apparence par défaut :** thème (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), mode de fond Canvas 2D (`generative`, `static`, `off`) et animations.
+- **Modules :** activation indépendante de `DATALOGS`, `CONSTRUCTS`, terminal `CLI`, `TELEMETRY` HUD et `ANALYTICS` sans cookie.
+- **SEO et OPSEC :** affichage de `meta generator`, modèle de titre, méta-description/OG par défaut, codes de vérification, `index_site`, `llms_txt_enabled`, `security_contact` et clé `indexnow_key`.
+
+## 3. Sous-commandes du binaire et cibles Makefile
+
+```bash
+# Compute Caddy/SimpleCMS X-Origin-Auth token from SIMPLECMS_SECRET
+./simplecms origin-auth-token
+
+# Emergency Turnstile recovery against the local SQLite database
+./simplecms turnstile disable
+
+# Local quickstart, shell/docs/i18n checks, and full CI suite
+make quickstart
+make scripts-check
+make ci
+```

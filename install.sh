@@ -80,8 +80,9 @@ cat <<'EOF'
 [ ] 4. Run ./scripts/check-origin.sh --ip=<YOUR_ORIGIN_IP> --domain=<YOUR_DOMAIN> from another host
 
 Docs:
-- docs/CLOUDFLARE.md
-- docs/HIDE-ORIGIN-IP.md
+- docs/en/QUICKSTART.md
+- docs/en/CLOUDFLARE.md
+- docs/en/HIDE-ORIGIN-IP.md
 EOF
 
 if [ -t 0 ] && [ "$MODE" != "caddy" ]; then

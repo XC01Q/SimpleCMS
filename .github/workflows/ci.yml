@@ -172,6 +172,7 @@ jobs:
           echo "CLOUDFLARE_TUNNEL_TOKEN=ci-dummy-tunnel-token" >> .env
           docker compose --profile caddy config -q
           docker compose --profile tunnel config -q
+          docker compose -f docker-compose.quickstart.yml config -q
           if docker compose --profile tunnel config | grep -q 'published:'; then
             echo "ERROR: tunnel profile must NOT publish any host ports!" >&2
             exit 1

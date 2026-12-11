@@ -1,0 +1,34 @@
+services:
+  simplecms:
+    image: ghcr.io/xc01q/simplecms:latest
+    container_name: simplecms-quickstart
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SIMPLECMS_ADDR: ":8080"
+      SIMPLECMS_DB_PATH: "/data/simplecms.db"
+      SIMPLECMS_MEDIA_DIR: "/data/media"
+      SIMPLECMS_BASE_URL: "http://127.0.0.1:8080"
+      SIMPLECMS_SECURE_COOKIES: "false"
+      SIMPLECMS_CF_MODE: "off"
+      SIMPLECMS_CF_ORIGIN_LOCK: "false"
+      SIMPLECMS_SECRET: "${SIMPLECMS_SECRET:-local-quickstart-dev-secret-change-me}"
+    volumes:
+      - simplecms_quickstart_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  simplecms_quickstart_data:

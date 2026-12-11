@@ -1,0 +1,60 @@
+[English](../en/CONFIGURATION.md) | [Русский](../ru/CONFIGURATION.md) | [Français](../fr/CONFIGURATION.md) | [Español](../es/CONFIGURATION.md) | [Deutsch](../de/CONFIGURATION.md) | [Українська](../uk/CONFIGURATION.md) | [日本語](../ja/CONFIGURATION.md)
+
+# 設定リファレンス
+
+SimpleCMS はインフラ構成を環境変数（Docker Compose の `.env` またはシェル環境）で受け取り、記事・外観設定を `/setup` および `<ADMIN_PATH>/settings` 経由で SQLite に保存します。
+
+## 1. 環境変数一覧
+
+| 変数名 | 既定値 | 説明 |
+| :--- | :--- | :--- |
+| `SIMPLECMS_ADDR` | `:8080` | HTTP 待受アドレス（コンテナブリッジ外では `127.0.0.1:8080` 推奨）。 |
+| `SIMPLECMS_DB_PATH` | `./data/simplecms.db` | SQLite WAL データベースファイルパス（コンテナ内は `/data/simplecms.db`）。 |
+| `SIMPLECMS_MEDIA_DIR` | `./data/media` | アップロード画像・ディザ変換済みメディア保存ディレクトリ。 |
+| `SIMPLECMS_BASE_URL` | `http://localhost:8080` | OpenGraph・Sitemap・RSS・IndexNow・リダイレクト用の正規公開オリジン。 |
+| `SIMPLECMS_SECRET` | `""` | **本番環境で必須**（16 文字以上）：Cookie/CSRF HMAC 鍵、DB 暗号化用 AES-256-GCM 鍵（HKDF）、`X-Origin-Auth` を導出。未指定時は起動ごと一時生成。 |
+| `SIMPLECMS_SECURE_COOKIES` | `true` | 認証・CSRF Cookie に `Secure` 属性を付与（ローカル `http://` 検証時のみ `false`）。 |
+| `SIMPLECMS_ADMIN_PATH` | `/_sysadmin` | 管理コンソールのカスタムプレフィックス（変更時、旧 `/_sysadmin` は `404`）。 |
+| `SIMPLECMS_METRICS_TOKEN` | `""` | Prometheus 形式 `GET /metrics` を有効化する Bearer トークン（空なら `404`）。 |
+| `SIMPLECMS_HEALTHCHECK_INTERVAL` | `300s` | Construct ヘルスチェック URL 巡回ワーカーの間隔（`<= 0` で停止）。 |
+| `SIMPLECMS_DISABLE_HEALTHCHECKS` | `false` | `true` にするとサーバー IP 漏洩防止のため外向きプローブ送信を完全停止。 |
+| `SIMPLECMS_CF_MODE` | `off` | Cloudflare 連携モード：`off`、`proxy`、`tunnel`。 |
+| `SIMPLECMS_CF_ORIGIN_LOCK` | `false` | `true` で直接アクセスを拒否（`off` 以外で `Hijack+Close`）。 |
+| `SIMPLECMS_ORIGIN_AUTH_TOKEN` | `""` | `X-Origin-Auth` を定数時間検証するための共有 HKDF トークン（`simplecms origin-auth-token` で出力）。 |
+| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16` | `CF-Connecting-IP` と `X-Origin-Auth` 転送を信頼するプロキシ/Docker CIDR。 |
+| `SIMPLECMS_TURNSTILE_SITEKEY` | `""` | Cloudflare Turnstile サイトキーの環境変数上書き（DB 設定より優先）。 |
+| `SIMPLECMS_TURNSTILE_SECRET` | `""` | Turnstile `siteverify` シークレットの環境変数上書き（HTML/ログ/エクスポートへ非露出）。 |
+| `CLOUDFLARE_TUNNEL_TOKEN` | `""` | `--profile tunnel` の `cloudflared` サービスが使用する Zero Trust Tunnel トークン。 |
+| `SIMPLECMS_DOMAIN` | `localhost` | `Caddyfile` および `Caddyfile.cloudflare` で展開されるドメイン。 |
+| `CADDYFILE` | `./Caddyfile` | `--profile caddy` でマウントする Caddy 設定（`./Caddyfile` または `./Caddyfile.cloudflare`）。 |
+| `SIMPLECMS_AUTO_SETUP` | `false` | 初期 DB 起動時の対話なし自動セットアップを有効化。 |
+| `SIMPLECMS_ADMIN_USER` | `""` | `SIMPLECMS_AUTO_SETUP=true` 時の初期管理者ユーザー名。 |
+| `SIMPLECMS_ADMIN_PASS` | `""` | `SIMPLECMS_AUTO_SETUP=true` 時の初期管理者パスワード（10 文字以上）。 |
+| `SIMPLECMS_SITE_NAME` | `""` | 自動セットアップ時の初期サイト名。 |
+
+> **テンプレート基準：** `.env` は常に [`.env.example`](../../.env.example) と一致させてください。
+
+## 2. ランタイム設定と機能フラグ
+
+`/setup` で設定し、`<ADMIN_PATH>/settings` からいつでも変更できます：
+
+- **ノード情報：** サイト名、サブタイトル、ドメイン、既定言語（`en`、`ru`、`fr`、`es`、`de`、`uk`、`ja`）。
+- **所有者プロフィール：** 名前/ハンドル、ロール/技術スタック、自己紹介、アバター（1-bit ディザ Floyd-Steinberg 対応）、バナー画像。
+- **外観の既定値：** テーマ（`gnome-dark`、`blueprint-cyan`、`gits-phosphor`、`dedsec-crimson`、`night-city`）、Canvas 2D 背景モード（`generative`、`static`、`off`）、アニメーション設定。
+- **モジュール：** `DATALOGS`、`CONSTRUCTS`、端末 `CLI`、HUD `TELEMETRY`、Cookie 不要 `ANALYTICS` の有効/無効。
+- **SEO と OPSEC：** `meta generator` 表示、タイトルテンプレート、既定説明文/OG 画像、認証コード、`index_site`、`llms_txt_enabled`、`security_contact`、`indexnow_key`。
+
+## 3. バイナリサブコマンドと Makefile ターゲット
+
+```bash
+# Compute Caddy/SimpleCMS X-Origin-Auth token from SIMPLECMS_SECRET
+./simplecms origin-auth-token
+
+# Emergency Turnstile recovery against the local SQLite database
+./simplecms turnstile disable
+
+# Local quickstart, shell/docs/i18n checks, and full CI suite
+make quickstart
+make scripts-check
+make ci
+```

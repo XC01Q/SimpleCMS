@@ -279,7 +279,6 @@ func (s *Server) registerRoutes() {
 	publicH.SetSEO(s.ogGen, s.notFoundTrack, s.seoH)
 	publicH.SetAdminPath(adminPath)
 	s.publicH = publicH
-	s.mux.HandleFunc("GET /constructs", publicH.HandleConstructs)
 	s.mux.HandleFunc("GET /lang/{code}", publicH.HandleLangSwitch)
 	s.mux.HandleFunc("POST /lang/{code}", publicH.HandleLangSwitch)
 	for _, opt := range i18n.SupportedLanguages {
@@ -314,11 +313,6 @@ func (s *Server) registerRoutes() {
 	)
 	adminH.SetAdminPath(adminPath)
 	s.adminH = adminH
-
-	s.mux.Handle("GET "+adminPath+"/constructs", adminH.RequireAuth(http.HandlerFunc(adminH.HandleConstructs)))
-	s.mux.Handle("POST "+adminPath+"/constructs/save", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleConstructSave))))
-	s.mux.Handle("POST "+adminPath+"/constructs/{id}/probe", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleConstructProbe))))
-	s.mux.Handle("POST "+adminPath+"/constructs/{id}/delete", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleConstructDelete))))
 
 	// Cloudflare & Turnstile Control Center
 	cfLimiter := auth.NewRateLimiter(2.0, 15)
@@ -401,17 +395,6 @@ func (s *Server) StartBackgroundWorkers(ctx context.Context) error {
 	}
 	if s.collector != nil {
 		s.collector.StartPublisher(ctx, 5*time.Second)
-	}
-	if s.constructSvc != nil && !s.cfg.DisableHealthchecks {
-		hcEnabled := true
-		if s.settingsRepo != nil {
-			if v, err := s.settingsRepo.Get(ctx, "feature_healthchecks"); err == nil && v == "false" {
-				hcEnabled = false
-			}
-		}
-		if hcEnabled {
-			s.constructSvc.StartHealthcheckWorker(ctx, s.cfg.HealthcheckInterval)
-		}
 	}
 	if s.registry != nil {
 		if err := s.registry.StartJobs(ctx); err != nil {

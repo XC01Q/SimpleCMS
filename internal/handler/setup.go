@@ -9,6 +9,7 @@ import (
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/i18n"
+	"github.com/simplecms/simplecms/internal/module"
 	"github.com/simplecms/simplecms/internal/turnstile"
 )
 
@@ -19,6 +20,7 @@ type SetupHandler struct {
 	media     *cms.MediaService
 	csrf      *auth.CSRFManager
 	turnstile *turnstile.Service
+	registry  *module.Registry
 }
 
 // NewSetupHandler creates a SetupHandler.
@@ -30,6 +32,11 @@ func NewSetupHandler(renderer *TemplateRenderer, setup *cms.SetupService, media 
 		csrf:      csrf,
 		turnstile: ts,
 	}
+}
+
+// SetRegistry attaches the module registry so /setup applies selected presets immediately.
+func (h *SetupHandler) SetRegistry(reg *module.Registry) {
+	h.registry = reg
 }
 
 // HandleGet renders the setup wizard form with a signed CSRF token.
@@ -56,6 +63,8 @@ func (h *SetupHandler) HandleGet(w http.ResponseWriter, r *http.Request) {
 		DefaultTheme:       "gnome-dark",
 		DefaultAnimations:  "on",
 		DefaultBackground:  "generative",
+		ModI18n:            true,
+		ModBackground:      true,
 	}
 	if h.turnstile != nil {
 		tsCfg := h.turnstile.PublicConfig(r.Context(), "setup")
@@ -65,6 +74,11 @@ func (h *SetupHandler) HandleGet(w http.ResponseWriter, r *http.Request) {
 		sc.TurnstileWidgetMode = tsCfg.WidgetMode
 	}
 
+	defPreset := module.DefaultPreset
+	if h.registry != nil {
+		defPreset = h.registry.ActivePreset()
+	}
+
 	data := PageViewData{
 		SiteContext:     sc,
 		PageTitle:       "Setup Wizard",
@@ -72,9 +86,15 @@ func (h *SetupHandler) HandleGet(w http.ResponseWriter, r *http.Request) {
 		IsSetupPage:     true,
 		CSRFToken:       tok,
 		Form: cms.SetupInput{
-			SiteLang:     uiLang,
-			AdminLang:    uiLang,
-			DefaultTheme: "gnome-dark",
+			SiteLang:          uiLang,
+			AdminLang:         uiLang,
+			DefaultTheme:      "gnome-dark",
+			Preset:            defPreset,
+			FeatureDatalogs:   true,
+			FeatureConstructs: true,
+			FeatureCLI:        true,
+			FeatureTelemetry:  true,
+			FeatureAnalytics:  true,
 		},
 	}
 	h.renderer.RenderPage(w, http.StatusOK, "setup.html", data)
@@ -108,11 +128,27 @@ func (h *SetupHandler) HandlePost(w http.ResponseWriter, r *http.Request) {
 		OwnerBio:          r.FormValue("owner_bio"),
 		AdminUser:         r.FormValue("admin_user"),
 		AdminPass:         r.FormValue("admin_pass"),
+		Preset:            strings.TrimSpace(r.FormValue("preset")),
 		FeatureDatalogs:   r.FormValue("feature_datalogs") == "true",
 		FeatureConstructs: r.FormValue("feature_constructs") == "true",
 		FeatureCLI:        r.FormValue("feature_cli") == "true",
 		FeatureTelemetry:  r.FormValue("feature_telemetry") == "true",
 		FeatureAnalytics:  r.FormValue("feature_analytics") == "true",
+	}
+	if input.Preset != "" && h.registry != nil {
+		if p, ok := module.GetPreset(input.Preset); ok {
+			has := func(target string) bool {
+				for _, id := range p.Modules {
+					if id == target {
+						return true
+					}
+				}
+				return false
+			}
+			input.FeatureDatalogs = has("datalogs")
+			input.FeatureConstructs = has("constructs")
+			input.FeatureAnalytics = has("analytics")
+		}
 	}
 
 	// Optional avatar upload with optional Floyd-Steinberg dithering
@@ -145,6 +181,17 @@ func (h *SetupHandler) HandlePost(w http.ResponseWriter, r *http.Request) {
 		}
 		h.renderError(w, r, input, err.Error())
 		return
+	}
+	if h.registry != nil {
+		if input.Preset != "" {
+			_ = h.registry.ApplyPreset(r.Context(), input.Preset)
+		} else {
+			_ = h.registry.SyncModuleStates(r.Context(), map[string]bool{
+				"datalogs":   input.FeatureDatalogs,
+				"constructs": input.FeatureConstructs,
+				"analytics":  input.FeatureAnalytics,
+			})
+		}
 	}
 
 	http.Redirect(w, r, "/", http.StatusSeeOther)

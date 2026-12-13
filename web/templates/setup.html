@@ -107,6 +107,22 @@
       </div>
 
       <div class="subpanel" style="margin-bottom:1rem;">
+        <div class="subpanel-header mono">{{T .Lang "setup.sec_preset"}}</div>
+        <div class="subpanel-body form-grid">
+          <div class="field full">
+            <label for="setup_preset">{{T .Lang "setup.preset_label"}}</label>
+            <select id="setup_preset" name="preset">
+              <option value="minimal" {{if eq .Form.Preset "minimal"}}selected{{end}}>{{T .Lang "setup.preset_minimal"}}</option>
+              <option value="blog" {{if or (eq .Form.Preset "") (eq .Form.Preset "blog")}}selected{{end}}>{{T .Lang "setup.preset_blog"}}</option>
+              <option value="community" {{if eq .Form.Preset "community"}}selected{{end}}>{{T .Lang "setup.preset_community"}}</option>
+              <option value="full" {{if eq .Form.Preset "full"}}selected{{end}}>{{T .Lang "setup.preset_full"}}</option>
+            </select>
+            <div class="kv-key" style="font-size:0.82rem; margin-top:0.35rem;">{{T .Lang "setup.preset_hint"}}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="subpanel" style="margin-bottom:1rem;">
         <div class="subpanel-header mono">{{T .Lang "setup.sec4"}}</div>
         <div class="subpanel-body checkbox-row">
           <label class="check-pill"><input type="checkbox" name="feature_datalogs" value="true" checked><span>{{T .Lang "setup.feat_datalogs"}}</span></label>

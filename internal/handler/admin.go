@@ -18,6 +18,7 @@ import (
 	"github.com/simplecms/simplecms/internal/eventbus"
 	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
+	"github.com/simplecms/simplecms/internal/module"
 	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/internal/turnstile"
 )
@@ -47,6 +48,8 @@ type AdminHandler struct {
 	turnstile  *turnstile.Service
 	indexNow   *seo.IndexNowService
 	cfPurgeFn  func(ctx context.Context, urls []string)
+	registry   *module.Registry
+	modCheck   func(string) bool
 	adminPath  string
 }
 
@@ -144,6 +147,7 @@ func currentSession(r *http.Request) (*domain.Session, *domain.User) {
 func (h *AdminHandler) baseData(r *http.Request, adminNav, pageTitle string) AdminViewData {
 	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
+	ApplyModuleChecker(&sc, h.modCheck)
 	sess, user := currentSession(r)
 	var csrfTok, username string
 	if sess != nil {
@@ -170,6 +174,14 @@ func (h *AdminHandler) SetSEO(indexNow *seo.IndexNowService, cfPurgeFn func(ctx 
 	h.cfPurgeFn = cfPurgeFn
 }
 
+// SetModuleRegistry attaches the module registry for grouped settings and nav visibility.
+func (h *AdminHandler) SetModuleRegistry(reg *module.Registry) {
+	h.registry = reg
+	if reg != nil {
+		h.modCheck = reg.IsEnabled
+	}
+}
+
 // HandleLoginGet renders the admin login gate.
 func (h *AdminHandler) HandleLoginGet(w http.ResponseWriter, r *http.Request) {
 	if _, _, err := h.authMgr.Authenticate(r); err == nil {
@@ -189,6 +201,7 @@ func (h *AdminHandler) HandleLoginGet(w http.ResponseWriter, r *http.Request) {
 
 	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
+	ApplyModuleChecker(&sc, h.modCheck)
 	if h.turnstile != nil {
 		tsCfg := h.turnstile.PublicConfig(r.Context(), "login")
 		sc.TurnstileAnyEnabled = h.turnstile.IsAnyEnabled(r.Context())
@@ -242,6 +255,7 @@ func (h *AdminHandler) renderLoginError(w http.ResponseWriter, r *http.Request, 
 	_ = h.csrfMgr.SetFormCookie(r.Context(), w, tok)
 	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
+	ApplyModuleChecker(&sc, h.modCheck)
 	if h.turnstile != nil {
 		tsCfg := h.turnstile.PublicConfig(r.Context(), "login")
 		sc.TurnstileAnyEnabled = h.turnstile.IsAnyEnabled(r.Context())
@@ -611,14 +625,48 @@ func (h *AdminHandler) HandleMediaDelete(w http.ResponseWriter, r *http.Request)
 	http.Redirect(w, r, h.adminBase()+"/media", http.StatusSeeOther)
 }
 
-// HandleSettingsGet renders the runtime settings editor.
+// HandleSettingsGet renders the runtime settings editor grouped by module.
 func (h *AdminHandler) HandleSettingsGet(w http.ResponseWriter, r *http.Request) {
 	data := h.baseData(r, "settings", "03 // RUNTIME_SETTINGS")
 	data.Settings, _ = h.settings.GetAll(r.Context())
+	data.ExtraSettingModules = h.extraSettingGroups(r.Context())
 	if r.URL.Query().Get("saved") == "1" {
 		data.Success = i18n.T(data.Lang, "admin.settings.saved")
 	}
 	h.renderer.RenderPage(w, http.StatusOK, "admin_settings.html", data)
+}
+
+func (h *AdminHandler) extraSettingGroups(ctx context.Context) []DynamicSettingGroup {
+	if h.registry == nil {
+		return nil
+	}
+	builtin := map[string]bool{
+		"core": true, "datalogs": true, "constructs": true,
+		"analytics": true, "seo": true, "cloudflare": true,
+		"i18n": true, "background": true,
+	}
+	grouped := h.registry.AllSettings()
+	var groups []DynamicSettingGroup
+	for _, mod := range h.registry.ResolvedModules() {
+		id := mod.ID()
+		if builtin[id] || !h.registry.IsEnabled(id) {
+			continue
+		}
+		defs := grouped[id]
+		if len(defs) == 0 {
+			continue
+		}
+		var fields []DynamicSettingField
+		for _, def := range defs {
+			val := def.Default
+			if loaded, err := h.registry.LoadModuleSetting(ctx, def); err == nil {
+				val = loaded
+			}
+			fields = append(fields, DynamicSettingField{Def: def, Value: val})
+		}
+		groups = append(groups, DynamicSettingGroup{ModuleID: id, Fields: fields})
+	}
+	return groups
 }
 
 // HandleSettingsPost updates runtime site configuration and feature flags.
@@ -628,6 +676,7 @@ func (h *AdminHandler) HandleSettingsPost(w http.ResponseWriter, r *http.Request
 	if siteName == "" || !cms.IsValidTheme(theme) {
 		data := h.baseData(r, "settings", "03 // RUNTIME_SETTINGS")
 		data.Settings, _ = h.settings.GetAll(r.Context())
+		data.ExtraSettingModules = h.extraSettingGroups(r.Context())
 		data.Error = "Invalid site name or theme"
 		h.renderer.RenderPage(w, http.StatusUnprocessableEntity, "admin_settings.html", data)
 		return
@@ -638,22 +687,22 @@ func (h *AdminHandler) HandleSettingsPost(w http.ResponseWriter, r *http.Request
 
 	analyticsEnabled := r.FormValue("feature_analytics") == "true"
 	updates := map[string]string{
-		"site_name":          siteName,
-		"site_domain":        strings.TrimSpace(r.FormValue("site_domain")),
-		"site_subtitle":      strings.TrimSpace(r.FormValue("site_subtitle")),
-		"site_lang":          siteLang,
-		"admin_lang":         adminLang,
-		"owner_name":         strings.TrimSpace(r.FormValue("owner_name")),
-		"owner_role":         strings.TrimSpace(r.FormValue("owner_role")),
-		"owner_bio":          strings.TrimSpace(r.FormValue("owner_bio")),
-		"owner_avatar_id":    strings.TrimSpace(r.FormValue("owner_avatar_id")),
-		"owner_banner_id":    strings.TrimSpace(r.FormValue("owner_banner_id")),
+		"site_name":            siteName,
+		"site_domain":          strings.TrimSpace(r.FormValue("site_domain")),
+		"site_subtitle":        strings.TrimSpace(r.FormValue("site_subtitle")),
+		"site_lang":            siteLang,
+		"admin_lang":           adminLang,
+		"owner_name":           strings.TrimSpace(r.FormValue("owner_name")),
+		"owner_role":           strings.TrimSpace(r.FormValue("owner_role")),
+		"owner_bio":            strings.TrimSpace(r.FormValue("owner_bio")),
+		"owner_avatar_id":      strings.TrimSpace(r.FormValue("owner_avatar_id")),
+		"owner_banner_id":      strings.TrimSpace(r.FormValue("owner_banner_id")),
 		"default_theme":        theme,
 		"default_animations":   fallbackStr(strings.ToLower(strings.TrimSpace(r.FormValue("default_animations"))), "on"),
 		"default_background":   normalizeBackgroundMode(r.FormValue("default_background")),
-		"feature_datalogs":   strconv.FormatBool(r.FormValue("feature_datalogs") == "true"),
-		"feature_constructs": strconv.FormatBool(r.FormValue("feature_constructs") == "true"),
-		"feature_cli":        strconv.FormatBool(r.FormValue("feature_cli") == "true"),
+		"feature_datalogs":     strconv.FormatBool(r.FormValue("feature_datalogs") == "true"),
+		"feature_constructs":   strconv.FormatBool(r.FormValue("feature_constructs") == "true"),
+		"feature_cli":          strconv.FormatBool(r.FormValue("feature_cli") == "true"),
 		"feature_telemetry":    strconv.FormatBool(r.FormValue("feature_telemetry") == "true"),
 		"feature_analytics":    strconv.FormatBool(analyticsEnabled),
 		"feature_healthchecks": strconv.FormatBool(r.FormValue("feature_healthchecks") == "true"),
@@ -662,6 +711,16 @@ func (h *AdminHandler) HandleSettingsPost(w http.ResponseWriter, r *http.Request
 	if err := h.settings.SetMany(r.Context(), updates); err != nil {
 		http.Error(w, "Failed to save settings", http.StatusInternalServerError)
 		return
+	}
+	if h.registry != nil {
+		for _, grp := range h.extraSettingGroups(r.Context()) {
+			for _, f := range grp.Fields {
+				formKey := "mod_setting_" + f.Def.Key
+				if _, ok := r.Form[formKey]; ok {
+					_ = h.registry.SaveModuleSetting(r.Context(), f.Def, r.FormValue(formKey))
+				}
+			}
+		}
 	}
 	if h.tracker != nil {
 		h.tracker.SetEnabled(analyticsEnabled)

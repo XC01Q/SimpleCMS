@@ -42,6 +42,7 @@ type SetupInput struct {
 	SiteLang     string
 	AdminLang    string
 	DefaultTheme string
+	Preset       string
 
 	OwnerName     string
 	OwnerRole     string
@@ -140,6 +141,14 @@ func (s *SetupService) CompleteSetup(ctx context.Context, input SetupInput) erro
 	if input.DefaultTheme == "" {
 		input.DefaultTheme = "gnome-dark"
 	}
+	if input.Preset != "" {
+		input.Preset = strings.ToLower(strings.TrimSpace(input.Preset))
+		switch input.Preset {
+		case "minimal", "blog", "community", "full":
+		default:
+			return fmt.Errorf("%w: invalid preset %q", domain.ErrValidation, input.Preset)
+		}
+	}
 	if !IsValidTheme(input.DefaultTheme) {
 		return fmt.Errorf("%w: invalid theme %q", domain.ErrValidation, input.DefaultTheme)
 	}
@@ -184,6 +193,9 @@ func (s *SetupService) CompleteSetup(ctx context.Context, input SetupInput) erro
 		"feature_telemetry":  strconv.FormatBool(input.FeatureTelemetry),
 		"feature_analytics":  strconv.FormatBool(input.FeatureAnalytics),
 		"is_installed":       "true",
+	}
+	if input.Preset != "" {
+		settingsMap["active_preset"] = input.Preset
 	}
 
 	if err := s.settings.SetMany(ctx, settingsMap); err != nil {

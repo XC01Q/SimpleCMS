@@ -19,6 +19,7 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
+	"github.com/simplecms/simplecms/internal/module"
 	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/web"
 )
@@ -242,7 +243,14 @@ type SiteContext struct {
 	FeatureTelemetry   bool
 	FeatureAnalytics   bool
 	FeatureHealthchecks bool
-	AdminPath          string
+	ModDatalogs         bool
+	ModConstructs       bool
+	ModAnalytics        bool
+	ModSEO              bool
+	ModCloudflare       bool
+	ModI18n             bool
+	ModBackground       bool
+	AdminPath           string
 
 	TurnstileAnyEnabled bool
 	TurnstileEnabled    bool
@@ -369,9 +377,16 @@ func LoadSiteContextForRequest(
 		FeatureConstructs:  all["feature_constructs"] != "false",
 		FeatureCLI:         all["feature_cli"] != "false",
 		FeatureTelemetry:   all["feature_telemetry"] != "false",
-		FeatureAnalytics:   all["feature_analytics"] != "false",
+		FeatureAnalytics:    all["feature_analytics"] != "false",
 		FeatureHealthchecks: all["feature_healthchecks"] != "false",
-		AdminPath:          "/_sysadmin",
+		ModDatalogs:         all["feature_datalogs"] != "false",
+		ModConstructs:       all["feature_constructs"] != "false",
+		ModAnalytics:        all["feature_analytics"] != "false",
+		ModSEO:              true,
+		ModCloudflare:       true,
+		ModI18n:             true,
+		ModBackground:       true,
+		AdminPath:           "/_sysadmin",
 	}
 	if !cms.IsValidTheme(sc.DefaultTheme) {
 		sc.DefaultTheme = "gnome-dark"
@@ -410,6 +425,36 @@ func fallbackStr(v, def string) string {
 		return def
 	}
 	return v
+}
+
+// ApplyModuleChecker synchronizes SiteContext flags against the module registry's runtime state.
+func ApplyModuleChecker(sc *SiteContext, check func(string) bool) {
+	if sc == nil {
+		return
+	}
+	if check == nil {
+		sc.ModDatalogs = sc.FeatureDatalogs
+		sc.ModConstructs = sc.FeatureConstructs
+		sc.ModAnalytics = sc.FeatureAnalytics
+		sc.ModSEO = true
+		sc.ModCloudflare = true
+		sc.ModI18n = true
+		sc.ModBackground = true
+		return
+	}
+	sc.FeatureDatalogs = sc.FeatureDatalogs && check("datalogs")
+	sc.ModDatalogs = sc.FeatureDatalogs
+	sc.FeatureConstructs = sc.FeatureConstructs && check("constructs")
+	sc.ModConstructs = sc.FeatureConstructs
+	sc.FeatureAnalytics = sc.FeatureAnalytics && check("analytics")
+	sc.ModAnalytics = sc.FeatureAnalytics
+	sc.ModSEO = check("seo")
+	sc.ModCloudflare = check("cloudflare")
+	sc.ModI18n = check("i18n")
+	sc.ModBackground = check("background")
+	if !sc.ModBackground {
+		sc.DefaultBackground = "off"
+	}
 }
 
 // ConstructCard bundles a Construct with its resolved icon URL and latency sparkline values.
@@ -517,6 +562,26 @@ type AdminViewData struct {
 	MediaList     []domain.Media
 	Settings      map[string]string
 	AllowedThemes []string
+
+	// Module Control & Presets UI
+	ActivePreset        string
+	Presets             []module.PresetDef
+	ModuleStatuses      []module.ModuleStatus
+	ConfirmDisable      string
+	ConfirmDependents   []string
+	ExtraSettingModules []DynamicSettingGroup
+}
+
+// DynamicSettingField represents an extension module setting shown on the grouped Settings page.
+type DynamicSettingField struct {
+	Def   module.SettingDef
+	Value string
+}
+
+// DynamicSettingGroup groups non-core extension settings under their module ID.
+type DynamicSettingGroup struct {
+	ModuleID string
+	Fields   []DynamicSettingField
 }
 
 func translateCompat(lang, key string) string {

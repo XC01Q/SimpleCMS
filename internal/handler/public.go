@@ -32,6 +32,7 @@ type PublicHandler struct {
 	notFound   *seo.NotFoundTracker
 	seoH       *SEOHandler
 	adminPath  string
+	modCheck   func(string) bool
 }
 
 // NewPublicHandler creates a PublicHandler.
@@ -71,6 +72,11 @@ func (h *PublicHandler) SetAdminPath(p string) {
 	h.adminPath = p
 }
 
+// SetModuleChecker attaches the module enablement callback to filter nav and HUD items.
+func (h *PublicHandler) SetModuleChecker(fn func(string) bool) {
+	h.modCheck = fn
+}
+
 func (h *PublicHandler) adminBase() string {
 	if h.adminPath == "" {
 		return "/_sysadmin"
@@ -83,6 +89,7 @@ func (h *PublicHandler) siteContextWithSettings(r *http.Request) (SiteContext, s
 	forcedLang, _, _ := StripLangPrefix(r.URL.Path)
 	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, forcedLang, false)
 	sc.AdminPath = h.adminBase()
+	ApplyModuleChecker(&sc, h.modCheck)
 	if h.turnstile != nil {
 		cliTS := h.turnstile.PublicConfig(r.Context(), "cli")
 		sc.TurnstileAnyEnabled = h.turnstile.IsAnyEnabled(r.Context())

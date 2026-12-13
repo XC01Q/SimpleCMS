@@ -76,6 +76,7 @@ type CloudflareHandler struct {
 	turnstile  *turnstile.Service
 	apiBaseURL string
 	adminPath  string
+	modCheck   func(string) bool
 }
 
 // NewCloudflareHandler creates a CloudflareHandler.
@@ -113,6 +114,11 @@ func (h *CloudflareHandler) SetAdminPath(p string) {
 		p = "/_sysadmin"
 	}
 	h.adminPath = p
+}
+
+// SetModuleChecker attaches the module enablement callback for admin nav rendering.
+func (h *CloudflareHandler) SetModuleChecker(fn func(string) bool) {
+	h.modCheck = fn
 }
 
 func (h *CloudflareHandler) adminBase() string {
@@ -160,6 +166,7 @@ func (h *CloudflareHandler) buildViewData(r *http.Request) CloudflareViewData {
 	ctx := r.Context()
 	sc := LoadSiteContextForRequest(ctx, r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
+	ApplyModuleChecker(&sc, h.modCheck)
 	sess, user := currentSession(r)
 	var csrfTok, username string
 	if sess != nil {

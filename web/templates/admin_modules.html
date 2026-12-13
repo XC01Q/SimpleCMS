@@ -1,0 +1,133 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">{{T .Lang "admin.modules.title"}}</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  {{template "admin_nav" .}}
+
+  <div class="window-body">
+    <p class="kv-key" style="margin-top:0;">{{T .Lang "admin.modules.intro"}}</p>
+
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
+
+    {{if .ConfirmDisable}}
+    <div class="alert mono" style="margin-bottom:1rem;">
+      <div><strong>{{T .Lang "admin.modules.warn_dependents_title" "id" .ConfirmDisable}}</strong></div>
+      <div style="margin:0.4rem 0;">{{T .Lang "admin.modules.warn_dependents_list"}} <code>{{join .ConfirmDependents ", "}}</code></div>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-top:0.5rem;">
+        <form method="POST" action="{{.AdminPath}}/modules/toggle" style="margin:0;">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <input type="hidden" name="module_id" value="{{.ConfirmDisable}}">
+          <input type="hidden" name="action" value="disable">
+          <input type="hidden" name="confirm_cascade" value="true">
+          <button type="submit" class="btn btn-danger mono">{{T .Lang "admin.modules.confirm_cascade_btn"}}</button>
+        </form>
+        <a class="btn btn-secondary mono" href="{{.AdminPath}}/modules">{{T .Lang "admin.modules.cancel_btn"}}</a>
+      </div>
+    </div>
+    {{end}}
+
+    <div class="subpanel" style="margin-bottom:1.1rem;">
+      <div class="subpanel-header mono">{{T .Lang "admin.modules.presets_heading"}} ({{T .Lang "admin.modules.active_preset"}}: <code>{{.ActivePreset}}</code>)</div>
+      <div class="subpanel-body" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.75rem;">
+        {{range .Presets}}
+        <div class="card" style="padding:0.8rem; display:flex; flex-direction:column; justify-content:space-between; gap:0.55rem;">
+          <div>
+            <div class="mono" style="font-weight:700;">{{T $.Lang .LabelKey}} <code>({{.ID}})</code></div>
+            <div class="kv-key" style="font-size:0.84rem; margin-top:0.25rem;">{{T $.Lang .DescriptionKey}}</div>
+            <div class="mono" style="font-size:0.74rem; color:var(--text-muted); margin-top:0.4rem;">{{join .Modules ", "}}</div>
+          </div>
+          <form method="POST" action="{{$.AdminPath}}/modules/preset" style="margin:0;">
+            <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+            <input type="hidden" name="preset" value="{{.ID}}">
+            {{if eq $.ActivePreset .ID}}
+            <button type="button" class="btn btn-secondary mono" disabled>{{T $.Lang "admin.modules.preset_active_btn"}}</button>
+            {{else}}
+            <button type="submit" class="btn btn-primary mono">{{T $.Lang "admin.modules.preset_apply_btn"}}</button>
+            {{end}}
+          </form>
+        </div>
+        {{end}}
+      </div>
+    </div>
+
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "admin.modules.list_heading"}}</div>
+      <div class="subpanel-body" style="overflow-x:auto;">
+        <table class="data-table mono">
+          <thead>
+            <tr>
+              <th>{{T .Lang "admin.modules.col_id"}}</th>
+              <th>{{T .Lang "admin.modules.col_status"}}</th>
+              <th>{{T .Lang "admin.modules.col_schema"}}</th>
+              <th>{{T .Lang "admin.modules.col_deps"}}</th>
+              <th>{{T .Lang "admin.modules.col_docs"}}</th>
+              <th>{{T .Lang "admin.modules.col_action"}}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .ModuleStatuses}}
+            <tr>
+              <td>
+                <strong>{{.ID}}</strong>
+                <div class="kv-key" style="font-size:0.76rem;">v{{.Version}}</div>
+              </td>
+              <td>
+                {{if .Enabled}}
+                <span class="status-pill online">{{T $.Lang "admin.modules.status_enabled"}}</span>
+                {{else}}
+                <span class="status-pill sleeping">{{T $.Lang "admin.modules.status_disabled"}}</span>
+                {{end}}
+                {{if .HealthErr}}
+                <div class="alert" style="margin-top:0.3rem; padding:0.2rem 0.4rem; font-size:0.75rem;">{{.HealthErr}}</div>
+                {{end}}
+              </td>
+              <td>v{{.SchemaVersion}}</td>
+              <td>
+                {{if .Deps}}
+                <div>{{T $.Lang "admin.modules.deps_hard"}}: <code>{{join .Deps ", "}}</code></div>
+                {{else}}
+                <div class="kv-key">—</div>
+                {{end}}
+                {{if .OptionalDeps}}
+                <div class="kv-key" style="font-size:0.75rem;">{{T $.Lang "admin.modules.deps_opt"}}: {{join .OptionalDeps ", "}}</div>
+                {{end}}
+              </td>
+              <td>
+                <code>docs/{{$.Lang}}/modules/{{.ID}}.md</code>
+              </td>
+              <td>
+                {{if .CoreProtected}}
+                <span class="kv-key">{{T $.Lang "admin.modules.core_locked"}}</span>
+                {{else if .Enabled}}
+                <form method="POST" action="{{$.AdminPath}}/modules/toggle" style="margin:0;">
+                  <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="module_id" value="{{.ID}}">
+                  <input type="hidden" name="action" value="disable">
+                  <button type="submit" class="btn btn-secondary mono">{{T $.Lang "admin.modules.btn_disable"}}</button>
+                </form>
+                {{else}}
+                <form method="POST" action="{{$.AdminPath}}/modules/toggle" style="margin:0;">
+                  <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="module_id" value="{{.ID}}">
+                  <input type="hidden" name="action" value="enable">
+                  <button type="submit" class="btn btn-success mono">{{T $.Lang "admin.modules.btn_enable"}}</button>
+                </form>
+                {{end}}
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+{{end}}

@@ -43,6 +43,7 @@ type SEOAdminHandler struct {
 	seoPublic   *SEOHandler
 	cfHandler   *CloudflareHandler
 	adminPath   string
+	modCheck    func(string) bool
 }
 
 // NewSEOAdminHandler creates a SEOAdminHandler.
@@ -84,6 +85,11 @@ func (h *SEOAdminHandler) SetAdminPath(p string) {
 	h.adminPath = p
 }
 
+// SetModuleChecker attaches the module enablement callback for admin nav rendering.
+func (h *SEOAdminHandler) SetModuleChecker(fn func(string) bool) {
+	h.modCheck = fn
+}
+
 func (h *SEOAdminHandler) adminBase() string {
 	if h.adminPath == "" {
 		return "/_sysadmin"
@@ -115,6 +121,7 @@ func (h *SEOAdminHandler) buildViewData(r *http.Request) SEOAdminViewData {
 	ctx := r.Context()
 	sc := LoadSiteContextForRequest(ctx, r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
+	ApplyModuleChecker(&sc, h.modCheck)
 	all, _ := h.settings.GetAll(ctx)
 	gs := seo.LoadGlobalSettings(all)
 
@@ -514,6 +521,7 @@ func (h *SEOAdminHandler) HandlePreview(w http.ResponseWriter, r *http.Request) 
 	ctx := r.Context()
 	sc := LoadSiteContextForRequest(ctx, r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
+	ApplyModuleChecker(&sc, h.modCheck)
 	all, _ := h.settings.GetAll(ctx)
 	gs := seo.LoadGlobalSettings(all)
 	base := resolveBaseURL(r, sc.SiteDomain)

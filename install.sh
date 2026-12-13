@@ -2,9 +2,11 @@
 set -euo pipefail
 
 MODE=""
+PRESET=""
 for arg in "$@"; do
   case "$arg" in
     --mode=*) MODE="${arg#*=}" ;;
+    --preset=*) PRESET="${arg#*=}" ;;
   esac
 done
 
@@ -30,6 +32,29 @@ if [ -z "$MODE" ] && [ -t 0 ]; then
 fi
 MODE="${MODE:-caddy}"
 
+if [ -z "$PRESET" ] && [ -t 0 ]; then
+  echo "Select module preset:"
+  echo "  1) minimal   (core, datalogs, seo)"
+  echo "  2) blog      (minimal + constructs, analytics, i18n, background [static]) [default]"
+  echo "  3) community (blog + community modules when installed)"
+  echo "  4) full      (community + cloudflare + generative background)"
+  printf "Choice [1-4, default 2]: "
+  read -r pchoice || true
+  case "$pchoice" in
+    1|minimal) PRESET="minimal" ;;
+    3|community) PRESET="community" ;;
+    4|full) PRESET="full" ;;
+    *) PRESET="blog" ;;
+  esac
+fi
+if [ -z "$PRESET" ]; then
+  if [ "$MODE" = "proxy" ] || [ "$MODE" = "tunnel" ]; then
+    PRESET="full"
+  else
+    PRESET="blog"
+  fi
+fi
+
 if [ ! -f .env ]; then
   cp .env.example .env
   SECRET="$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
@@ -48,6 +73,8 @@ set_env() {
     printf '%s=%s\n' "$key" "$val" >> .env
   fi
 }
+
+set_env "SIMPLECMS_PRESET" "$PRESET"
 
 case "$MODE" in
   proxy)

@@ -29,6 +29,7 @@ type Deps struct {
 	SetupH       *handler.SetupHandler
 	PublicH      *handler.PublicHandler
 	AdminH       *handler.AdminHandler
+	ModulesH     *handler.ModulesAdminHandler
 	CLIH         *handler.CLIHandler
 	SSEH         *handler.SSEHandler
 	Turnstile    *turnstile.Service
@@ -158,6 +159,13 @@ func (m *Module) AdminRoutes(r module.Router) {
 	r.Handle("GET /settings", adm.RequireAuth(http.HandlerFunc(adm.HandleSettingsGet)))
 	r.Handle("POST /settings", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandleSettingsPost))))
 
+	if modH := m.deps.ModulesH; modH != nil {
+		modLimiter := auth.NewRateLimiter(2.0, 20)
+		r.Handle("GET /modules", adm.RequireAuth(http.HandlerFunc(modH.HandlePage)))
+		r.Handle("POST /modules/toggle", modLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(modH.HandleToggle)))))
+		r.Handle("POST /modules/preset", modLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(modH.HandlePreset)))))
+	}
+
 	r.Handle("GET /backup.zip", adm.RequireAuth(http.HandlerFunc(adm.HandleBackupZip)))
 	r.Handle("GET /export-md.zip", adm.RequireAuth(http.HandlerFunc(adm.HandleExportMarkdownZip)))
 	r.Handle("GET /sse/logs", adm.RequireAuth(http.HandlerFunc(adm.HandleSSELogs)))
@@ -169,6 +177,7 @@ func (m *Module) NavItems() []module.NavItem {
 		{ID: "admin", ModuleID: "core", Scope: module.NavScopePublic, LabelKey: "nav.admin", Path: "", Order: 90},
 		{ID: "dashboard", ModuleID: "core", Scope: module.NavScopeAdmin, LabelKey: "admin.nav.dashboard", Path: "", Order: 10},
 		{ID: "media", ModuleID: "core", Scope: module.NavScopeAdmin, LabelKey: "admin.nav.media", Path: "/media", Order: 40},
+		{ID: "modules", ModuleID: "core", Scope: module.NavScopeAdmin, LabelKey: "admin.nav.modules", Path: "/modules", Order: 45},
 		{ID: "settings", ModuleID: "core", Scope: module.NavScopeAdmin, LabelKey: "admin.nav.settings", Path: "/settings", Order: 50},
 	}
 }

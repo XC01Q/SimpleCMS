@@ -8,6 +8,7 @@ import (
 	"github.com/simplecms/simplecms/internal/cloudflare"
 	"github.com/simplecms/simplecms/internal/config"
 	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/handler"
 	"github.com/simplecms/simplecms/internal/module"
 	analyticsmod "github.com/simplecms/simplecms/internal/modules/analytics"
 	backgroundmod "github.com/simplecms/simplecms/internal/modules/background"
@@ -38,6 +39,13 @@ func (s *Server) setupModuleRegistry() {
 		Logger:   s.logger,
 	})
 
+	adminPath := config.NormalizeAdminPath(s.cfg.AdminPath)
+	var modulesAdminH *handler.ModulesAdminHandler
+	if s.db != nil && s.renderer != nil {
+		modulesAdminH = handler.NewModulesAdminHandler(s.renderer, reg, s.settingsRepo, s.auditRepo)
+		modulesAdminH.SetAdminPath(adminPath)
+	}
+
 	if err := reg.Register(coremod.New(coremod.Deps{
 		DB:           s.db,
 		MetricsToken: s.cfg.MetricsToken,
@@ -45,6 +53,7 @@ func (s *Server) setupModuleRegistry() {
 		SetupH:       s.setupH,
 		PublicH:      s.publicH,
 		AdminH:       s.adminH,
+		ModulesH:     modulesAdminH,
 		CLIH:         s.cliH,
 		SSEH:         s.sseH,
 		Turnstile:    s.turnstileSvc,
@@ -130,7 +139,22 @@ func (s *Server) setupModuleRegistry() {
 		s.logger.Error("failed to run module migrations", "error", err)
 	}
 
-	adminPath := config.NormalizeAdminPath(s.cfg.AdminPath)
+	if s.setupH != nil {
+		s.setupH.SetRegistry(reg)
+	}
+	if s.publicH != nil {
+		s.publicH.SetModuleChecker(reg.IsEnabled)
+	}
+	if s.adminH != nil {
+		s.adminH.SetModuleRegistry(reg)
+	}
+	if s.seoAdminH != nil {
+		s.seoAdminH.SetModuleChecker(reg.IsEnabled)
+	}
+	if s.cfHandler != nil {
+		s.cfHandler.SetModuleChecker(reg.IsEnabled)
+	}
+
 	if err := reg.MountRoutes(s.mux, adminPath, notFoundFn); err != nil {
 		s.logger.Error("failed to mount module routes", "error", err)
 	}

@@ -15,96 +15,125 @@
     {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
     {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
 
-    <form method="POST" action="{{.AdminPath}}/settings" class="form-grid">
+    <form method="POST" action="{{.AdminPath}}/settings" style="display:flex; flex-direction:column; gap:1rem;">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
 
-      <div class="field">
-        <label for="s_site_name">{{T .Lang "admin.settings.site_name"}}</label>
-        <input type="text" id="s_site_name" name="site_name" value="{{index .Settings "site_name"}}" required>
-      </div>
-      <div class="field">
-        <label for="s_site_domain">{{T .Lang "admin.settings.domain"}}</label>
-        <input type="text" id="s_site_domain" name="site_domain" value="{{index .Settings "site_domain"}}">
-      </div>
-      <div class="field full">
-        <label for="s_site_subtitle">{{T .Lang "admin.settings.subtitle"}}</label>
-        <input type="text" id="s_site_subtitle" name="site_subtitle" value="{{index .Settings "site_subtitle"}}">
-      </div>
-      <div class="field">
-        <label for="s_site_lang">{{T .Lang "admin.settings.site_lang"}}</label>
-        <select id="s_site_lang" name="site_lang">
-          {{range .SupportedLanguages}}
-          <option value="{{.Code}}" {{if eq $.SiteLang .Code}}selected{{end}}>{{.NativeName}} ({{.Code}})</option>
-          {{end}}
-        </select>
-      </div>
-      <div class="field">
-        <label for="s_admin_lang">{{T .Lang "admin.settings.admin_lang"}}</label>
-        <select id="s_admin_lang" name="admin_lang">
-          {{range .SupportedLanguages}}
-          <option value="{{.Code}}" {{if eq $.AdminLang .Code}}selected{{end}}>{{.NativeName}} ({{.Code}})</option>
-          {{end}}
-        </select>
-      </div>
-
-      <div class="field">
-        <label for="s_owner_name">{{T .Lang "admin.settings.owner_name"}}</label>
-        <input type="text" id="s_owner_name" name="owner_name" value="{{index .Settings "owner_name"}}">
-      </div>
-      <div class="field">
-        <label for="s_owner_role">{{T .Lang "admin.settings.owner_role"}}</label>
-        <input type="text" id="s_owner_role" name="owner_role" value="{{index .Settings "owner_role"}}">
-      </div>
-      <div class="field full">
-        <label for="s_owner_bio">{{T .Lang "admin.settings.owner_bio"}}</label>
-        <textarea id="s_owner_bio" name="owner_bio" rows="3">{{index .Settings "owner_bio"}}</textarea>
-      </div>
-      <div class="field">
-        <label for="s_avatar_id">{{T .Lang "admin.settings.avatar_id"}}</label>
-        <input type="text" id="s_avatar_id" name="owner_avatar_id" value="{{index .Settings "owner_avatar_id"}}">
-      </div>
-      <div class="field">
-        <label for="s_banner_id">{{T .Lang "admin.settings.banner_id"}}</label>
-        <input type="text" id="s_banner_id" name="owner_banner_id" value="{{index .Settings "owner_banner_id"}}">
-      </div>
-
-      <div class="field">
-        <label for="s_theme">{{T .Lang "admin.settings.default_theme"}}</label>
-        <select id="s_theme" name="default_theme">
-          {{range .AllowedThemes}}
-          <option value="{{.}}" {{if eq (index $.Settings "default_theme") .}}selected{{end}}>{{.}}</option>
-          {{end}}
-        </select>
-      </div>
-      <div class="field">
-        <label for="s_anim">{{T .Lang "admin.settings.default_anim"}}</label>
-        <select id="s_anim" name="default_animations">
-          <option value="on" {{if ne (index .Settings "default_animations") "off"}}selected{{end}}>{{T .Lang "admin.settings.anim_on"}}</option>
-          <option value="off" {{if eq (index .Settings "default_animations") "off"}}selected{{end}}>{{T .Lang "admin.settings.anim_off"}}</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="s_bg">{{T .Lang "admin.settings.bg_label"}}</label>
-        <select id="s_bg" name="default_background">
-          <option value="generative" {{if or (eq (index .Settings "default_background") "") (eq (index .Settings "default_background") "generative")}}selected{{end}}>{{T .Lang "admin.settings.bg_gen"}}</option>
-          <option value="static" {{if eq (index .Settings "default_background") "static"}}selected{{end}}>{{T .Lang "admin.settings.bg_static"}}</option>
-          <option value="off" {{if eq (index .Settings "default_background") "off"}}selected{{end}}>{{T .Lang "admin.settings.bg_off"}}</option>
-        </select>
-      </div>
-
-      <div class="field full">
-        <label>{{T .Lang "admin.settings.features"}}</label>
-        <div class="checkbox-row">
-          <label class="check-pill"><input type="checkbox" name="feature_datalogs" value="true" {{if ne (index .Settings "feature_datalogs") "false"}}checked{{end}}><span>{{T .Lang "admin.settings.feat_datalogs"}}</span></label>
-          <label class="check-pill"><input type="checkbox" name="feature_constructs" value="true" {{if ne (index .Settings "feature_constructs") "false"}}checked{{end}}><span>{{T .Lang "admin.settings.feat_constructs"}}</span></label>
-          <label class="check-pill"><input type="checkbox" name="feature_cli" value="true" {{if ne (index .Settings "feature_cli") "false"}}checked{{end}}><span>{{T .Lang "admin.settings.feat_cli"}}</span></label>
-          <label class="check-pill"><input type="checkbox" name="feature_telemetry" value="true" {{if ne (index .Settings "feature_telemetry") "false"}}checked{{end}}><span>{{T .Lang "admin.settings.feat_telemetry"}}</span></label>
-          <label class="check-pill"><input type="checkbox" name="feature_analytics" value="true" {{if ne (index .Settings "feature_analytics") "false"}}checked{{end}}><span>{{T .Lang "admin.settings.feat_analytics"}}</span></label>
-          <label class="check-pill"><input type="checkbox" name="feature_healthchecks" value="true" {{if ne (index .Settings "feature_healthchecks") "false"}}checked{{end}}><span>{{T .Lang "admin.settings.feat_healthchecks"}}</span></label>
+      <div class="subpanel">
+        <div class="subpanel-header mono">{{T .Lang "admin.settings.group_core"}}</div>
+        <div class="subpanel-body form-grid">
+          <div class="field">
+            <label for="s_site_name">{{T .Lang "admin.settings.site_name"}}</label>
+            <input type="text" id="s_site_name" name="site_name" value="{{index .Settings "site_name"}}" required>
+          </div>
+          <div class="field">
+            <label for="s_site_domain">{{T .Lang "admin.settings.domain"}}</label>
+            <input type="text" id="s_site_domain" name="site_domain" value="{{index .Settings "site_domain"}}">
+          </div>
+          <div class="field full">
+            <label for="s_site_subtitle">{{T .Lang "admin.settings.subtitle"}}</label>
+            <input type="text" id="s_site_subtitle" name="site_subtitle" value="{{index .Settings "site_subtitle"}}">
+          </div>
+          <div class="field">
+            <label for="s_owner_name">{{T .Lang "admin.settings.owner_name"}}</label>
+            <input type="text" id="s_owner_name" name="owner_name" value="{{index .Settings "owner_name"}}">
+          </div>
+          <div class="field">
+            <label for="s_owner_role">{{T .Lang "admin.settings.owner_role"}}</label>
+            <input type="text" id="s_owner_role" name="owner_role" value="{{index .Settings "owner_role"}}">
+          </div>
+          <div class="field full">
+            <label for="s_owner_bio">{{T .Lang "admin.settings.owner_bio"}}</label>
+            <textarea id="s_owner_bio" name="owner_bio" rows="3">{{index .Settings "owner_bio"}}</textarea>
+          </div>
+          <div class="field">
+            <label for="s_avatar_id">{{T .Lang "admin.settings.avatar_id"}}</label>
+            <input type="text" id="s_avatar_id" name="owner_avatar_id" value="{{index .Settings "owner_avatar_id"}}">
+          </div>
+          <div class="field">
+            <label for="s_banner_id">{{T .Lang "admin.settings.banner_id"}}</label>
+            <input type="text" id="s_banner_id" name="owner_banner_id" value="{{index .Settings "owner_banner_id"}}">
+          </div>
+          <div class="field">
+            <label for="s_theme">{{T .Lang "admin.settings.default_theme"}}</label>
+            <select id="s_theme" name="default_theme">
+              {{range .AllowedThemes}}
+              <option value="{{.}}" {{if eq (index $.Settings "default_theme") .}}selected{{end}}>{{.}}</option>
+              {{end}}
+            </select>
+          </div>
+          <div class="field">
+            <label for="s_anim">{{T .Lang "admin.settings.default_anim"}}</label>
+            <select id="s_anim" name="default_animations">
+              <option value="on" {{if ne (index .Settings "default_animations") "off"}}selected{{end}}>{{T .Lang "admin.settings.anim_on"}}</option>
+              <option value="off" {{if eq (index .Settings "default_animations") "off"}}selected{{end}}>{{T .Lang "admin.settings.anim_off"}}</option>
+            </select>
+          </div>
         </div>
       </div>
 
-      <div class="field full">
+      <div class="subpanel">
+        <div class="subpanel-header mono">{{T .Lang "admin.settings.group_i18n_bg"}}</div>
+        <div class="subpanel-body form-grid">
+          <div class="field">
+            <label for="s_site_lang">{{T .Lang "admin.settings.site_lang"}}</label>
+            <select id="s_site_lang" name="site_lang">
+              {{range .SupportedLanguages}}
+              <option value="{{.Code}}" {{if eq $.SiteLang .Code}}selected{{end}}>{{.NativeName}} ({{.Code}})</option>
+              {{end}}
+            </select>
+          </div>
+          <div class="field">
+            <label for="s_admin_lang">{{T .Lang "admin.settings.admin_lang"}}</label>
+            <select id="s_admin_lang" name="admin_lang">
+              {{range .SupportedLanguages}}
+              <option value="{{.Code}}" {{if eq $.AdminLang .Code}}selected{{end}}>{{.NativeName}} ({{.Code}})</option>
+              {{end}}
+            </select>
+          </div>
+          <div class="field full">
+            <label for="s_bg">{{T .Lang "admin.settings.bg_label"}}</label>
+            <select id="s_bg" name="default_background">
+              <option value="generative" {{if or (eq (index .Settings "default_background") "") (eq (index .Settings "default_background") "generative")}}selected{{end}}>{{T .Lang "admin.settings.bg_gen"}}</option>
+              <option value="static" {{if eq (index .Settings "default_background") "static"}}selected{{end}}>{{T .Lang "admin.settings.bg_static"}}</option>
+              <option value="off" {{if eq (index .Settings "default_background") "off"}}selected{{end}}>{{T .Lang "admin.settings.bg_off"}}</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="subpanel">
+        <div class="subpanel-header mono">{{T .Lang "admin.settings.group_features"}}</div>
+        <div class="subpanel-body">
+          <div class="checkbox-row">
+            <label class="check-pill"><input type="checkbox" name="feature_datalogs" value="true" {{if ne (index .Settings "feature_datalogs") "false"}}checked{{end}}><span>{{T .Lang "admin.settings.feat_datalogs"}}</span></label>
+            <label class="check-pill"><input type="checkbox" name="feature_constructs" value="true" {{if ne (index .Settings "feature_constructs") "false"}}checked{{end}}><span>{{T .Lang "admin.settings.feat_constructs"}}</span></label>
+            <label class="check-pill"><input type="checkbox" name="feature_cli" value="true" {{if ne (index .Settings "feature_cli") "false"}}checked{{end}}><span>{{T .Lang "admin.settings.feat_cli"}}</span></label>
+            <label class="check-pill"><input type="checkbox" name="feature_telemetry" value="true" {{if ne (index .Settings "feature_telemetry") "false"}}checked{{end}}><span>{{T .Lang "admin.settings.feat_telemetry"}}</span></label>
+            <label class="check-pill"><input type="checkbox" name="feature_analytics" value="true" {{if ne (index .Settings "feature_analytics") "false"}}checked{{end}}><span>{{T .Lang "admin.settings.feat_analytics"}}</span></label>
+            <label class="check-pill"><input type="checkbox" name="feature_healthchecks" value="true" {{if ne (index .Settings "feature_healthchecks") "false"}}checked{{end}}><span>{{T .Lang "admin.settings.feat_healthchecks"}}</span></label>
+          </div>
+        </div>
+      </div>
+
+      {{range .ExtraSettingModules}}
+      <div class="subpanel">
+        <div class="subpanel-header mono">{{T $.Lang "admin.settings.group_module_prefix"}} // {{.ModuleID}}</div>
+        <div class="subpanel-body form-grid">
+          {{range .Fields}}
+          <div class="field">
+            <label for="ms_{{.Def.Key}}">{{T $.Lang .Def.LabelKey}}</label>
+            {{if .Def.Sensitive}}
+            <input type="password" id="ms_{{.Def.Key}}" name="mod_setting_{{.Def.Key}}" value="" autocomplete="new-password">
+            {{else}}
+            <input type="text" id="ms_{{.Def.Key}}" name="mod_setting_{{.Def.Key}}" value="{{.Value}}">
+            {{end}}
+          </div>
+          {{end}}
+        </div>
+      </div>
+      {{end}}
+
+      <div>
         <button type="submit" class="btn btn-success mono">{{T .Lang "admin.settings.save_btn"}}</button>
       </div>
     </form>

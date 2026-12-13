@@ -205,7 +205,17 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		})(coreHandler)
 	}
 	if s.setupSvc != nil {
-		coreHandler = AnalyticsMiddleware(s.tracker, s.settingsRepo, s.authMgr)(coreHandler)
+		trackMW := AnalyticsMiddleware(s.tracker, s.settingsRepo, s.authMgr)
+		coreHandler = func(next http.Handler) http.Handler {
+			tracked := trackMW(next)
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if s.registry != nil && !s.registry.IsEnabled("analytics") {
+					next.ServeHTTP(w, r)
+					return
+				}
+				tracked.ServeHTTP(w, r)
+			})
+		}(coreHandler)
 		var notFoundFn http.HandlerFunc
 		if s.publicH != nil {
 			notFoundFn = s.publicH.RenderNotFound
@@ -389,9 +399,6 @@ func (s *Server) StartBackgroundWorkers(ctx context.Context) error {
 		if err := s.setupSvc.RunHeadlessAutoSetup(ctx, s.cfg); err != nil {
 			return err
 		}
-	}
-	if s.tracker != nil {
-		go s.tracker.Run(ctx)
 	}
 	if s.collector != nil {
 		s.collector.StartPublisher(ctx, 5*time.Second)

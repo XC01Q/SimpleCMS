@@ -9,6 +9,7 @@ import (
 	"github.com/simplecms/simplecms/internal/config"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/module"
+	analyticsmod "github.com/simplecms/simplecms/internal/modules/analytics"
 	constructsmod "github.com/simplecms/simplecms/internal/modules/constructs"
 	coremod "github.com/simplecms/simplecms/internal/modules/core"
 	datalogsmod "github.com/simplecms/simplecms/internal/modules/datalogs"
@@ -59,6 +60,11 @@ func (s *Server) setupModuleRegistry() {
 		HealthcheckInterval: s.cfg.HealthcheckInterval,
 	})); err != nil {
 		s.logger.Error("failed to register constructs module", "error", err)
+	}
+	if err := reg.Register(analyticsmod.New(analyticsmod.Deps{
+		Tracker: s.tracker,
+	})); err != nil {
+		s.logger.Error("failed to register analytics module", "error", err)
 	}
 
 	tsConfigured := strings.TrimSpace(s.cfg.TurnstileSiteKey) != "" && strings.TrimSpace(s.cfg.TurnstileSecret) != ""

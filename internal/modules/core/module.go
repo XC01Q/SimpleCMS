@@ -1,0 +1,219 @@
+package core
+
+import (
+	"context"
+	"embed"
+	"io/fs"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/simplecms/simplecms/internal/auth"
+	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/handler"
+	"github.com/simplecms/simplecms/internal/metrics"
+	"github.com/simplecms/simplecms/internal/module"
+	"github.com/simplecms/simplecms/internal/repository/sqlite"
+	"github.com/simplecms/simplecms/internal/turnstile"
+	"github.com/simplecms/simplecms/web"
+)
+
+//go:embed migrations/*.sql
+var migrationsFS embed.FS
+
+// Deps bundles the core dependencies wired into the core module.
+type Deps struct {
+	DB           *sqlite.DB
+	MetricsToken string
+	Collector    *metrics.Collector
+	SetupH       *handler.SetupHandler
+	PublicH      *handler.PublicHandler
+	AdminH       *handler.AdminHandler
+	CLIH         *handler.CLIHandler
+	SSEH         *handler.SSEHandler
+	Turnstile    *turnstile.Service
+	SessionRepo  domain.SessionRepository
+	HealthFn     http.HandlerFunc
+	StaticFilter func(next http.Handler) http.Handler
+}
+
+// Module implements core CMS routing, settings, permissions, maintenance jobs, and static assets.
+type Module struct {
+	module.BaseModule
+	deps Deps
+}
+
+// New constructs the core module.
+func New(deps Deps) *Module {
+	return &Module{deps: deps}
+}
+
+func (m *Module) ID() string        { return "core" }
+func (m *Module) Version() string   { return "1.0.0" }
+func (m *Module) Migrations() fs.FS { return migrationsFS }
+
+func (m *Module) Permissions() []module.Permission {
+	return []module.Permission{
+		{Key: "core.admin", LabelKey: "perm.core_admin", Roles: []string{"admin"}},
+		{Key: "core.settings", LabelKey: "perm.core_settings", Roles: []string{"admin"}},
+		{Key: "core.media", LabelKey: "perm.core_media", Roles: []string{"admin"}},
+		{Key: "core.backup", LabelKey: "perm.core_backup", Roles: []string{"admin"}},
+	}
+}
+
+func (m *Module) Settings() []module.SettingDef {
+	return []module.SettingDef{
+		{Key: "site_name", ModuleID: "core", Type: module.SettingString, Default: "SimpleCMS", LabelKey: "admin.settings.site_name"},
+		{Key: "site_domain", ModuleID: "core", Type: module.SettingString, Default: "", LabelKey: "admin.settings.domain"},
+		{Key: "site_subtitle", ModuleID: "core", Type: module.SettingString, Default: "", LabelKey: "admin.settings.subtitle"},
+		{Key: "owner_name", ModuleID: "core", Type: module.SettingString, Default: "Operator", LabelKey: "admin.settings.owner_name"},
+		{Key: "owner_role", ModuleID: "core", Type: module.SettingString, Default: "", LabelKey: "admin.settings.owner_role"},
+		{Key: "owner_bio", ModuleID: "core", Type: module.SettingString, Default: "", LabelKey: "admin.settings.owner_bio"},
+		{Key: "owner_avatar_id", ModuleID: "core", Type: module.SettingString, Default: "", LabelKey: "admin.settings.avatar_id"},
+		{Key: "owner_banner_id", ModuleID: "core", Type: module.SettingString, Default: "", LabelKey: "admin.settings.banner_id"},
+		{
+			Key:      "default_theme",
+			ModuleID: "core",
+			Type:     module.SettingSelect,
+			Default:  "gnome-dark",
+			Options:  []string{"gnome-dark", "blueprint-cyan", "gits-phosphor", "dedsec-crimson", "night-city"},
+			LabelKey: "admin.settings.default_theme",
+		},
+		{
+			Key:      "default_animations",
+			ModuleID: "core",
+			Type:     module.SettingSelect,
+			Default:  "on",
+			Options:  []string{"on", "off"},
+			LabelKey: "admin.settings.default_anim",
+		},
+	}
+}
+
+func (m *Module) Routes(r module.Router) {
+	if m.deps.HealthFn != nil {
+		r.HandleFunc("GET /api/health", m.deps.HealthFn)
+	}
+	if m.deps.Collector != nil {
+		r.Handle("GET /metrics", m.deps.Collector.PrometheusHandler(m.deps.MetricsToken))
+	}
+	if staticSub, err := fs.Sub(web.FS, "static"); err == nil {
+		h := http.StripPrefix("/static/", http.FileServerFS(staticSub))
+		if m.deps.StaticFilter != nil {
+			h = m.deps.StaticFilter(h)
+		}
+		r.Handle("GET /static/", h)
+	}
+
+	if m.deps.SetupH != nil {
+		setupLimiter := auth.NewRateLimiter(1.0, 10)
+		var postSetup http.Handler = http.HandlerFunc(m.deps.SetupH.HandlePost)
+		if m.deps.Turnstile != nil {
+			postSetup = m.deps.Turnstile.RequireTurnstile("setup", postSetup)
+		}
+		r.HandleFunc("GET /setup", m.deps.SetupH.HandleGet)
+		r.Handle("POST /setup", setupLimiter.Middleware(postSetup))
+	}
+
+	if m.deps.PublicH != nil {
+		r.HandleFunc("GET /", m.deps.PublicH.HandleHome)
+		r.HandleFunc("GET /media/{filename}", m.deps.PublicH.HandleMedia)
+		r.HandleFunc("GET /favicon.ico", m.deps.PublicH.HandleFavicon)
+	}
+
+	if m.deps.CLIH != nil {
+		cliLimiter := auth.NewRateLimiter(4.0, 20)
+		var postCLI http.Handler = http.HandlerFunc(m.deps.CLIH.Handle)
+		if m.deps.Turnstile != nil {
+			postCLI = m.deps.Turnstile.RequireTurnstile("cli", postCLI)
+		}
+		r.Handle("POST /api/cli", cliLimiter.Middleware(postCLI))
+	}
+
+	if m.deps.SSEH != nil {
+		r.HandleFunc("GET /api/sse/metrics", m.deps.SSEH.HandlePublicMetrics)
+	}
+}
+
+func (m *Module) AdminRoutes(r module.Router) {
+	adm := m.deps.AdminH
+	if adm == nil {
+		return
+	}
+	loginLimiter := auth.NewRateLimiter(0.5, 8)
+	var postLogin http.Handler = http.HandlerFunc(adm.HandleLoginPost)
+	if m.deps.Turnstile != nil {
+		postLogin = m.deps.Turnstile.RequireTurnstile("login", postLogin)
+	}
+
+	r.HandleFunc("GET /login", adm.HandleLoginGet)
+	r.Handle("POST /login", loginLimiter.Middleware(postLogin))
+	r.Handle("POST /logout", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandleLogout))))
+
+	r.Handle("GET /", adm.RequireAuth(http.HandlerFunc(adm.HandleDashboard)))
+	r.Handle("GET /media", adm.RequireAuth(http.HandlerFunc(adm.HandleMedia)))
+	r.Handle("POST /media/upload", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandleMediaUpload))))
+	r.Handle("POST /media/{id}/delete", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandleMediaDelete))))
+
+	r.Handle("GET /settings", adm.RequireAuth(http.HandlerFunc(adm.HandleSettingsGet)))
+	r.Handle("POST /settings", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandleSettingsPost))))
+
+	r.Handle("GET /backup.zip", adm.RequireAuth(http.HandlerFunc(adm.HandleBackupZip)))
+	r.Handle("GET /export-md.zip", adm.RequireAuth(http.HandlerFunc(adm.HandleExportMarkdownZip)))
+	r.Handle("GET /sse/logs", adm.RequireAuth(http.HandlerFunc(adm.HandleSSELogs)))
+}
+
+func (m *Module) NavItems() []module.NavItem {
+	return []module.NavItem{
+		{ID: "node", ModuleID: "core", Scope: module.NavScopePublic, LabelKey: "nav.node", Path: "/", Order: 10},
+		{ID: "admin", ModuleID: "core", Scope: module.NavScopePublic, LabelKey: "nav.admin", Path: "", Order: 90},
+		{ID: "dashboard", ModuleID: "core", Scope: module.NavScopeAdmin, LabelKey: "admin.nav.dashboard", Path: "", Order: 10},
+		{ID: "media", ModuleID: "core", Scope: module.NavScopeAdmin, LabelKey: "admin.nav.media", Path: "/media", Order: 40},
+		{ID: "settings", ModuleID: "core", Scope: module.NavScopeAdmin, LabelKey: "admin.nav.settings", Path: "/settings", Order: 50},
+	}
+}
+
+func (m *Module) Jobs() []module.Job {
+	if m.deps.SessionRepo == nil {
+		return nil
+	}
+	return []module.Job{{
+		Name: "core-session-cleanup",
+		Run: func(ctx context.Context) error {
+			ticker := time.NewTicker(1 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-ticker.C:
+					_, _ = m.deps.SessionRepo.DeleteExpired(ctx)
+				}
+			}
+		},
+	}}
+}
+
+func (m *Module) Health() error {
+	if m.deps.DB == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return m.deps.DB.Ping(ctx)
+}
+
+// GuardBackgroundAsset returns 404 for /static/js/background.js if backgroundAllowed is false.
+func GuardBackgroundAsset(next http.Handler, backgroundAllowed func() bool, notFound http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.TrimSuffix(r.URL.Path, "/") == "/static/js/background.js" && backgroundAllowed != nil && !backgroundAllowed() {
+			if notFound != nil {
+				notFound(w, r)
+				return
+			}
+			http.NotFound(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

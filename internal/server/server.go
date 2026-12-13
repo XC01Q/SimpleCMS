@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -22,11 +21,11 @@ import (
 	"github.com/simplecms/simplecms/internal/handler"
 	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
+	"github.com/simplecms/simplecms/internal/module"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
 	"github.com/simplecms/simplecms/internal/security"
 	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/internal/turnstile"
-	"github.com/simplecms/simplecms/web"
 )
 
 // Version identifies the running SimpleCMS build.
@@ -69,6 +68,12 @@ type Server struct {
 	tracker       *analytics.Tracker
 	collector     *metrics.Collector
 	renderer      *handler.TemplateRenderer
+	registry      *module.Registry
+	adminH        *handler.AdminHandler
+	setupH        *handler.SetupHandler
+	seoH          *handler.SEOHandler
+	cliH          *handler.CLIHandler
+	sseH          *handler.SSEHandler
 }
 
 // New constructs a Server with all services, routes, and security middleware wired.
@@ -180,12 +185,13 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		s.mediaSvc = mediaSvc
 		s.backupSvc = cms.NewBackupService(db, postRepo, mediaRepo, mediaDir)
 		s.tracker = analytics.NewTracker(analyticsRepo, settingsRepo, 512)
-		s.collector = metrics.NewCollector(db, bus, s.tracker)
+	s.collector = metrics.NewCollector(db, bus, s.tracker)
 	} else {
 		s.collector = metrics.NewCollector(nil, bus, nil)
 	}
 
 	s.registerRoutes()
+	s.setupModuleRegistry()
 
 	var coreHandler http.Handler = s.mux
 	if s.redirectSvc != nil && s.publicH != nil {
@@ -246,45 +252,33 @@ func (s *Server) CloudflareManager() *cloudflare.Manager  { return s.cfMgr }
 func (s *Server) CloudflareHandler() *handler.CloudflareHandler { return s.cfHandler }
 func (s *Server) RedirectService() *seo.RedirectService        { return s.redirectSvc }
 func (s *Server) IndexNowService() *seo.IndexNowService        { return s.indexNowSvc }
+func (s *Server) Registry() *module.Registry                   { return s.registry }
 
 func (s *Server) registerRoutes() {
-	s.mux.HandleFunc("GET /api/health", s.handleHealth)
-	s.mux.Handle("GET /metrics", s.collector.PrometheusHandler(s.cfg.MetricsToken))
-
-	if staticSub, err := fs.Sub(web.FS, "static"); err == nil {
-		s.mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(staticSub)))
-	}
-
 	if s.db == nil || s.renderer == nil {
 		return
 	}
 
-	setupLimiter := auth.NewRateLimiter(1.0, 10)
-	cliLimiter := auth.NewRateLimiter(4.0, 20)
-
-	setupH := handler.NewSetupHandler(s.renderer, s.setupSvc, s.mediaSvc, s.csrfMgr, s.turnstileSvc)
-	s.mux.HandleFunc("GET /setup", setupH.HandleGet)
-	s.mux.Handle("POST /setup", setupLimiter.Middleware(s.turnstileSvc.RequireTurnstile("setup", http.HandlerFunc(setupH.HandlePost))))
+	s.setupH = handler.NewSetupHandler(s.renderer, s.setupSvc, s.mediaSvc, s.csrfMgr, s.turnstileSvc)
 
 	adminPath := config.NormalizeAdminPath(s.cfg.AdminPath)
 	s.redirectSvc.SetAdminPath(adminPath)
 	s.tracker.SetAdminPath(adminPath)
 
-	seoH := handler.NewSEOHandler(s.cfg, s.settingsRepo, s.postSvc)
-	seoH.SetExtras(s.constructSvc, s.mediaSvc)
-	seoH.SetAdminPath(adminPath)
-	s.mux.HandleFunc("GET /rss.xml", seoH.HandleRSS)
-	s.mux.HandleFunc("GET /atom.xml", seoH.HandleAtom)
-	s.mux.HandleFunc("GET /sitemap.xml", seoH.HandleSitemap)
-	s.mux.HandleFunc("GET /robots.txt", seoH.HandleRobots)
-	s.mux.HandleFunc("GET /.well-known/security.txt", seoH.HandleSecurityTxt)
-	s.mux.HandleFunc("GET /llms.txt", seoH.HandleLLMsTxt)
+	s.seoH = handler.NewSEOHandler(s.cfg, s.settingsRepo, s.postSvc)
+	s.seoH.SetExtras(s.constructSvc, s.mediaSvc)
+	s.seoH.SetAdminPath(adminPath)
+	s.mux.HandleFunc("GET /rss.xml", s.seoH.HandleRSS)
+	s.mux.HandleFunc("GET /atom.xml", s.seoH.HandleAtom)
+	s.mux.HandleFunc("GET /sitemap.xml", s.seoH.HandleSitemap)
+	s.mux.HandleFunc("GET /robots.txt", s.seoH.HandleRobots)
+	s.mux.HandleFunc("GET /.well-known/security.txt", s.seoH.HandleSecurityTxt)
+	s.mux.HandleFunc("GET /llms.txt", s.seoH.HandleLLMsTxt)
 
 	publicH := handler.NewPublicHandler(s.renderer, s.settingsRepo, s.postSvc, s.constructSvc, s.mediaSvc, s.collector, s.turnstileSvc)
-	publicH.SetSEO(s.ogGen, s.notFoundTrack, seoH)
+	publicH.SetSEO(s.ogGen, s.notFoundTrack, s.seoH)
 	publicH.SetAdminPath(adminPath)
 	s.publicH = publicH
-	s.mux.HandleFunc("GET /", publicH.HandleHome)
 	s.mux.HandleFunc("GET /datalogs", publicH.HandleDatalogs)
 	s.mux.HandleFunc("GET /datalogs/{slug}", publicH.HandleDatalogDetail)
 	s.mux.HandleFunc("GET /constructs", publicH.HandleConstructs)
@@ -298,18 +292,12 @@ func (s *Server) registerRoutes() {
 		s.mux.HandleFunc("GET "+prefix+"/datalogs/{slug}", publicH.HandleDatalogDetail)
 		s.mux.HandleFunc("GET "+prefix+"/constructs", publicH.HandleConstructs)
 	}
-	s.mux.HandleFunc("GET /media/{filename}", publicH.HandleMedia)
 	s.mux.HandleFunc("GET /og/{slug}", publicH.HandleOGImage)
-	s.mux.HandleFunc("GET /favicon.ico", publicH.HandleFavicon)
 
-	cliH := handler.NewCLIHandler(s.settingsRepo, s.postSvc, s.constructSvc, s.collector)
-	s.mux.Handle("POST /api/cli", cliLimiter.Middleware(s.turnstileSvc.RequireTurnstile("cli", http.HandlerFunc(cliH.Handle))))
-
-	sseH := handler.NewSSEHandler(s.settingsRepo, s.bus, s.collector)
-	s.mux.HandleFunc("GET /api/sse/metrics", sseH.HandlePublicMetrics)
+	s.cliH = handler.NewCLIHandler(s.settingsRepo, s.postSvc, s.constructSvc, s.collector)
+	s.sseH = handler.NewSSEHandler(s.settingsRepo, s.bus, s.collector)
 
 	// Admin Control Center (configurable SIMPLECMS_ADMIN_PATH)
-	loginLimiter := auth.NewRateLimiter(0.5, 8)
 	adminH := handler.NewAdminHandler(
 		s.renderer,
 		s.settingsRepo,
@@ -327,12 +315,8 @@ func (s *Server) registerRoutes() {
 		s.turnstileSvc,
 	)
 	adminH.SetAdminPath(adminPath)
+	s.adminH = adminH
 
-	s.mux.HandleFunc("GET "+adminPath+"/login", adminH.HandleLoginGet)
-	s.mux.Handle("POST "+adminPath+"/login", loginLimiter.Middleware(s.turnstileSvc.RequireTurnstile("login", http.HandlerFunc(adminH.HandleLoginPost))))
-	s.mux.Handle("POST "+adminPath+"/logout", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleLogout))))
-
-	s.mux.Handle("GET "+adminPath, adminH.RequireAuth(http.HandlerFunc(adminH.HandleDashboard)))
 	s.mux.Handle("GET "+adminPath+"/posts", adminH.RequireAuth(http.HandlerFunc(adminH.HandlePosts)))
 	s.mux.Handle("POST "+adminPath+"/posts/save", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandlePostSave))))
 	s.mux.Handle("POST "+adminPath+"/posts/{id}/delete", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandlePostDelete))))
@@ -341,17 +325,6 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST "+adminPath+"/constructs/save", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleConstructSave))))
 	s.mux.Handle("POST "+adminPath+"/constructs/{id}/probe", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleConstructProbe))))
 	s.mux.Handle("POST "+adminPath+"/constructs/{id}/delete", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleConstructDelete))))
-
-	s.mux.Handle("GET "+adminPath+"/media", adminH.RequireAuth(http.HandlerFunc(adminH.HandleMedia)))
-	s.mux.Handle("POST "+adminPath+"/media/upload", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleMediaUpload))))
-	s.mux.Handle("POST "+adminPath+"/media/{id}/delete", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleMediaDelete))))
-
-	s.mux.Handle("GET "+adminPath+"/settings", adminH.RequireAuth(http.HandlerFunc(adminH.HandleSettingsGet)))
-	s.mux.Handle("POST "+adminPath+"/settings", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleSettingsPost))))
-
-	s.mux.Handle("GET "+adminPath+"/backup.zip", adminH.RequireAuth(http.HandlerFunc(adminH.HandleBackupZip)))
-	s.mux.Handle("GET "+adminPath+"/export-md.zip", adminH.RequireAuth(http.HandlerFunc(adminH.HandleExportMarkdownZip)))
-	s.mux.Handle("GET "+adminPath+"/sse/logs", adminH.RequireAuth(http.HandlerFunc(adminH.HandleSSELogs)))
 
 	// Cloudflare & Turnstile Control Center
 	cfLimiter := auth.NewRateLimiter(2.0, 15)
@@ -403,7 +376,7 @@ func (s *Server) registerRoutes() {
 		s.notFoundRepo,
 		s.indexNowSvc,
 		s.indexNowRepo,
-		seoH,
+		s.seoH,
 		s.cfHandler,
 	)
 	s.seoAdminH.SetAdminPath(adminPath)
@@ -449,6 +422,11 @@ func (s *Server) StartBackgroundWorkers(ctx context.Context) error {
 	if s.postSvc != nil || s.sessionRepo != nil {
 		go s.runMaintenanceLoop(ctx)
 	}
+	if s.registry != nil {
+		if err := s.registry.StartJobs(ctx); err != nil {
+			return err
+		}
+	}
 	if s.cfMgr != nil {
 		go s.runCloudflareRefreshLoop(ctx)
 	}
@@ -487,9 +465,6 @@ func (s *Server) runMaintenanceLoop(ctx context.Context) {
 			if s.postSvc != nil {
 				_, _ = s.postSvc.PublishScheduled(ctx)
 			}
-			if s.sessionRepo != nil {
-				_, _ = s.sessionRepo.DeleteExpired(ctx)
-			}
 		}
 	}
 }
@@ -522,6 +497,9 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 // Run starts the HTTP server and blocks until ctx is cancelled, then performs graceful shutdown.
 func (s *Server) Run(ctx context.Context) error {
+	if s.registry != nil {
+		defer s.registry.StopJobs()
+	}
 	errCh := make(chan error, 1)
 	go func() {
 		s.logger.Info("http server listening", "addr", s.cfg.Addr)

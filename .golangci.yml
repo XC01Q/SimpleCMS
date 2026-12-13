@@ -11,8 +11,18 @@ linters:
     - ineffassign
     - unused
     - misspell
+    - depguard
     # gosec runs as a dedicated SARIF-producing step in the CI security job and `make sec-check`
     # to avoid duplicating findings between lint and security-events.
+  settings:
+    depguard:
+      rules:
+        module-isolation:
+          files:
+            - "**/internal/modules/**/*.go"
+          deny:
+            - pkg: "github.com/simplecms/simplecms/internal/modules"
+              desc: "Modules must not import other internal/modules packages; use internal/domain and internal/eventbus."
   exclusions:
     rules:
       # Test files intentionally ignore cleanup/write errors and use mock servers/test fixtures.

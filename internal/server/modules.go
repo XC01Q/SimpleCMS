@@ -1,0 +1,70 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"strings"
+
+	"github.com/simplecms/simplecms/internal/cloudflare"
+	"github.com/simplecms/simplecms/internal/config"
+	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/module"
+	coremod "github.com/simplecms/simplecms/internal/modules/core"
+)
+
+func (s *Server) setupModuleRegistry() {
+	var migrator domain.ModuleMigrator
+	if s.db != nil {
+		migrator = s.db
+	}
+
+	reg := module.NewRegistry(module.RegistryOptions{
+		Settings: s.settingsRepo,
+		Migrator: migrator,
+		Vault:    s.vault,
+		Bus:      s.bus,
+		Logger:   s.logger,
+	})
+
+	if err := reg.Register(coremod.New(coremod.Deps{
+		DB:           s.db,
+		MetricsToken: s.cfg.MetricsToken,
+		Collector:    s.collector,
+		SetupH:       s.setupH,
+		PublicH:      s.publicH,
+		AdminH:       s.adminH,
+		CLIH:         s.cliH,
+		SSEH:         s.sseH,
+		Turnstile:    s.turnstileSvc,
+		SessionRepo:  s.sessionRepo,
+		HealthFn:     s.handleHealth,
+	})); err != nil {
+		s.logger.Error("failed to register core module", "error", err)
+	}
+
+	tsConfigured := strings.TrimSpace(s.cfg.TurnstileSiteKey) != "" && strings.TrimSpace(s.cfg.TurnstileSecret) != ""
+	ctx := context.Background()
+	if err := reg.Configure(ctx, module.ConfigureOptions{
+		Preset:              s.cfg.Preset,
+		ExplicitModules:     s.cfg.Modules,
+		CloudflareMode:      s.cfg.CloudflareMode,
+		TurnstileConfigured: tsConfigured || (s.cfMgr != nil && s.cfMgr.Snapshot().Mode != cloudflare.ModeOff),
+	}); err != nil {
+		s.logger.Error("failed to configure module registry", "error", err)
+	}
+
+	if err := reg.RunMigrations(ctx); err != nil {
+		s.logger.Error("failed to run module migrations", "error", err)
+	}
+
+	adminPath := config.NormalizeAdminPath(s.cfg.AdminPath)
+	var notFoundFn http.HandlerFunc
+	if s.publicH != nil {
+		notFoundFn = s.publicH.RenderNotFound
+	}
+	if err := reg.MountRoutes(s.mux, adminPath, notFoundFn); err != nil {
+		s.logger.Error("failed to mount module routes", "error", err)
+	}
+
+	s.registry = reg
+}

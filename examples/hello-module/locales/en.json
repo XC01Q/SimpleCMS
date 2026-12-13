@@ -1,0 +1,6 @@
+{
+  "mod.hello.nav": "Hello",
+  "mod.hello.perm.read": "View hello greetings",
+  "mod.hello.setting.greeting": "Greeting text",
+  "mod.hello.setting.greeting_help": "Text returned by the public /hello endpoint."
+}

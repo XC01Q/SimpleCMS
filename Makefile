@@ -1,8 +1,10 @@
-.PHONY: dev build quickstart test test-race vet lint sec-check scripts-check tools ci docker-up docker-down clean
+.PHONY: dev build quickstart test test-race vet lint sec-check shell-check i18n-check docs-check scripts-check tools ci docker-up docker-down clean
 
 GOLANGCI_LINT_VERSION := v2.15.0
 GOVULNCHECK_VERSION   := v1.10.0
 GOSEC_VERSION         := v2.30.0
+GITLEAKS_VERSION      := 8.30.1
+SHELLCHECK_VERSION    := v0.12.0
 
 ifeq ($(OS),Windows_NT)
 	BINARY := simplecms.exe
@@ -38,11 +40,20 @@ lint:
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
 
 sec-check:
-	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) -show verbose ./...
 	go run github.com/securego/gosec/v2/cmd/gosec@$(GOSEC_VERSION) ./...
+	@bash -c 'if command -v gitleaks >/dev/null 2>&1; then gitleaks detect --source . --verbose --redact --config .gitleaks.toml; else echo "gitleaks not found locally (enforced in CI at v$(GITLEAKS_VERSION))"; fi'
 
-scripts-check:
-	@bash -c 'set -euo pipefail; shopt -s nullglob; files=(install.sh scripts/*.sh); for f in "$${files[@]}"; do shebang=$$(head -n 1 "$$f"); case "$$shebang" in *bash*) bash -n "$$f"; command -v shellcheck >/dev/null 2>&1 && shellcheck -s bash "$$f" || true ;; *sh*) sh -n "$$f"; command -v shellcheck >/dev/null 2>&1 && shellcheck -s sh "$$f" || true ;; *) echo "Missing shebang in $$f" >&2; exit 1 ;; esac; done; bash ./scripts/check-i18n.sh; bash ./scripts/check-docs.sh'
+shell-check:
+	@bash -c 'set -euo pipefail; shopt -s nullglob; files=(install.sh scripts/*.sh); for f in "$${files[@]}"; do shebang=$$(head -n 1 "$$f"); case "$$shebang" in *bash*) bash -n "$$f"; if command -v shellcheck >/dev/null 2>&1; then shellcheck -s bash "$$f"; fi ;; *sh*) sh -n "$$f"; if command -v shellcheck >/dev/null 2>&1; then shellcheck -s sh "$$f"; fi ;; *) echo "Missing shebang in $$f" >&2; exit 1 ;; esac; done'
+
+i18n-check:
+	@bash ./scripts/check-i18n.sh
+
+docs-check:
+	@bash ./scripts/check-docs.sh
+
+scripts-check: shell-check i18n-check docs-check
 
 ci: vet lint sec-check test-race scripts-check build
 

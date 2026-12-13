@@ -12,6 +12,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/cms"
@@ -24,6 +25,9 @@ import (
 
 // TemplateRenderer parses and renders embedded Go html/template pages and partials.
 type TemplateRenderer struct {
+	mu       sync.RWMutex
+	base     *template.Template
+	funcs    template.FuncMap
 	pages    map[string]*template.Template
 	partials *template.Template
 }
@@ -107,14 +111,60 @@ func NewTemplateRenderer() (*TemplateRenderer, error) {
 	}
 
 	return &TemplateRenderer{
+		base:     base,
+		funcs:    funcs,
 		pages:    pages,
 		partials: partialTmpl,
 	}, nil
 }
 
+// RegisterModuleTemplates loads optional HTML templates and template functions provided by a module.
+func (tr *TemplateRenderer) RegisterModuleTemplates(fsys fs.FS, extraFuncs template.FuncMap) error {
+	if tr == nil || (fsys == nil && len(extraFuncs) == 0) {
+		return nil
+	}
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+
+	for name, fn := range extraFuncs {
+		if tr.funcs != nil {
+			tr.funcs[name] = fn
+		}
+	}
+	if fsys == nil {
+		return nil
+	}
+	return fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".html") {
+			return nil
+		}
+		if strings.Contains(p, "partials/") {
+			if _, err := tr.partials.Funcs(tr.funcs).ParseFS(fsys, p); err != nil {
+				return fmt.Errorf("parse module partial %s: %w", p, err)
+			}
+			return nil
+		}
+		cloned, err := tr.base.Clone()
+		if err != nil {
+			return fmt.Errorf("clone base template for module page %s: %w", p, err)
+		}
+		parsed, err := cloned.Funcs(tr.funcs).ParseFS(fsys, p)
+		if err != nil {
+			return fmt.Errorf("parse module page %s: %w", p, err)
+		}
+		tr.pages[d.Name()] = parsed
+		return nil
+	})
+}
+
 // RenderPage renders a full page wrapped in layout.html.
 func (tr *TemplateRenderer) RenderPage(w http.ResponseWriter, status int, name string, data any) {
+	tr.mu.RLock()
 	tmpl, ok := tr.pages[name]
+	tr.mu.RUnlock()
 	if !ok {
 		http.Error(w, "Template not found", http.StatusInternalServerError)
 		return
@@ -128,7 +178,9 @@ func (tr *TemplateRenderer) RenderPage(w http.ResponseWriter, status int, name s
 
 // RenderPageWithETag renders a public GET page with a weak ETag and 304 Not Modified support.
 func (tr *TemplateRenderer) RenderPageWithETag(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
+	tr.mu.RLock()
 	tmpl, ok := tr.pages[name]
+	tr.mu.RUnlock()
 	if !ok {
 		http.Error(w, "Template not found", http.StatusInternalServerError)
 		return
@@ -152,9 +204,12 @@ func (tr *TemplateRenderer) RenderPageWithETag(w http.ResponseWriter, r *http.Re
 
 // RenderPartial renders a named HTMX partial without layout chrome.
 func (tr *TemplateRenderer) RenderPartial(w http.ResponseWriter, status int, blockName string, data any) {
+	tr.mu.RLock()
+	partials := tr.partials
+	tr.mu.RUnlock()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if err := tr.partials.ExecuteTemplate(w, blockName, data); err != nil {
+	if err := partials.ExecuteTemplate(w, blockName, data); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }

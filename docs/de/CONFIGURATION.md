@@ -31,6 +31,8 @@ SimpleCMS konfiguriert Infrastruktur über Umgebungsvariablen (`.env` in Docker 
 | `SIMPLECMS_ADMIN_USER` | `""` | Initialer Admin-Benutzername bei `SIMPLECMS_AUTO_SETUP=true`. |
 | `SIMPLECMS_ADMIN_PASS` | `""` | Initiales Admin-Passwort (>= 10 Zeichen) bei `SIMPLECMS_AUTO_SETUP=true`. |
 | `SIMPLECMS_SITE_NAME` | `""` | Initialer Seitentitel beim Headless-Auto-Setup. |
+| `SIMPLECMS_PRESET` | `blog` | Modul-Bereitstellungspreset (`minimal`, `blog`, `community`, `full`). |
+| `SIMPLECMS_MODULES` | `""` | Explizite kommagetrennte Modulliste oder `all` (überschreibt Preset und DB-Flags). |
 
 > **Referenzvorlage:** halte `.env` synchron mit [`.env.example`](../../.env.example).
 

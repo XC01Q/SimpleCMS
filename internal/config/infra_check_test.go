@@ -83,6 +83,8 @@ func TestEveryEnvVarDocumentedInExample(t *testing.T) {
 		"SIMPLECMS_ADMIN_USER",
 		"SIMPLECMS_ADMIN_PASS",
 		"SIMPLECMS_SITE_NAME",
+		"SIMPLECMS_PRESET",
+		"SIMPLECMS_MODULES",
 	}
 	for _, k := range required {
 		if !strings.Contains(envEx, k+"=") {

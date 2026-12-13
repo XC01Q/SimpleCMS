@@ -27,6 +27,10 @@ type Config struct {
 	TurnstileSiteKey         string
 	TurnstileSecret          string
 
+	// Module system & presets
+	Preset  string
+	Modules string
+
 	// Headless auto-setup options
 	AutoSetup     bool
 	AutoAdminUser string
@@ -52,6 +56,8 @@ func Load() Config {
 		CloudflareTrustedProxies: getEnv("SIMPLECMS_TRUSTED_PROXIES", "127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8"),
 		TurnstileSiteKey:         getEnv("SIMPLECMS_TURNSTILE_SITEKEY", ""),
 		TurnstileSecret:          getEnv("SIMPLECMS_TURNSTILE_SECRET", ""),
+		Preset:                   strings.ToLower(getEnv("SIMPLECMS_PRESET", "")),
+		Modules:                  getEnv("SIMPLECMS_MODULES", ""),
 		AutoSetup:                getEnvBool("SIMPLECMS_AUTO_SETUP", false),
 		AutoAdminUser:       getEnv("SIMPLECMS_ADMIN_USER", ""),
 		AutoAdminPass:       getEnv("SIMPLECMS_ADMIN_PASS", ""),

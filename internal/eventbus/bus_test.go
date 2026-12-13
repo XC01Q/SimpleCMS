@@ -1,6 +1,7 @@
 package eventbus
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -83,5 +84,48 @@ func TestBusConcurrentPublishAndClose(t *testing.T) {
 	defer unsub()
 	if _, ok := <-ch; ok {
 		t.Fatal("expected closed channel after bus.Close()")
+	}
+}
+
+func TestBusTypedPublishAndSubscribe(t *testing.T) {
+	bus := New()
+	defer bus.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	gotCh := make(chan PostEventPayload, 1)
+	stop := SubscribeTyped[PostEventPayload](bus, ctx, EventPostPublished, func(_ context.Context, p PostEventPayload) {
+		gotCh <- p
+	})
+	defer stop()
+
+	domainCh, domainUnsub := bus.Subscribe("domain", 4)
+	defer domainUnsub()
+
+	PublishTyped(bus, EventPostPublished, PostEventPayload{
+		PostID: 42,
+		Slug:   "modular-go",
+		Title:  "Modular Go",
+		Lang:   "en",
+		Status: "published",
+	})
+
+	select {
+	case p := <-gotCh:
+		if p.PostID != 42 || p.Slug != "modular-go" {
+			t.Fatalf("unexpected typed payload: %+v", p)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for typed event")
+	}
+
+	select {
+	case ev := <-domainCh:
+		if ev.Type != EventPostPublished {
+			t.Fatalf("expected domain mirror event %q, got %q", EventPostPublished, ev.Type)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for domain topic mirror")
 	}
 }

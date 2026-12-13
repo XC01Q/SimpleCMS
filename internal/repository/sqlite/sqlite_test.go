@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/domain"
@@ -262,5 +263,59 @@ func TestRepositoriesCRUD(t *testing.T) {
 	}
 	if sz, err := db.DBSizeBytes(ctx); err != nil || sz <= 0 {
 		t.Fatalf("expected positive db size, got %d err=%v", sz, err)
+	}
+}
+
+func TestModuleNamespacedMigrationsAndLegacyUpgrade(t *testing.T) {
+	ctx := context.Background()
+	db, err := sqlite.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+
+	// Simulate legacy schema_migrations table without `module` column.
+	if _, err := db.SQL().ExecContext(ctx, `
+		CREATE TABLE schema_migrations (
+			version INTEGER PRIMARY KEY,
+			name TEXT NOT NULL,
+			applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);
+		INSERT INTO schema_migrations (version, name) VALUES (1, '0001_init.sql');
+	`); err != nil {
+		t.Fatalf("seed legacy table: %v", err)
+	}
+
+	// Ensure module migrations upgrade schema_migrations safely without clobbering core row.
+	modFS := fstest.MapFS{
+		"migrations/0001_mod_alpha.sql":      {Data: []byte(`CREATE TABLE IF NOT EXISTS mod_alpha_items (id INTEGER PRIMARY KEY, val TEXT NOT NULL);`)},
+		"migrations/0001_mod_alpha.down.sql": {Data: []byte(`DROP TABLE IF EXISTS mod_alpha_items;`)},
+	}
+	if err := db.MigrateModule(ctx, "alpha", modFS); err != nil {
+		t.Fatalf("migrate alpha: %v", err)
+	}
+	if err := db.MigrateModule(ctx, "alpha", modFS); err != nil {
+		t.Fatalf("idempotent migrate alpha: %v", err)
+	}
+
+	coreVer, err := db.ModuleSchemaVersion(ctx, "core")
+	if err != nil || coreVer != 1 {
+		t.Fatalf("expected preserved core version 1, got %d err=%v", coreVer, err)
+	}
+	alphaVer, err := db.ModuleSchemaVersion(ctx, "alpha")
+	if err != nil || alphaVer != 1 {
+		t.Fatalf("expected alpha version 1, got %d err=%v", alphaVer, err)
+	}
+
+	// Verify rollback runs only alpha's down migration.
+	if err := db.RollbackModule(ctx, "alpha", modFS, 0); err != nil {
+		t.Fatalf("rollback alpha: %v", err)
+	}
+	alphaVer, err = db.ModuleSchemaVersion(ctx, "alpha")
+	if err != nil || alphaVer != 0 {
+		t.Fatalf("expected alpha version 0 after rollback, got %d err=%v", alphaVer, err)
+	}
+	if coreVer, err = db.ModuleSchemaVersion(ctx, "core"); err != nil || coreVer != 1 {
+		t.Fatalf("rollback of alpha must not touch core version: %d err=%v", coreVer, err)
 	}
 }

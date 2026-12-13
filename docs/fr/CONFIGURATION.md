@@ -31,6 +31,8 @@ SimpleCMS se configure via des variables d'environnement (fichier `.env` avec Do
 | `SIMPLECMS_ADMIN_USER` | `""` | Nom d'utilisateur administrateur initial pour `SIMPLECMS_AUTO_SETUP=true`. |
 | `SIMPLECMS_ADMIN_PASS` | `""` | Mot de passe administrateur initial (>= 10 car.) pour `SIMPLECMS_AUTO_SETUP=true`. |
 | `SIMPLECMS_SITE_NAME` | `""` | Titre initial du site défini lors de l'auto-installation. |
+| `SIMPLECMS_PRESET` | `blog` | Préréglage de déploiement des modules (`minimal`, `blog`, `community`, `full`). |
+| `SIMPLECMS_MODULES` | `""` | Liste explicite de modules séparés par des virgules ou `all` (remplace le préréglage/BD). |
 
 > **Modèle de référence :** gardez `.env` aligné avec [`.env.example`](../../.env.example).
 

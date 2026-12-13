@@ -31,6 +31,8 @@ SimpleCMS configures runtime infrastructure through environment variables (loade
 | `SIMPLECMS_ADMIN_USER` | `""` | Initial admin username used when `SIMPLECMS_AUTO_SETUP=true`. |
 | `SIMPLECMS_ADMIN_PASS` | `""` | Initial admin password (>= 10 chars) used when `SIMPLECMS_AUTO_SETUP=true`. |
 | `SIMPLECMS_SITE_NAME` | `""` | Initial site title set during headless auto-setup. |
+| `SIMPLECMS_PRESET` | `blog` | Module deployment preset (`minimal`, `blog`, `community`, `full`). |
+| `SIMPLECMS_MODULES` | `""` | Explicit comma-separated module list or `all` (overrides preset/DB module flags). |
 
 > **Reference template:** keep `.env` synced with [`.env.example`](../../.env.example).
 

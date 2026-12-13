@@ -31,6 +31,8 @@
 | `SIMPLECMS_ADMIN_USER` | `""` | Логин первого администратора при `SIMPLECMS_AUTO_SETUP=true`. |
 | `SIMPLECMS_ADMIN_PASS` | `""` | Пароль администратора (>= 10 символов) при `SIMPLECMS_AUTO_SETUP=true`. |
 | `SIMPLECMS_SITE_NAME` | `""` | Название сайта при автоустановке. |
+| `SIMPLECMS_PRESET` | `blog` | Пресет развёртывания модулей (`minimal`, `blog`, `community`, `full`). |
+| `SIMPLECMS_MODULES` | `""` | Явный список модулей через запятую или `all` (переопределяет пресет и флаги в БД). |
 
 > **Эталонный шаблон:** держите `.env` согласованным с [`.env.example`](../../.env.example).
 

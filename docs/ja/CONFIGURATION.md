@@ -31,6 +31,8 @@ SimpleCMS はインフラ構成を環境変数（Docker Compose の `.env` ま�
 | `SIMPLECMS_ADMIN_USER` | `""` | `SIMPLECMS_AUTO_SETUP=true` 時の初期管理者ユーザー名。 |
 | `SIMPLECMS_ADMIN_PASS` | `""` | `SIMPLECMS_AUTO_SETUP=true` 時の初期管理者パスワード（10 文字以上）。 |
 | `SIMPLECMS_SITE_NAME` | `""` | 自動セットアップ時の初期サイト名。 |
+| `SIMPLECMS_PRESET` | `blog` | モジュール構成プリセット（`minimal`、`blog`、`community`、`full`）。 |
+| `SIMPLECMS_MODULES` | `""` | カンマ区切りの明示的モジュール一覧または `all`（プリセット・DB 設定より優先）。 |
 
 > **テンプレート基準：** `.env` は常に [`.env.example`](../../.env.example) と一致させてください。
 

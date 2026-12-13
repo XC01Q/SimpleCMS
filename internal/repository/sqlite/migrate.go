@@ -5,6 +5,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,24 +20,33 @@ type migrationFile struct {
 	sql     string
 }
 
-// Migrate applies any pending embedded SQL migrations inside transactions.
+// Migrate applies any pending embedded core SQL migrations inside transactions.
 func (d *DB) Migrate(ctx context.Context) error {
-	const createTableSQL = `
-CREATE TABLE IF NOT EXISTS schema_migrations (
-	version    INTEGER PRIMARY KEY,
-	name       TEXT NOT NULL,
-	applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-);`
-	if _, err := d.sql.ExecContext(ctx, createTableSQL); err != nil {
-		return fmt.Errorf("create schema_migrations: %w", err)
-	}
+	return d.MigrateModule(ctx, "core", migrationsFS)
+}
 
-	migrations, err := loadMigrations()
-	if err != nil {
+// MigrateModule applies any pending module-scoped SQL migrations in fsys under schema_migrations(module, version).
+func (d *DB) MigrateModule(ctx context.Context, moduleID string, fsys fs.FS) error {
+	moduleID = strings.TrimSpace(moduleID)
+	if moduleID == "" {
+		return fmt.Errorf("module ID is required for migrations")
+	}
+	if err := d.ensureMigrationsTable(ctx); err != nil {
 		return err
 	}
+	if fsys == nil {
+		return nil
+	}
 
-	applied, err := d.appliedVersions(ctx)
+	migrations, err := loadMigrationsFS(fsys, false)
+	if err != nil {
+		return fmt.Errorf("load migrations for module %q: %w", moduleID, err)
+	}
+	if len(migrations) == 0 {
+		return nil
+	}
+
+	applied, err := d.appliedVersions(ctx, moduleID)
 	if err != nil {
 		return err
 	}
@@ -48,31 +58,163 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 
 		tx, err := d.sql.BeginTx(ctx, nil)
 		if err != nil {
-			return fmt.Errorf("begin migration %d (%s): %w", m.version, m.name, err)
+			return fmt.Errorf("begin %s migration %d (%s): %w", moduleID, m.version, m.name, err)
 		}
 
 		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
 			_ = tx.Rollback()
-			return fmt.Errorf("execute migration %d (%s): %w", m.version, m.name, err)
+			return fmt.Errorf("execute %s migration %d (%s): %w", moduleID, m.version, m.name, err)
 		}
 
-		if _, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (version, name) VALUES (?, ?)", m.version, m.name); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (module, version, name) VALUES (?, ?, ?)", moduleID, m.version, m.name); err != nil {
 			_ = tx.Rollback()
-			return fmt.Errorf("record migration %d (%s): %w", m.version, m.name, err)
+			return fmt.Errorf("record %s migration %d (%s): %w", moduleID, m.version, m.name, err)
 		}
 
 		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit migration %d (%s): %w", m.version, m.name, err)
+			return fmt.Errorf("commit %s migration %d (%s): %w", moduleID, m.version, m.name, err)
 		}
 	}
 
 	return nil
 }
 
-func (d *DB) appliedVersions(ctx context.Context) (map[int]bool, error) {
-	rows, err := d.sql.QueryContext(ctx, "SELECT version FROM schema_migrations")
+// RollbackModule executes descending *.down.sql scripts for moduleID down to targetVersion.
+func (d *DB) RollbackModule(ctx context.Context, moduleID string, fsys fs.FS, targetVersion int) error {
+	moduleID = strings.TrimSpace(moduleID)
+	if moduleID == "" || fsys == nil {
+		return nil
+	}
+	if err := d.ensureMigrationsTable(ctx); err != nil {
+		return err
+	}
+
+	downs, err := loadMigrationsFS(fsys, true)
 	if err != nil {
-		return nil, fmt.Errorf("query schema_migrations: %w", err)
+		return fmt.Errorf("load down migrations for %q: %w", moduleID, err)
+	}
+	applied, err := d.appliedVersions(ctx, moduleID)
+	if err != nil {
+		return err
+	}
+
+	sort.Slice(downs, func(i, j int) bool {
+		return downs[i].version > downs[j].version
+	})
+
+	for _, m := range downs {
+		if m.version <= targetVersion || !applied[m.version] {
+			continue
+		}
+		tx, err := d.sql.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("begin rollback %s v%d: %w", moduleID, m.version, err)
+		}
+		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("execute rollback %s v%d (%s): %w", moduleID, m.version, m.name, err)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM schema_migrations WHERE module = ? AND version = ?", moduleID, m.version); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("delete rollback record %s v%d: %w", moduleID, m.version, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit rollback %s v%d: %w", moduleID, m.version, err)
+		}
+	}
+	return nil
+}
+
+// ModuleSchemaVersion returns the highest applied migration version for moduleID (0 if none).
+func (d *DB) ModuleSchemaVersion(ctx context.Context, moduleID string) (int, error) {
+	if err := d.ensureMigrationsTable(ctx); err != nil {
+		return 0, err
+	}
+	var ver int
+	err := d.sql.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) FROM schema_migrations WHERE module = ?", moduleID).Scan(&ver)
+	return ver, err
+}
+
+func (d *DB) ensureMigrationsTable(ctx context.Context) error {
+	const createTableSQL = `
+CREATE TABLE IF NOT EXISTS schema_migrations (
+	module     TEXT NOT NULL DEFAULT 'core',
+	version    INTEGER NOT NULL,
+	name       TEXT NOT NULL,
+	applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	PRIMARY KEY (module, version)
+);`
+	if _, err := d.sql.ExecContext(ctx, createTableSQL); err != nil {
+		return fmt.Errorf("create schema_migrations: %w", err)
+	}
+
+	hasModuleCol, err := d.tableHasColumn(ctx, "schema_migrations", "module")
+	if err != nil {
+		return err
+	}
+	if hasModuleCol {
+		return nil
+	}
+
+	tx, err := d.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("upgrade schema_migrations begin: %w", err)
+	}
+	stmts := []string{
+		`CREATE TABLE schema_migrations_v2 (
+			module     TEXT NOT NULL DEFAULT 'core',
+			version    INTEGER NOT NULL,
+			name       TEXT NOT NULL,
+			applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (module, version)
+		);`,
+		`INSERT INTO schema_migrations_v2 (module, version, name, applied_at)
+		 SELECT 'core', version, name, applied_at FROM schema_migrations;`,
+		`DROP TABLE schema_migrations;`,
+		`ALTER TABLE schema_migrations_v2 RENAME TO schema_migrations;`,
+	}
+	for _, s := range stmts {
+		if _, err := tx.ExecContext(ctx, s); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("upgrade schema_migrations: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("upgrade schema_migrations commit: %w", err)
+	}
+	return nil
+}
+
+func (d *DB) tableHasColumn(ctx context.Context, tableName, colName string) (bool, error) {
+	rows, err := d.sql.QueryContext(ctx, fmt.Sprintf("PRAGMA table_info(%s);", tableName))
+	if err != nil {
+		return false, fmt.Errorf("pragma table_info(%s): %w", tableName, err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var (
+			cid     int
+			name    string
+			colType string
+			notNull int
+			dfltVal any
+			pk      int
+		)
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dfltVal, &pk); err != nil {
+			return false, fmt.Errorf("scan table_info: %w", err)
+		}
+		if strings.EqualFold(name, colName) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+func (d *DB) appliedVersions(ctx context.Context, moduleID string) (map[int]bool, error) {
+	rows, err := d.sql.QueryContext(ctx, "SELECT version FROM schema_migrations WHERE module = ?", moduleID)
+	if err != nil {
+		return nil, fmt.Errorf("query schema_migrations (%s): %w", moduleID, err)
 	}
 	defer rows.Close()
 
@@ -90,34 +232,40 @@ func (d *DB) appliedVersions(ctx context.Context) (map[int]bool, error) {
 	return applied, nil
 }
 
-func loadMigrations() ([]migrationFile, error) {
-	entries, err := fs.ReadDir(migrationsFS, "migrations")
-	if err != nil {
-		return nil, fmt.Errorf("read embedded migrations: %w", err)
-	}
-
+func loadMigrationsFS(fsys fs.FS, wantDown bool) ([]migrationFile, error) {
 	var migrations []migrationFile
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
-			continue
+	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
 		}
-		parts := strings.SplitN(entry.Name(), "_", 2)
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".sql") {
+			return nil
+		}
+		isDown := strings.HasSuffix(d.Name(), ".down.sql")
+		if isDown != wantDown {
+			return nil
+		}
+		parts := strings.SplitN(d.Name(), "_", 2)
 		if len(parts) < 2 {
-			return nil, fmt.Errorf("invalid migration filename %q: expected NNNN_name.sql", entry.Name())
+			return fmt.Errorf("invalid migration filename %q: expected NNNN_name.sql", path.Base(p))
 		}
 		ver, err := strconv.Atoi(parts[0])
 		if err != nil {
-			return nil, fmt.Errorf("parse migration version in %q: %w", entry.Name(), err)
+			return fmt.Errorf("parse migration version in %q: %w", d.Name(), err)
 		}
-		content, err := fs.ReadFile(migrationsFS, "migrations/"+entry.Name())
+		content, err := fs.ReadFile(fsys, p)
 		if err != nil {
-			return nil, fmt.Errorf("read migration %q: %w", entry.Name(), err)
+			return fmt.Errorf("read migration %q: %w", p, err)
 		}
 		migrations = append(migrations, migrationFile{
 			version: ver,
-			name:    entry.Name(),
+			name:    d.Name(),
 			sql:     string(content),
 		})
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	sort.Slice(migrations, func(i, j int) bool {

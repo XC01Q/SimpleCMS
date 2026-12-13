@@ -1,0 +1,131 @@
+package eventbus
+
+import (
+	"context"
+	"sync"
+)
+
+// Typed domain event names emitted across modules via EventBus.
+const (
+	EventPostSubmitted          = "post.submitted"
+	EventPostPublished          = "post.published"
+	EventPostUpdated            = "post.updated"
+	EventPostDeleted            = "post.deleted"
+	EventConstructStatusChanged = "construct.status_changed"
+	EventCommentCreated         = "comment.created"
+	EventReactionAdded          = "reaction.added"
+	EventUserRegistered         = "user.registered"
+	EventModuleEnabled          = "module.enabled"
+	EventModuleDisabled         = "module.disabled"
+	EventPresetApplied          = "preset.applied"
+)
+
+// PostEventPayload carries metadata for datalog publication and lifecycle events.
+type PostEventPayload struct {
+	PostID   int64  `json:"post_id"`
+	Slug     string `json:"slug"`
+	Title    string `json:"title"`
+	Lang     string `json:"lang"`
+	Status   string `json:"status"`
+	NoIndex  bool   `json:"no_index"`
+}
+
+// ConstructEventPayload carries status transition metadata for constructs.
+type ConstructEventPayload struct {
+	ConstructID int64  `json:"construct_id"`
+	Slug        string `json:"slug"`
+	OldStatus   string `json:"old_status"`
+	NewStatus   string `json:"new_status"`
+	LatencyMS   int    `json:"latency_ms"`
+}
+
+// CommentEventPayload carries metadata for newly created comments (community modules).
+type CommentEventPayload struct {
+	CommentID int64  `json:"comment_id"`
+	PostID    int64  `json:"post_id"`
+	AuthorID  int64  `json:"author_id"`
+	Status    string `json:"status"`
+}
+
+// ReactionEventPayload carries metadata for added reactions (community modules).
+type ReactionEventPayload struct {
+	TargetType string `json:"target_type"`
+	TargetID   int64  `json:"target_id"`
+	Kind       string `json:"kind"`
+	ActorID    int64  `json:"actor_id"`
+}
+
+// UserEventPayload carries metadata for newly registered user accounts.
+type UserEventPayload struct {
+	UserID   int64  `json:"user_id"`
+	Username string `json:"username"`
+	Role     string `json:"role"`
+}
+
+// ModuleEventPayload carries lifecycle metadata for enabled/disabled modules.
+type ModuleEventPayload struct {
+	ModuleID string `json:"module_id"`
+	Version  string `json:"version"`
+}
+
+// PresetEventPayload identifies an applied deployment preset and its enabled modules.
+type PresetEventPayload struct {
+	Preset  string   `json:"preset"`
+	Enabled []string `json:"enabled"`
+}
+
+// PublishTyped broadcasts a typed domain event to subscribers on eventType and the "domain" stream.
+func PublishTyped[T any](b *Bus, eventType string, payload T) {
+	if b == nil || eventType == "" {
+		return
+	}
+	ev := Event{
+		Topic:   eventType,
+		Type:    eventType,
+		Payload: payload,
+	}
+	b.Publish(ev)
+	if eventType != "domain" {
+		b.Publish(Event{
+			Topic:   "domain",
+			Type:    eventType,
+			Payload: payload,
+		})
+	}
+}
+
+// SubscribeTyped registers an asynchronous typed handler for eventType and returns a stop function.
+func SubscribeTyped[T any](b *Bus, ctx context.Context, eventType string, handler func(context.Context, T)) func() {
+	if b == nil || handler == nil || eventType == "" {
+		return func() {}
+	}
+	ch, unsub := b.Subscribe(eventType, 64)
+	var stopOnce sync.Once
+	done := make(chan struct{})
+	stop := func() {
+		stopOnce.Do(func() {
+			unsub()
+			<-done
+		})
+	}
+
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-ctx.Done():
+				unsub()
+				return
+			case ev, ok := <-ch:
+				if !ok {
+					return
+				}
+				if p, ok := ev.Payload.(T); ok {
+					handler(ctx, p)
+				}
+			}
+		}
+	}()
+
+	return stop
+}

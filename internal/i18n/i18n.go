@@ -36,6 +36,7 @@ var (
 	supportedMatcher language.Matcher
 	supportedTags    []language.Tag
 	catalogOnce      sync.Once
+	catalogMu        sync.RWMutex
 	catalogData      map[string]map[string]string
 	catalogErr       error
 )
@@ -116,12 +117,60 @@ func AlternateOGLocales(active string) []string {
 	return out
 }
 
+// RegisterFS merges module-provided locale JSON files (<lang>.json or locales/<lang>.json) into the catalog.
+func RegisterFS(fsys fs.FS) error {
+	if fsys == nil {
+		return nil
+	}
+	loadCatalog()
+	if catalogErr != nil {
+		return catalogErr
+	}
+
+	catalogMu.Lock()
+	defer catalogMu.Unlock()
+	for _, opt := range SupportedLanguages {
+		var raw []byte
+		var err error
+		for _, candidate := range []string{"locales/" + opt.Code + ".json", opt.Code + ".json"} {
+			if b, readErr := fs.ReadFile(fsys, candidate); readErr == nil {
+				raw = b
+				err = nil
+				break
+			} else {
+				err = readErr
+			}
+		}
+		if len(raw) == 0 {
+			if err != nil {
+				continue
+			}
+			continue
+		}
+		var m map[string]string
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return fmt.Errorf("parse module locale %s: %w", opt.Code, err)
+		}
+		if catalogData[opt.Code] == nil {
+			catalogData[opt.Code] = make(map[string]string, len(m))
+		}
+		for k, v := range m {
+			if _, exists := catalogData[opt.Code][k]; !exists {
+				catalogData[opt.Code][k] = v
+			}
+		}
+	}
+	return nil
+}
+
 // LookupRaw returns the raw dictionary template for testing or inspection.
 func LookupRaw(lang, key string) (string, bool) {
 	loadCatalog()
 	if catalogErr != nil {
 		return "", false
 	}
+	catalogMu.RLock()
+	defer catalogMu.RUnlock()
 	norm := NormalizeLang(lang)
 	if m, ok := catalogData[norm]; ok {
 		if v, exists := m[key]; exists && v != "" {
@@ -142,6 +191,8 @@ func Keys(lang string) ([]string, error) {
 	if catalogErr != nil {
 		return nil, catalogErr
 	}
+	catalogMu.RLock()
+	defer catalogMu.RUnlock()
 	norm := NormalizeLang(lang)
 	m := catalogData[norm]
 	keys := make([]string, 0, len(m))

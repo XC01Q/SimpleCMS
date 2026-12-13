@@ -31,6 +31,8 @@ SimpleCMS configura la infraestructura mediante variables de entorno (`.env` con
 | `SIMPLECMS_ADMIN_USER` | `""` | Usuario administrador inicial cuando `SIMPLECMS_AUTO_SETUP=true`. |
 | `SIMPLECMS_ADMIN_PASS` | `""` | Contraseña inicial de administrador (>= 10 car.) cuando `SIMPLECMS_AUTO_SETUP=true`. |
 | `SIMPLECMS_SITE_NAME` | `""` | Título inicial del sitio durante el autodespliegue. |
+| `SIMPLECMS_PRESET` | `blog` | Perfil predefinido de módulos (`minimal`, `blog`, `community`, `full`). |
+| `SIMPLECMS_MODULES` | `""` | Lista explícita de módulos separados por comas o `all` (anula perfil/BD). |
 
 > **Plantilla de referencia:** mantén `.env` sincronizado con [`.env.example`](../../.env.example).
 

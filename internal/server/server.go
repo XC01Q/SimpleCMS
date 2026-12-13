@@ -293,16 +293,6 @@ func (s *Server) registerRoutes() {
 	publicH.SetSEO(s.ogGen, s.notFoundTrack, s.seoH)
 	publicH.SetAdminPath(adminPath)
 	s.publicH = publicH
-	s.mux.HandleFunc("GET /lang/{code}", publicH.HandleLangSwitch)
-	s.mux.HandleFunc("POST /lang/{code}", publicH.HandleLangSwitch)
-	for _, opt := range i18n.SupportedLanguages {
-		prefix := "/" + opt.Code
-		s.mux.HandleFunc("GET "+prefix, publicH.HandleHome)
-		s.mux.HandleFunc("GET "+prefix+"/", publicH.HandleHome)
-		s.mux.HandleFunc("GET "+prefix+"/datalogs", publicH.HandleDatalogs)
-		s.mux.HandleFunc("GET "+prefix+"/datalogs/{slug}", publicH.HandleDatalogDetail)
-		s.mux.HandleFunc("GET "+prefix+"/constructs", publicH.HandleConstructs)
-	}
 
 	s.cliH = handler.NewCLIHandler(s.settingsRepo, s.postSvc, s.constructSvc, s.collector)
 	s.sseH = handler.NewSSEHandler(s.settingsRepo, s.bus, s.collector)

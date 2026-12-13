@@ -14,6 +14,7 @@ import (
 	constructsmod "github.com/simplecms/simplecms/internal/modules/constructs"
 	coremod "github.com/simplecms/simplecms/internal/modules/core"
 	datalogsmod "github.com/simplecms/simplecms/internal/modules/datalogs"
+	i18nmod "github.com/simplecms/simplecms/internal/modules/i18n"
 	seomod "github.com/simplecms/simplecms/internal/modules/seo"
 )
 
@@ -90,6 +91,14 @@ func (s *Server) setupModuleRegistry() {
 		BaseURL:   s.cfg.BaseURL,
 	})); err != nil {
 		s.logger.Error("failed to register cloudflare module", "error", err)
+	}
+	if err := reg.Register(i18nmod.New(i18nmod.Deps{
+		PublicH: s.publicH,
+		IsEnabled: func(modID string) bool {
+			return reg.IsEnabled(modID)
+		},
+	})); err != nil {
+		s.logger.Error("failed to register i18n module", "error", err)
 	}
 
 	tsConfigured := strings.TrimSpace(s.cfg.TurnstileSiteKey) != "" && strings.TrimSpace(s.cfg.TurnstileSecret) != ""

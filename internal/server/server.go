@@ -279,8 +279,6 @@ func (s *Server) registerRoutes() {
 	publicH.SetSEO(s.ogGen, s.notFoundTrack, s.seoH)
 	publicH.SetAdminPath(adminPath)
 	s.publicH = publicH
-	s.mux.HandleFunc("GET /datalogs", publicH.HandleDatalogs)
-	s.mux.HandleFunc("GET /datalogs/{slug}", publicH.HandleDatalogDetail)
 	s.mux.HandleFunc("GET /constructs", publicH.HandleConstructs)
 	s.mux.HandleFunc("GET /lang/{code}", publicH.HandleLangSwitch)
 	s.mux.HandleFunc("POST /lang/{code}", publicH.HandleLangSwitch)
@@ -316,10 +314,6 @@ func (s *Server) registerRoutes() {
 	)
 	adminH.SetAdminPath(adminPath)
 	s.adminH = adminH
-
-	s.mux.Handle("GET "+adminPath+"/posts", adminH.RequireAuth(http.HandlerFunc(adminH.HandlePosts)))
-	s.mux.Handle("POST "+adminPath+"/posts/save", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandlePostSave))))
-	s.mux.Handle("POST "+adminPath+"/posts/{id}/delete", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandlePostDelete))))
 
 	s.mux.Handle("GET "+adminPath+"/constructs", adminH.RequireAuth(http.HandlerFunc(adminH.HandleConstructs)))
 	s.mux.Handle("POST "+adminPath+"/constructs/save", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(adminH.HandleConstructSave))))
@@ -419,9 +413,6 @@ func (s *Server) StartBackgroundWorkers(ctx context.Context) error {
 			s.constructSvc.StartHealthcheckWorker(ctx, s.cfg.HealthcheckInterval)
 		}
 	}
-	if s.postSvc != nil || s.sessionRepo != nil {
-		go s.runMaintenanceLoop(ctx)
-	}
 	if s.registry != nil {
 		if err := s.registry.StartJobs(ctx); err != nil {
 			return err
@@ -449,21 +440,6 @@ func (s *Server) runCloudflareRefreshLoop(ctx context.Context) {
 		case <-ticker.C:
 			if s.cfMgr.Snapshot().Mode != cloudflare.ModeOff {
 				_ = s.cfMgr.RefreshRanges(ctx)
-			}
-		}
-	}
-}
-
-func (s *Server) runMaintenanceLoop(ctx context.Context) {
-	ticker := time.NewTicker(1 * time.Minute)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if s.postSvc != nil {
-				_, _ = s.postSvc.PublishScheduled(ctx)
 			}
 		}
 	}

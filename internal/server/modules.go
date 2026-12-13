@@ -10,6 +10,7 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/module"
 	coremod "github.com/simplecms/simplecms/internal/modules/core"
+	datalogsmod "github.com/simplecms/simplecms/internal/modules/datalogs"
 )
 
 func (s *Server) setupModuleRegistry() {
@@ -40,6 +41,13 @@ func (s *Server) setupModuleRegistry() {
 		HealthFn:     s.handleHealth,
 	})); err != nil {
 		s.logger.Error("failed to register core module", "error", err)
+	}
+	if err := reg.Register(datalogsmod.New(datalogsmod.Deps{
+		Posts:   s.postSvc,
+		PublicH: s.publicH,
+		AdminH:  s.adminH,
+	})); err != nil {
+		s.logger.Error("failed to register datalogs module", "error", err)
 	}
 
 	tsConfigured := strings.TrimSpace(s.cfg.TurnstileSiteKey) != "" && strings.TrimSpace(s.cfg.TurnstileSecret) != ""

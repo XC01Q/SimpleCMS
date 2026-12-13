@@ -386,6 +386,19 @@ func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	postPayload := eventbus.PostEventPayload{
+		PostID:  post.ID,
+		Slug:    post.Slug,
+		Title:   post.Title,
+		Lang:    post.Lang,
+		Status:  string(post.Status),
+		NoIndex: post.NoIndex,
+	}
+	eventbus.PublishTyped(h.bus, eventbus.EventPostSubmitted, postPayload)
+	if post.Status == domain.PostStatusPublished {
+		eventbus.PublishTyped(h.bus, eventbus.EventPostPublished, postPayload)
+	}
+
 	if post.Status == domain.PostStatusPublished && !post.NoIndex {
 		siteBase := resolveBaseURL(r, baseDomain)
 		postURL := siteBase + "/datalogs/" + post.Slug
@@ -418,6 +431,16 @@ func (h *AdminHandler) HandlePostDelete(w http.ResponseWriter, r *http.Request) 
 	if err := h.posts.Delete(r.Context(), id); err != nil && !errors.Is(err, domain.ErrNotFound) {
 		http.Error(w, "Delete failed", http.StatusInternalServerError)
 		return
+	}
+	if existing != nil {
+		eventbus.PublishTyped(h.bus, eventbus.EventPostDeleted, eventbus.PostEventPayload{
+			PostID:  existing.ID,
+			Slug:    existing.Slug,
+			Title:   existing.Title,
+			Lang:    existing.Lang,
+			Status:  string(existing.Status),
+			NoIndex: existing.NoIndex,
+		})
 	}
 	if existing != nil && existing.Status == domain.PostStatusPublished {
 		allSettings, _ := h.settings.GetAll(r.Context())

@@ -328,7 +328,6 @@ func (s *Server) registerRoutes() {
 	s.adminH = adminH
 
 	// Cloudflare & Turnstile Control Center
-	cfLimiter := auth.NewRateLimiter(2.0, 15)
 	s.cfHandler = handler.NewCloudflareHandler(
 		s.cfg,
 		s.renderer,
@@ -340,18 +339,12 @@ func (s *Server) registerRoutes() {
 		s.turnstileSvc,
 	)
 	s.cfHandler.SetAdminPath(adminPath)
-	s.mux.Handle("GET "+adminPath+"/cloudflare", adminH.RequireAuth(http.HandlerFunc(s.cfHandler.HandlePage)))
-	s.mux.Handle("POST "+adminPath+"/cloudflare/network", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleNetworkUpdate)))))
-	s.mux.Handle("POST "+adminPath+"/cloudflare/refresh-ranges", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleRefreshRanges)))))
-	s.mux.Handle("POST "+adminPath+"/cloudflare/connect", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTokenConnect)))))
-	s.mux.Handle("POST "+adminPath+"/cloudflare/verify", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTokenVerify)))))
-	s.mux.Handle("POST "+adminPath+"/cloudflare/disconnect", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTokenDisconnect)))))
-	s.mux.Handle("POST "+adminPath+"/cloudflare/turnstile", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleTurnstileSave)))))
-	s.mux.Handle("POST "+adminPath+"/cloudflare/plan", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandlePlan)))))
-	s.mux.Handle("POST "+adminPath+"/cloudflare/apply", cfLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.cfHandler.HandleApply)))))
 
 	// SEO Control Center
 	adminH.SetSEO(s.indexNowSvc, func(ctx context.Context, urls []string) {
+		if s.registry != nil && !s.registry.IsEnabled("cloudflare") {
+			return
+		}
 		if s.cfHandler == nil || !s.cfHandler.IsTokenConnected(ctx) {
 			return
 		}
@@ -398,28 +391,7 @@ func (s *Server) StartBackgroundWorkers(ctx context.Context) error {
 			return err
 		}
 	}
-	if s.cfMgr != nil {
-		go s.runCloudflareRefreshLoop(ctx)
-	}
 	return nil
-}
-
-func (s *Server) runCloudflareRefreshLoop(ctx context.Context) {
-	if s.cfMgr.Snapshot().Mode != cloudflare.ModeOff {
-		_ = s.cfMgr.RefreshRanges(ctx)
-	}
-	ticker := time.NewTicker(24 * time.Hour)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if s.cfMgr.Snapshot().Mode != cloudflare.ModeOff {
-				_ = s.cfMgr.RefreshRanges(ctx)
-			}
-		}
-	}
 }
 
 type healthResponse struct {

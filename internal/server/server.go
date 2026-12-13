@@ -195,14 +195,24 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 
 	var coreHandler http.Handler = s.mux
 	if s.redirectSvc != nil && s.publicH != nil {
-		coreHandler = s.redirectSvc.Middleware(func(w http.ResponseWriter, r *http.Request) {
+		redirMW := s.redirectSvc.Middleware(func(w http.ResponseWriter, r *http.Request) {
 			lang := "en"
 			if s.settingsRepo != nil {
 				siteDef, _ := s.settingsRepo.Get(r.Context(), "site_lang")
 				lang = i18n.ResolveLang(r, siteDef)
 			}
 			s.publicH.RenderErrorStatus(w, r, http.StatusGone, i18n.T(lang, "err.gone_heading"), i18n.T(lang, "err.gone_msg"))
-		})(coreHandler)
+		})
+		coreHandler = func(next http.Handler) http.Handler {
+			redirected := redirMW(next)
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if s.registry != nil && !s.registry.IsEnabled("seo") {
+					next.ServeHTTP(w, r)
+					return
+				}
+				redirected.ServeHTTP(w, r)
+			})
+		}(coreHandler)
 	}
 	if s.setupSvc != nil {
 		trackMW := AnalyticsMiddleware(s.tracker, s.settingsRepo, s.authMgr)
@@ -278,12 +288,6 @@ func (s *Server) registerRoutes() {
 	s.seoH = handler.NewSEOHandler(s.cfg, s.settingsRepo, s.postSvc)
 	s.seoH.SetExtras(s.constructSvc, s.mediaSvc)
 	s.seoH.SetAdminPath(adminPath)
-	s.mux.HandleFunc("GET /rss.xml", s.seoH.HandleRSS)
-	s.mux.HandleFunc("GET /atom.xml", s.seoH.HandleAtom)
-	s.mux.HandleFunc("GET /sitemap.xml", s.seoH.HandleSitemap)
-	s.mux.HandleFunc("GET /robots.txt", s.seoH.HandleRobots)
-	s.mux.HandleFunc("GET /.well-known/security.txt", s.seoH.HandleSecurityTxt)
-	s.mux.HandleFunc("GET /llms.txt", s.seoH.HandleLLMsTxt)
 
 	publicH := handler.NewPublicHandler(s.renderer, s.settingsRepo, s.postSvc, s.constructSvc, s.mediaSvc, s.collector, s.turnstileSvc)
 	publicH.SetSEO(s.ogGen, s.notFoundTrack, s.seoH)
@@ -299,7 +303,6 @@ func (s *Server) registerRoutes() {
 		s.mux.HandleFunc("GET "+prefix+"/datalogs/{slug}", publicH.HandleDatalogDetail)
 		s.mux.HandleFunc("GET "+prefix+"/constructs", publicH.HandleConstructs)
 	}
-	s.mux.HandleFunc("GET /og/{slug}", publicH.HandleOGImage)
 
 	s.cliH = handler.NewCLIHandler(s.settingsRepo, s.postSvc, s.constructSvc, s.collector)
 	s.sseH = handler.NewSSEHandler(s.settingsRepo, s.bus, s.collector)
@@ -362,7 +365,6 @@ func (s *Server) registerRoutes() {
 		}(append([]string(nil), urls...))
 	})
 
-	seoLimiter := auth.NewRateLimiter(2.0, 20)
 	s.seoAdminH = handler.NewSEOAdminHandler(
 		s.renderer,
 		s.settingsRepo,
@@ -378,18 +380,6 @@ func (s *Server) registerRoutes() {
 		s.cfHandler,
 	)
 	s.seoAdminH.SetAdminPath(adminPath)
-	s.mux.Handle("GET "+adminPath+"/seo", adminH.RequireAuth(http.HandlerFunc(s.seoAdminH.HandlePage)))
-	s.mux.Handle("POST "+adminPath+"/seo/settings", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleSettingsSave)))))
-	s.mux.Handle("POST "+adminPath+"/seo/verify", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleVerifySave)))))
-	s.mux.Handle("POST "+adminPath+"/seo/redirects/save", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleRedirectSave)))))
-	s.mux.Handle("POST "+adminPath+"/seo/redirects/{id}/delete", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleRedirectDelete)))))
-	s.mux.Handle("GET "+adminPath+"/seo/redirects/export", adminH.RequireAuth(http.HandlerFunc(s.seoAdminH.HandleRedirectsExport)))
-	s.mux.Handle("POST "+adminPath+"/seo/redirects/import", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleRedirectsImport)))))
-	s.mux.Handle("POST "+adminPath+"/seo/404/dismiss", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleNotFoundDismiss)))))
-	s.mux.Handle("POST "+adminPath+"/seo/404/clear", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleNotFoundClear)))))
-	s.mux.Handle("POST "+adminPath+"/seo/indexnow/ping", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleIndexNowPing)))))
-	s.mux.Handle("POST "+adminPath+"/seo/cf-purge", seoLimiter.Middleware(adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandleCFPurge)))))
-	s.mux.Handle("POST "+adminPath+"/seo/preview", adminH.RequireAuth(adminH.RequireCSRF(http.HandlerFunc(s.seoAdminH.HandlePreview))))
 }
 
 // StartBackgroundWorkers launches headless setup (if configured), analytics batching,
@@ -410,9 +400,6 @@ func (s *Server) StartBackgroundWorkers(ctx context.Context) error {
 	}
 	if s.cfMgr != nil {
 		go s.runCloudflareRefreshLoop(ctx)
-	}
-	if s.indexNowSvc != nil {
-		go s.indexNowSvc.Run(ctx)
 	}
 	return nil
 }

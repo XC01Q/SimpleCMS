@@ -13,6 +13,7 @@ import (
 	constructsmod "github.com/simplecms/simplecms/internal/modules/constructs"
 	coremod "github.com/simplecms/simplecms/internal/modules/core"
 	datalogsmod "github.com/simplecms/simplecms/internal/modules/datalogs"
+	seomod "github.com/simplecms/simplecms/internal/modules/seo"
 )
 
 func (s *Server) setupModuleRegistry() {
@@ -65,6 +66,18 @@ func (s *Server) setupModuleRegistry() {
 		Tracker: s.tracker,
 	})); err != nil {
 		s.logger.Error("failed to register analytics module", "error", err)
+	}
+	if err := reg.Register(seomod.New(seomod.Deps{
+		SEOH:      s.seoH,
+		SEOAdminH: s.seoAdminH,
+		PublicH:   s.publicH,
+		AdminH:    s.adminH,
+		IndexNow:  s.indexNowSvc,
+		Settings:  s.settingsRepo,
+		Bus:       s.bus,
+		BaseURL:   s.cfg.BaseURL,
+	})); err != nil {
+		s.logger.Error("failed to register seo module", "error", err)
 	}
 
 	tsConfigured := strings.TrimSpace(s.cfg.TurnstileSiteKey) != "" && strings.TrimSpace(s.cfg.TurnstileSecret) != ""

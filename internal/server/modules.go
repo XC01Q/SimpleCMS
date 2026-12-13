@@ -10,6 +10,7 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/module"
 	analyticsmod "github.com/simplecms/simplecms/internal/modules/analytics"
+	backgroundmod "github.com/simplecms/simplecms/internal/modules/background"
 	cloudflaremod "github.com/simplecms/simplecms/internal/modules/cloudflare"
 	constructsmod "github.com/simplecms/simplecms/internal/modules/constructs"
 	coremod "github.com/simplecms/simplecms/internal/modules/core"
@@ -22,6 +23,11 @@ func (s *Server) setupModuleRegistry() {
 	var migrator domain.ModuleMigrator
 	if s.db != nil {
 		migrator = s.db
+	}
+
+	var notFoundFn http.HandlerFunc
+	if s.publicH != nil {
+		notFoundFn = s.publicH.RenderNotFound
 	}
 
 	reg := module.NewRegistry(module.RegistryOptions{
@@ -44,6 +50,11 @@ func (s *Server) setupModuleRegistry() {
 		Turnstile:    s.turnstileSvc,
 		SessionRepo:  s.sessionRepo,
 		HealthFn:     s.handleHealth,
+		StaticFilter: func(next http.Handler) http.Handler {
+			return coremod.GuardBackgroundAsset(next, func() bool {
+				return reg.IsEnabled("background")
+			}, notFoundFn)
+		},
 	})); err != nil {
 		s.logger.Error("failed to register core module", "error", err)
 	}
@@ -100,6 +111,9 @@ func (s *Server) setupModuleRegistry() {
 	})); err != nil {
 		s.logger.Error("failed to register i18n module", "error", err)
 	}
+	if err := reg.Register(backgroundmod.New()); err != nil {
+		s.logger.Error("failed to register background module", "error", err)
+	}
 
 	tsConfigured := strings.TrimSpace(s.cfg.TurnstileSiteKey) != "" && strings.TrimSpace(s.cfg.TurnstileSecret) != ""
 	ctx := context.Background()
@@ -117,10 +131,6 @@ func (s *Server) setupModuleRegistry() {
 	}
 
 	adminPath := config.NormalizeAdminPath(s.cfg.AdminPath)
-	var notFoundFn http.HandlerFunc
-	if s.publicH != nil {
-		notFoundFn = s.publicH.RenderNotFound
-	}
 	if err := reg.MountRoutes(s.mux, adminPath, notFoundFn); err != nil {
 		s.logger.Error("failed to mount module routes", "error", err)
 	}

@@ -106,4 +106,24 @@ func TestVaultDBStorageNotPlaintext(t *testing.T) {
 	if err != nil || len(entries) != 1 || entries[0].Action != "cf_token_save" {
 		t.Fatalf("unexpected audit entries: %+v err=%v", entries, err)
 	}
+
+	// Edge cases: short master secret (<16 chars), malformed decrypt payloads, disabled decrypt, MaskTail.
+	if _, err := security.NewVault("too-short"); !errors.Is(err, security.ErrVaultDisabled) {
+		t.Fatalf("expected ErrVaultDisabled on short secret, got %v", err)
+	}
+	vDis, _ := security.NewVault("")
+	if _, err := vDis.Decrypt("v1:abcd"); !errors.Is(err, security.ErrVaultDisabled) {
+		t.Fatalf("expected ErrVaultDisabled on disabled decrypt, got %v", err)
+	}
+	for _, badCipher := range []string{"badprefix", "v1:not-valid-b64!", "v1:AAAA"} {
+		if _, err := vault.Decrypt(badCipher); !errors.Is(err, security.ErrDecryptFailed) {
+			t.Fatalf("expected ErrDecryptFailed on %q, got %v", badCipher, err)
+		}
+	}
+	if got := security.MaskTail("ab"); got != "****" {
+		t.Fatalf("expected MaskTail short mask ****, got %q", got)
+	}
+	if got := security.MaskTail("cf_secret_1234"); !strings.HasSuffix(got, "1234") {
+		t.Fatalf("expected MaskTail tail 1234, got %q", got)
+	}
 }

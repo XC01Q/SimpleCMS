@@ -45,7 +45,7 @@ VALUES (?, ?, ?, ?, ?)
 func (r *UserRepo) GetByUsername(ctx context.Context, username string) (*domain.User, error) {
 	return r.scanUser(r.db.QueryRowContext(ctx, `
 SELECT id, username, password_hash, role, created_at, updated_at
-FROM users WHERE username = ?
+FROM users WHERE LOWER(username) = LOWER(?)
 `, username))
 }
 

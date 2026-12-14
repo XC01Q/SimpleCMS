@@ -267,6 +267,13 @@ func (s *Service) CheckUserDeletionSafe(ctx context.Context, userID int64) error
 	if !s.isRBACEnabled() || s.repo == nil {
 		return nil
 	}
+	perms, err := s.repo.GetUserPermissions(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if !perms[PermRoleManage] {
+		return nil
+	}
 	remaining, err := s.repo.CountUsersWithPermission(ctx, PermRoleManage, userID, "")
 	if err != nil {
 		return err

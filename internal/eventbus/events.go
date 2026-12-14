@@ -15,6 +15,8 @@ const (
 	EventCommentCreated         = "comment.created"
 	EventReactionAdded          = "reaction.added"
 	EventUserRegistered         = "user.registered"
+	EventUserDeleted            = "user.deleted"
+	EventRoleUpdated            = "role.updated"
 	EventModuleEnabled          = "module.enabled"
 	EventModuleDisabled         = "module.disabled"
 	EventPresetApplied          = "preset.applied"
@@ -55,11 +57,17 @@ type ReactionEventPayload struct {
 	ActorID    int64  `json:"actor_id"`
 }
 
-// UserEventPayload carries metadata for newly registered user accounts.
+// UserEventPayload carries metadata for user account lifecycle events (without secrets or PII).
 type UserEventPayload struct {
 	UserID   int64  `json:"user_id"`
 	Username string `json:"username"`
 	Role     string `json:"role"`
+}
+
+// RoleEventPayload carries metadata for RBAC role changes.
+type RoleEventPayload struct {
+	Role string `json:"role"`
+	Op   string `json:"op"`
 }
 
 // ModuleEventPayload carries lifecycle metadata for enabled/disabled modules.

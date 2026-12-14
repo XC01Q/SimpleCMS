@@ -413,9 +413,9 @@ func tokenHash(tok string) string {
 func modeAllowsScope(mode, scope string) bool {
 	switch NormalizeMode(mode) {
 	case ModeLogin:
-		return scope == "login"
+		return scope == "login" || scope == "register"
 	case ModeLoginCLISetup:
-		return scope == "login" || scope == "cli" || scope == "setup"
+		return scope == "login" || scope == "register" || scope == "cli" || scope == "setup"
 	default:
 		return false
 	}

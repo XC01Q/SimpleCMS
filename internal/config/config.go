@@ -36,6 +36,13 @@ type Config struct {
 	AutoAdminUser string
 	AutoAdminPass string
 	AutoSiteName  string
+
+	// External SMTP relay options (never send directly from origin VPS MTA)
+	SMTPHost string
+	SMTPPort int
+	SMTPUser string
+	SMTPPass string
+	SMTPFrom string
 }
 
 // Load reads configuration from environment variables with safe defaults.
@@ -62,6 +69,11 @@ func Load() Config {
 		AutoAdminUser:       getEnv("SIMPLECMS_ADMIN_USER", ""),
 		AutoAdminPass:       getEnv("SIMPLECMS_ADMIN_PASS", ""),
 		AutoSiteName:        getEnv("SIMPLECMS_SITE_NAME", "SimpleCMS"),
+		SMTPHost:            getEnv("SIMPLECMS_SMTP_HOST", ""),
+		SMTPPort:            getEnvInt("SIMPLECMS_SMTP_PORT", 587),
+		SMTPUser:            getEnv("SIMPLECMS_SMTP_USER", ""),
+		SMTPPass:            getEnv("SIMPLECMS_SMTP_PASS", ""),
+		SMTPFrom:            getEnv("SIMPLECMS_SMTP_FROM", ""),
 	}
 }
 
@@ -79,6 +91,16 @@ func getEnvBool(key string, fallback bool) bool {
 	if v, ok := os.LookupEnv(key); ok {
 		parsed, err := strconv.ParseBool(strings.TrimSpace(v))
 		if err == nil {
+			return parsed
+		}
+	}
+	return fallback
+}
+
+func getEnvInt(key string, fallback int) int {
+	if v, ok := os.LookupEnv(key); ok {
+		parsed, err := strconv.Atoi(strings.TrimSpace(v))
+		if err == nil && parsed > 0 {
 			return parsed
 		}
 	}

@@ -9,14 +9,24 @@ type Setting struct {
 	UpdatedAt time.Time
 }
 
-// User represents an administrator or operator account.
+// User represents an administrator, operator, or registered user account.
 type User struct {
-	ID           int64
-	Username     string
-	PasswordHash string
-	Role         string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID            int64
+	Username      string
+	DisplayName   string
+	EmailEnc      string
+	EmailHash     string
+	PasswordHash  string
+	Role          string
+	AvatarID      string
+	Bio           string
+	Lang          string
+	Theme         string
+	Status        string
+	PublicProfile bool
+	LastSeenAt    *time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // Session represents an authenticated admin session with a bound CSRF token.

@@ -21,10 +21,13 @@ const (
 	argonSaltLen        = 16
 )
 
-// ValidatePasswordStrength enforces minimum length and character diversity for admin passwords.
+// ValidatePasswordStrength enforces minimum length, character diversity, and common password checks.
 func ValidatePasswordStrength(password string) error {
 	if len(password) < 10 {
 		return fmt.Errorf("%w: password must be at least 10 characters long", domain.ErrValidation)
+	}
+	if IsCommonPassword(password) {
+		return fmt.Errorf("%w: password is too common and easily guessed", domain.ErrValidation)
 	}
 	var hasUpper, hasLower, hasDigit bool
 	for _, r := range password {

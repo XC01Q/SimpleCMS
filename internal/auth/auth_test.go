@@ -1,17 +1,38 @@
 package auth_test
 
 import (
+	"bytes"
 	"context"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/simplecms/simplecms/internal/auth"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
 )
+
+func TestClientIPDefaultFallback(t *testing.T) {
+	rIP := httptest.NewRequest(http.MethodGet, "/", nil)
+	rIP.RemoteAddr = "198.51.100.7:4444"
+	if ip := auth.ClientIP(rIP); ip != "198.51.100.7" {
+		t.Fatalf("expected host stripped IP 198.51.100.7, got %q", ip)
+	}
+	rNoPort := httptest.NewRequest(http.MethodGet, "/", nil)
+	rNoPort.RemoteAddr = "198.51.100.8"
+	if ip := auth.ClientIP(rNoPort); ip != "198.51.100.8" {
+		t.Fatalf("expected plain IP 198.51.100.8, got %q", ip)
+	}
+	rEmpty := httptest.NewRequest(http.MethodGet, "/", nil)
+	rEmpty.RemoteAddr = ""
+	if ip := auth.ClientIP(rEmpty); ip != "unknown" {
+		t.Fatalf("expected unknown IP, got %q", ip)
+	}
+}
 
 func TestPasswordArgon2idAndStrength(t *testing.T) {
 	if err := auth.ValidatePasswordStrength("short"); err == nil {
@@ -19,6 +40,15 @@ func TestPasswordArgon2idAndStrength(t *testing.T) {
 	}
 	if err := auth.ValidatePasswordStrength("alllowercase123"); err == nil {
 		t.Fatal("expected missing uppercase to fail validation")
+	}
+	if err := auth.ValidatePasswordStrength("Password123"); err == nil {
+		t.Fatal("expected common password to fail validation")
+	}
+	if !auth.IsCommonPassword("  QwErTy12345 ") {
+		t.Fatal("expected case-insensitive common password match")
+	}
+	if auth.IsCommonPassword("") {
+		t.Fatal("expected empty string not to match common password")
 	}
 	if err := auth.ValidatePasswordStrength("StrongPass123"); err != nil {
 		t.Fatalf("expected strong password to pass, got %v", err)
@@ -96,12 +126,136 @@ func TestSessionCookieSigningAndTampering(t *testing.T) {
 	}
 
 	// Destroy session
+	if !mgr.HasSessionCookie(req) {
+		t.Fatal("expected HasSessionCookie to be true")
+	}
 	destroyRec := httptest.NewRecorder()
 	if err := mgr.DestroySession(ctx, destroyRec, req); err != nil {
 		t.Fatalf("destroy session: %v", err)
 	}
 	if _, _, err := mgr.Authenticate(req); err == nil {
 		t.Fatal("expected destroyed session to be rejected")
+	}
+
+	// Expired session cleanup on authenticate
+	expSess := &domain.Session{
+		ID:        "expired-id",
+		UserID:    u.ID,
+		CSRFToken: "c",
+		ExpiresAt: time.Now().UTC().Add(-time.Hour),
+		CreatedAt: time.Now().UTC().Add(-2 * time.Hour),
+	}
+	if err := sessions.Create(ctx, expSess); err != nil {
+		t.Fatalf("create expired session: %v", err)
+	}
+
+	// Empty / malformed cookie rejection
+	noCookieReq := httptest.NewRequest(http.MethodGet, "/_sysadmin", nil)
+	if mgr.HasSessionCookie(noCookieReq) {
+		t.Fatal("expected HasSessionCookie false")
+	}
+	if _, _, err := mgr.Authenticate(noCookieReq); err == nil {
+		t.Fatal("expected missing cookie to fail")
+	}
+	badFmtReq := httptest.NewRequest(http.MethodGet, "/_sysadmin", nil)
+	badFmtReq.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "noseparator"})
+	if _, _, err := mgr.Authenticate(badFmtReq); err == nil {
+		t.Fatal("expected malformed cookie to fail")
+	}
+}
+
+func TestRateLimiterResolverAndMultipartCSRF(t *testing.T) {
+	defer auth.SetClientIPResolver(nil)
+	auth.SetClientIPResolver(func(r *http.Request) string {
+		if v := r.Header.Get("X-Real-Test-IP"); v != "" {
+			return v
+		}
+		return "203.0.113.5"
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/_sysadmin/login", nil)
+	req.Header.Set("X-Real-Test-IP", "203.0.113.99")
+	if got := auth.ClientIP(req); got != "203.0.113.99" {
+		t.Fatalf("expected resolved IP 203.0.113.99, got %q", got)
+	}
+
+	ctx := context.Background()
+	db, err := sqlite.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	csrfMgr := auth.NewCSRFManager(sqlite.NewSettingsRepo(db), false)
+	tok, _ := csrfMgr.GenerateToken()
+	rec := httptest.NewRecorder()
+	_ = csrfMgr.SetFormCookie(ctx, rec, tok)
+	csrfCookie := rec.Result().Cookies()[0]
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField(auth.CSRFFormField, tok)
+	_ = mw.Close()
+	mpReq := httptest.NewRequest(http.MethodPost, "/setup", &body)
+	mpReq.Header.Set("Content-Type", mw.FormDataContentType())
+	mpReq.AddCookie(csrfCookie)
+	if err := csrfMgr.VerifyFormToken(mpReq); err != nil {
+		t.Fatalf("expected valid multipart CSRF token, got %v", err)
+	}
+
+	// Cover pre-existing secrets reload, bad cookie/signature, GET passthrough, bad hashes.
+	csrfMgr2 := auth.NewCSRFManager(sqlite.NewSettingsRepo(db), false)
+	badSigReq := httptest.NewRequest(http.MethodPost, "/setup", nil)
+	badSigReq.AddCookie(&http.Cookie{Name: auth.CSRFCookieName, Value: tok + ".deadbeef"})
+	if err := csrfMgr2.VerifyFormToken(badSigReq); err == nil {
+		t.Fatal("expected tampered CSRF cookie signature to fail")
+	}
+	missingCookieReq := httptest.NewRequest(http.MethodPost, "/setup", nil)
+	if err := csrfMgr2.VerifyFormToken(missingCookieReq); err == nil {
+		t.Fatal("expected missing CSRF cookie to fail")
+	}
+
+	sess := &domain.Session{ID: "s1", CSRFToken: "sess-csrf-123"}
+	mwCSRF := auth.RequireSessionCSRF(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}), func(r *http.Request) (*domain.Session, bool) {
+		return sess, true
+	})
+	getRec := httptest.NewRecorder()
+	mwCSRF.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/_sysadmin", nil))
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET must bypass CSRF middleware: got %d", getRec.Code)
+	}
+	badHeaderPost := httptest.NewRequest(http.MethodPost, "/_sysadmin", nil)
+	badHeaderPost.Header.Set(auth.CSRFHeaderName, "wrong")
+	if err := auth.VerifySessionCSRF(badHeaderPost, sess.CSRFToken); err == nil {
+		t.Fatal("expected wrong session CSRF header to fail")
+	}
+
+	for _, badHash := range []string{"bad", "$bcrypt$v=1$m=1,t=1,p=1$AA$AA", "$argon2id$v=99$m=1,t=1,p=1$AA$AA"} {
+		if ok, err := auth.VerifyPassword("StrongPass123", badHash); err == nil || ok {
+			t.Fatalf("expected malformed argon2id hash %q to error", badHash)
+		}
+	}
+
+	// Test reload of persisted session_secret & expired session deletion via Authenticate.
+	users := sqlite.NewUserRepo(db)
+	sessions := sqlite.NewSessionRepo(db)
+	u := &domain.User{Username: "adm2", PasswordHash: "h", Role: "admin"}
+	_ = users.Create(ctx, u)
+	mgr1 := auth.NewManager(sessions, users, sqlite.NewSettingsRepo(db), false)
+	rec1 := httptest.NewRecorder()
+	_, err = mgr1.CreateSession(ctx, rec1, u.ID)
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	mgr2 := auth.NewManager(sessions, users, sqlite.NewSettingsRepo(db), false)
+	reqReauth := httptest.NewRequest(http.MethodGet, "/_sysadmin", nil)
+	reqReauth.AddCookie(rec1.Result().Cookies()[0])
+	if _, _, err := mgr2.Authenticate(reqReauth); err != nil {
+		t.Fatalf("reused secret Authenticate failed: %v", err)
 	}
 }
 

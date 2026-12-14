@@ -25,6 +25,12 @@ func formatTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
+func rollbackTx(tx *sql.Tx) {
+	if tx != nil {
+		_ = tx.Rollback()
+	}
+}
+
 func formatNullTime(t *time.Time) sql.NullString {
 	if t == nil || t.IsZero() {
 		return sql.NullString{}

@@ -22,6 +22,8 @@
 4. [SEO と多言語ガイド](SEO.md) — 構造化データ、`hreflang`、OG 画像生成、IndexNow、リダイレクト、SEO 監査
 5. [設定リファレンス](CONFIGURATION.md) — 全環境変数（`SIMPLECMS_*`、Compose）、CLI サブコマンド、`Makefile` ターゲット
 6. [トラブルシューティング](TROUBLESHOOTING.md) — Setup/CSRF、Docker、521/522/525/526 エラー、SSE、ローカル CI 検証の対処法
+7. [モジュールシステムとプリセット](MODULES.md) — モジュール構成、プリセット（`minimal`/`blog`/`community`/`full`）、開発ガイド
+8. [型付き EventBus リファレンス](EVENTS.md) — ドメインイベント一覧、ペイロード、発行元と購読者
 
 ## リポジトリ構成とローカル検証
 

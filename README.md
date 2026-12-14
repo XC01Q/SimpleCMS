@@ -33,6 +33,8 @@ Open `http://127.0.0.1:8080/setup`, complete the first-run wizard (the `/setup` 
 ## Documentation (`docs/en/`)
 
 - [Overview & Architecture](docs/en/README.md) — features, stack, UI controls, backup & telemetry summary
+- [Module System & Presets](docs/en/MODULES.md) — modular architecture, presets (`minimal`/`blog`/`community`/`full`), EventBus, and developer guide
+- [Typed EventBus Reference](docs/en/EVENTS.md) — domain event catalog, payloads, publishers, and subscribers
 - [5-Minute Quick Start](docs/en/QUICKSTART.md) — choose-your-path setup, `/setup` walkthrough, verification & next steps
 - [Cloudflare Integration](docs/en/CLOUDFLARE.md) — Tunnel, Proxy, Origin Lock, API auto-setup, Turnstile, WAF, cache purge
 - [Hide Origin IP & OPSEC](docs/en/HIDE-ORIGIN-IP.md) — threat model, `DOCKER-USER` firewall rules, leak checks, anonymity & limits

@@ -17,7 +17,7 @@ Repository-wide rules for every human and AI contributor working on **SimpleCMS*
 
 ## 3. Module Contract
 
-Each feature module lives under `internal/modules/<id>` (details will be tracked in `docs/en/MODULES.md`):
+Each feature module lives under `internal/modules/<id>` (see [docs/en/MODULES.md](docs/en/MODULES.md)):
 
 - Never import internal packages of another module; communicate solely through `internal/domain` interfaces and the event bus.
 - Own module-scoped migrations (`module` namespace), permissions, settings, HTTP routes, navigation items, background workers, templates, locales, and docs.

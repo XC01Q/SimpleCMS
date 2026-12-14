@@ -8,7 +8,15 @@ use File::Basename qw(dirname);
 use File::Spec;
 
 my @LANGS = qw(en ru fr es de uk ja);
-my @DOCS  = qw(README.md QUICKSTART.md CLOUDFLARE.md HIDE-ORIGIN-IP.md SEO.md CONFIGURATION.md TROUBLESHOOTING.md);
+my @DOCS  = qw(README.md QUICKSTART.md MODULES.md EVENTS.md CLOUDFLARE.md HIDE-ORIGIN-IP.md SEO.md CONFIGURATION.md TROUBLESHOOTING.md);
+my @MODULE_IDS = ();
+if (opendir(my $dh, "internal/modules")) {
+  @MODULE_IDS = sort grep { $_ !~ /^\./ && -d "internal/modules/$_" } readdir($dh);
+  closedir($dh);
+}
+if (!@MODULE_IDS) {
+  err("no modules found under internal/modules/");
+}
 my @ALL_FILES = (
   "README.md",
   "AGENTS.md",
@@ -21,6 +29,9 @@ my @ALL_FILES = (
 for my $l (@LANGS) {
   for my $d (@DOCS) {
     push @ALL_FILES, "docs/$l/$d";
+  }
+  for my $m (@MODULE_IDS) {
+    push @ALL_FILES, "docs/$l/modules/$m.md";
   }
 }
 
@@ -177,6 +188,17 @@ for my $l (@LANGS) {
       }
     }
   }
+  for my $m (@MODULE_IDS) {
+    my $f = "docs/$l/modules/$m.md";
+    next unless exists $parsed{$f};
+    my $top = join("\n", @{ $parsed{$f}{lines} }[0 .. 4]);
+    for my $alt (@LANGS) {
+      my $want = "(../../$alt/modules/$m.md)";
+      if (index($top, $want) < 0) {
+        err("$f missing language switcher link $want in header");
+      }
+    }
+  }
 }
 
 # 3. Structural parity (heading counts/levels + byte-identical fenced code blocks + translated headings)
@@ -190,15 +212,27 @@ my %prose_stop_words = map { lc($_) => 1 } qw(
   reduction reference regular rules running server setup start steps structure summary threat troubleshooting verify warning wrong
 );
 
-for my $d (@DOCS) {
-  my $en_file = "docs/en/$d";
+my @PAIR_DOCS = (
+  (map { { en => "docs/en/$_", rel => $_, mod => 0 } } @DOCS),
+  (map { { en => "docs/en/modules/$_.md", rel => "modules/$_.md", mod => 1 } } @MODULE_IDS),
+);
+
+for my $pair (@PAIR_DOCS) {
+  my $en_file = $pair->{en};
   next unless exists $parsed{$en_file};
   my $en_h = $parsed{$en_file}{headings};
   my $en_c = $parsed{$en_file}{fences};
 
+  if ($pair->{mod}) {
+    my $h2_count = scalar(grep { $_->{level} == 2 } @$en_h);
+    if ($h2_count < 12) {
+      err("$en_file has only $h2_count H2 sections (docs/_templates/MODULE.md requires >= 12)");
+    }
+  }
+
   for my $l (@LANGS) {
     next if $l eq "en";
-    my $f = "docs/$l/$d";
+    my $f = "docs/$l/$pair->{rel}";
     next unless exists $parsed{$f};
     my $h = $parsed{$f}{headings};
     my $c = $parsed{$f}{fences};

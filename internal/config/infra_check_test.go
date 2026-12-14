@@ -95,7 +95,7 @@ func TestEveryEnvVarDocumentedInExample(t *testing.T) {
 
 func TestDocsLinksAndEnvParity(t *testing.T) {
 	langs := []string{"en", "ru", "fr", "es", "de", "uk", "ja"}
-	docNames := []string{"README.md", "QUICKSTART.md", "CLOUDFLARE.md", "HIDE-ORIGIN-IP.md", "SEO.md", "CONFIGURATION.md", "TROUBLESHOOTING.md"}
+	docNames := []string{"README.md", "QUICKSTART.md", "MODULES.md", "EVENTS.md", "CLOUDFLARE.md", "HIDE-ORIGIN-IP.md", "SEO.md", "CONFIGURATION.md", "TROUBLESHOOTING.md"}
 	docFiles := []string{
 		"README.md",
 		"AGENTS.md",
@@ -105,9 +105,25 @@ func TestDocsLinksAndEnvParity(t *testing.T) {
 		"docs/i18n/GLOSSARY.md",
 		"docs/i18n/README.md",
 	}
+	modEntries, err := os.ReadDir(filepath.Join("..", "..", "internal", "modules"))
+	if err != nil {
+		t.Fatalf("read internal/modules: %v", err)
+	}
+	var modIDs []string
+	for _, entry := range modEntries {
+		if entry.IsDir() {
+			modIDs = append(modIDs, entry.Name())
+		}
+	}
+	if len(modIDs) == 0 {
+		t.Fatal("expected at least one module under internal/modules")
+	}
 	for _, lang := range langs {
 		for _, name := range docNames {
 			docFiles = append(docFiles, filepath.ToSlash(filepath.Join("docs", lang, name)))
+		}
+		for _, modID := range modIDs {
+			docFiles = append(docFiles, filepath.ToSlash(filepath.Join("docs", lang, "modules", modID+".md")))
 		}
 	}
 

@@ -135,7 +135,7 @@ git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
 ## Майстер встановлення та перша публікація Datalog
 
 1. Перейдіть на `/setup` (поки `settings.is_installed != "true"`, увесь трафік перенаправляється туди).
-2. Заповніть розділи **Вузол** (назва, домен, підзаголовок, мова), **Профіль** (ім'я, стек, біо, аватар з опцією Dither (Floyd-Steinberg) і банер), **Адміністратор** (логін і надійний пароль для Argon2id), **Тема** (`gnome-dark` за замовчуванням або 4 інші) та **Модулі** (`DATALOGS`, `CONSTRUCTS`, `CLI`, `TELEMETRY`, `ANALYTICS`).
+2. Заповніть розділи **Вузол** (назва, домен, підзаголовок, мова), **Профіль** (ім'я, стек, біо, аватар з опцією Dither (Floyd-Steinberg) і банер), **Адміністратор** (логін і надійний пароль для Argon2id), **Тема** (`gnome-dark` за замовчуванням або 4 інші), **Пресет** (`minimal`, `blog`, `community`, `full` або `./install.sh --preset=...`) та **Модулі** (`DATALOGS`, `CONSTRUCTS`, `CLI`, `TELEMETRY`, `ANALYTICS`).
 3. Після збереження `/setup` назавжди починає повертати `404 Not Found`.
 4. Авторизуйтесь за вашим шляхом адмінки (за замовчуванням `/_sysadmin` або заданим `SIMPLECMS_ADMIN_PATH`).
 5. Створіть статтю у **Datalogs**, переведіть її у статус `published` і відкрийте `/` або `/{lang}/datalogs/<slug>`, щоб побачити готову публікацію, JSON-LD і записи в RSS/Sitemap.

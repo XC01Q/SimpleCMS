@@ -22,6 +22,8 @@
 4. [Guía de SEO y multilingüismo](SEO.md) — datos estructurados, `hreflang`, generador OG, IndexNow, redirecciones y auditoría SEO
 5. [Referencia de configuración](CONFIGURATION.md) — todas las variables de entorno (`SIMPLECMS_*`, Compose), subcomandos CLI y objetivos `Makefile`
 6. [Solución de problemas](TROUBLESHOOTING.md) — ayuda con CSRF/setup, Docker, errores 521/522/525/526, SSE y comprobaciones locales
+7. [Sistema modular y perfiles](MODULES.md) — arquitectura modular, perfiles (`minimal`/`blog`/`community`/`full`) y guía de desarrollo
+8. [Referencia de EventBus tipado](EVENTS.md) — catálogo de eventos, estructuras, emisores y suscriptores
 
 ## Estructura del repositorio y pruebas locales
 

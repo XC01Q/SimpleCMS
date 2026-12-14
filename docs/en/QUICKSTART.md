@@ -135,7 +135,7 @@ Expected setup mode prompts for domain, mode (`caddy` for direct Let's Encrypt),
 ## Setup Wizard and First Datalog Post
 
 1. Navigate to `/setup` (all requests redirect there while `settings.is_installed != "true"`).
-2. Fill **Node** (site title, domain, subtitle, UI language), **Profile** (name, stack, bio, optional avatar with Floyd-Steinberg Dither Filter + banner), **Admin** (username and strong password, hashed with Argon2id), **Theme** (`gnome-dark` default or 4 others), and **Feature Flags** (`DATALOGS`, `CONSTRUCTS`, `CLI`, `TELEMETRY`, `ANALYTICS`).
+2. Fill **Node** (site title, domain, subtitle, UI language), **Profile** (name, stack, bio, optional avatar with Floyd-Steinberg Dither Filter + banner), **Admin** (username and strong password, hashed with Argon2id), **Theme** (`gnome-dark` default or 4 others), **Preset** (`minimal`, `blog`, `community`, or `full`; also available via `./install.sh --preset=...`), and **Feature Flags** (`DATALOGS`, `CONSTRUCTS`, `CLI`, `TELEMETRY`, `ANALYTICS`).
 3. Submit the form. `/setup` permanently returns `404` afterward.
 4. Sign in at your configured admin path (default `/_sysadmin`, or custom `SIMPLECMS_ADMIN_PATH`).
 5. Create a post in **Datalogs**, set status to `published`, and open `/` or `/{lang}/datalogs/<slug>` to see your rendered article, JSON-LD, and RSS/Sitemap entries.

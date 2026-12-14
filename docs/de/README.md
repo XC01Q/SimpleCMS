@@ -22,6 +22,8 @@
 4. [SEO- und Mehrsprachigkeits-Guide](SEO.md) — strukturierte Daten, `hreflang`, OG-Bildgenerator, IndexNow, Weiterleitungen und SEO-Audit
 5. [Konfigurationsreferenz](CONFIGURATION.md) — alle Umgebungsvariablen (`SIMPLECMS_*`, Compose), CLI-Unterbefehle und `Makefile`-Ziele
 6. [Fehlerbehebung](TROUBLESHOOTING.md) — Lösungen für Setup/CSRF, Docker-Profile, 521/522/525/526-Fehler, SSE und lokale CI-Prüfungen
+7. [Modulsystem und Presets](MODULES.md) — modulare Architektur, Presets (`minimal`/`blog`/`community`/`full`) und Entwicklerleitfaden
+8. [Typisierter EventBus](EVENTS.md) — Event-Katalog, Payloads, Sender und Subscriber
 
 ## Repository-Struktur und lokale Prüfungen
 

@@ -135,7 +135,7 @@ git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
 ## セットアップウィザードと最初の Datalog 投稿
 
 1. `/setup` にアクセスします（`settings.is_installed != "true"` の間はすべてのアクセスがリダイレクトされます）。
-2. **ノード**（タイトル・ドメイン・サブタイトル・言語）、**プロフィール**（名前・スタック・自己紹介・任意で Floyd-Steinberg ディザ付きアバター・バナー）、**管理者**（ユーザー名と Argon2id 用強固パスワード）、**テーマ**（既定の `gnome-dark` 他 4 種）、**機能フラグ**（`DATALOGS`、`CONSTRUCTS`、`CLI`、`TELEMETRY`、`ANALYTICS`）を設定します。
+2. **ノード**（タイトル・ドメイン・サブタイトル・言語）、**プロフィール**（名前・スタック・自己紹介・任意で Floyd-Steinberg ディザ付きアバター・バナー）、**管理者**（ユーザー名と Argon2id 用強固パスワード）、**テーマ**（既定の `gnome-dark` 他 4 種）、**プリセット**（`minimal` / `blog` / `community` / `full`、または `./install.sh --preset=...`）、**機能フラグ**（`DATALOGS`、`CONSTRUCTS`、`CLI`、`TELEMETRY`、`ANALYTICS`）を設定します。
 3. 送信後、`/setup` は恒久的に `404` を返すようになります。
 4. 設定した管理パス（既定 `/_sysadmin` または `SIMPLECMS_ADMIN_PATH`）からログインします。
 5. **DATALOGS** で記事を作成して `published` に公開し、`/` または `/{lang}/datalogs/<slug>` でレンダリング結果・JSON-LD・RSS/Sitemap を確認します。

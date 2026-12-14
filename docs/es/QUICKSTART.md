@@ -135,7 +135,7 @@ El instalador interactivo pedirá dominio, modo (`caddy` para Let's Encrypt auto
 ## Asistente inicial y primer Datalog
 
 1. Accede a `/setup` (todas las peticiones redirigen allí mientras `settings.is_installed != "true"`).
-2. Completa **Nodo** (título, dominio, subtítulo, idioma), **Perfil** (nombre, stack, biografía, avatar con filtro Floyd-Steinberg opcional y banner), **Administrador** (usuario y contraseña segura Argon2id), **Tema** (`gnome-dark` por defecto u otros 4) y **Módulos** (`DATALOGS`, `CONSTRUCTS`, `CLI`, `TELEMETRY`, `ANALYTICS`).
+2. Completa **Nodo** (título, dominio, subtítulo, idioma), **Perfil** (nombre, stack, biografía, avatar con filtro Floyd-Steinberg opcional y banner), **Administrador** (usuario y contraseña segura Argon2id), **Tema** (`gnome-dark` por defecto u otros 4), **Perfil** (`minimal`, `blog`, `community`, `full`, o `./install.sh --preset=...`) y **Módulos** (`DATALOGS`, `CONSTRUCTS`, `CLI`, `TELEMETRY`, `ANALYTICS`).
 3. Al enviar el formulario, `/setup` queda bloqueado permanentemente devolviendo `404`.
 4. Inicia sesión en tu ruta de administración (`/_sysadmin` por defecto o `SIMPLECMS_ADMIN_PATH`).
 5. Crea una entrada en **Datalogs**, cámbiala a `published` y abre `/` o `/{lang}/datalogs/<slug>` para verificar el artículo, JSON-LD, RSS y Sitemap.

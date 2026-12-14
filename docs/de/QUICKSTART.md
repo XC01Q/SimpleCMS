@@ -135,7 +135,7 @@ Das Setup-Skript fragt Domain, Modus (`caddy` für automatisches Let's Encrypt) 
 ## Setup-Assistent und erster Datalog-Beitrag
 
 1. Rufe `/setup` auf (solange `settings.is_installed != "true"`, leiten alle Anfragen dorthin um).
-2. Fülle **Node** (Titel, Domain, Untertitel, Sprache), **Profil** (Name, Stack, Bio, Avatar optional mit Floyd-Steinberg-Rasterung + Banner), **Admin** (Benutzername und starkes Passwort für Argon2id), **Theme** (`gnome-dark` oder 4 weitere) und **Module** (`DATALOGS`, `CONSTRUCTS`, `CLI`, `TELEMETRY`, `ANALYTICS`) aus.
+2. Fülle **Node** (Titel, Domain, Untertitel, Sprache), **Profil** (Name, Stack, Bio, Avatar optional mit Floyd-Steinberg-Rasterung + Banner), **Admin** (Benutzername und starkes Passwort für Argon2id), **Theme** (`gnome-dark` oder 4 weitere), **Preset** (`minimal`, `blog`, `community`, `full` oder `./install.sh --preset=...`) und **Module** (`DATALOGS`, `CONSTRUCTS`, `CLI`, `TELEMETRY`, `ANALYTICS`) aus.
 3. Nach dem Absenden liefert `/setup` dauerhaft `404`.
 4. Melde dich unter deinem Admin-Pfad an (Standard `/_sysadmin` oder `SIMPLECMS_ADMIN_PATH`).
 5. Erstelle unter **Datalogs** einen Beitrag, setze den Status auf `published` und öffne `/` oder `/{lang}/datalogs/<slug>`, um Artikel, JSON-LD, RSS und Sitemap zu prüfen.

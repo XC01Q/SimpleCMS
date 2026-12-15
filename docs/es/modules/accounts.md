@@ -81,5 +81,6 @@ Al desactivar `accounts`, todas las rutas `/login`, `/register`, `/me` y `/_sysa
 ## 12. Módulos relacionados
 
 - [`rbac`](rbac.md)
+- [`moderation`](moderation.md)
 - [`core`](core.md)
-- [SECURITY.md](../SECURITY.md) | [CONFIGURATION.md](../CONFIGURATION.md)
+- [SECURITY.md](../SECURITY.md) | [ACCOUNTS.md](../ACCOUNTS.md) | [CONFIGURATION.md](../CONFIGURATION.md)

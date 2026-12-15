@@ -24,7 +24,8 @@
 6. [Troubleshooting Guide](TROUBLESHOOTING.md) — fixes for setup/CSRF, Docker profiles, 521/522/525/526/redirect loops, and local CI checks
 7. [Module System & Presets](MODULES.md) — modular architecture, presets (`minimal`/`blog`/`community`/`full`), and 15-minute module guide
 8. [Typed EventBus Reference](EVENTS.md) — domain event catalog, payloads, publishers, and subscribers
-9. [Security & Privacy Model](SECURITY.md) — dual sessions, RBAC `Can(...)`, password denylist, rate limits, external SMTP OPSEC
+Security & Privacy Model](SECURITY.md) — dual sessions, RBAC `Can(...)`, password denylist, rate limits, external SMTP OPSEC
+10. [Accounts & Moderation Guide](ACCOUNTS.md) — roles, becoming an author, queue review, complaints, and rollbacks
 
 ## Repository Layout and Local Verification
 

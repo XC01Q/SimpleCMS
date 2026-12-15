@@ -51,6 +51,8 @@
 - **Модулі:** незалежне увімкнення `DATALOGS`, `CONSTRUCTS`, термінала `CLI`, `TELEMETRY` та веб-аналітики `ANALYTICS`.
 - **SEO та OPSEC:** відображення `meta generator`, шаблон заголовків, дефолтний опис і OG, коди верифікації, `index_site`, `llms_txt_enabled`, `security_contact`, ключ `indexnow_key`.
 
+- **Модерація:** `mod_auto_trust_enabled`, `mod_auto_trust_threshold`, `mod_max_links`, `mod_stop_words`, `mod_show_verified_badge` та `mod_max_image_kb`.
+
 ## 3. Підкоманди бінарника та цілі Makefile
 
 ```bash

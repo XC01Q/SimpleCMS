@@ -81,5 +81,6 @@ Désactiver `accounts` renvoie `404 Not Found` sur toutes ses routes tout en con
 ## 12. Modules associés
 
 - [`rbac`](rbac.md)
+- [`moderation`](moderation.md)
 - [`core`](core.md)
-- [SECURITY.md](../SECURITY.md) | [CONFIGURATION.md](../CONFIGURATION.md)
+- [SECURITY.md](../SECURITY.md) | [ACCOUNTS.md](../ACCOUNTS.md) | [CONFIGURATION.md](../CONFIGURATION.md)

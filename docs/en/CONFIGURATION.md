@@ -51,6 +51,8 @@ Configured in `/setup` and editable at runtime in `<ADMIN_PATH>/settings`:
 - **Modules:** toggles for `DATALOGS`, `CONSTRUCTS`, terminal `CLI`, HUD `TELEMETRY`, and cookie-free `ANALYTICS`.
 - **SEO & OPSEC:** `meta generator` toggle, title template, default meta description/OG image, verification tokens, `index_site`, `llms_txt_enabled`, `security_contact`, and `indexnow_key`.
 
+- **Moderation:** `mod_auto_trust_enabled`, `mod_auto_trust_threshold`, `mod_max_links`, `mod_stop_words`, `mod_show_verified_badge`, and `mod_max_image_kb`.
+
 ## 3. Binary Subcommands and Makefile Targets
 
 ```bash

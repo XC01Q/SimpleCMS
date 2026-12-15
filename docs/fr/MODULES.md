@@ -104,3 +104,4 @@ type Module interface {
 - [background](modules/background.md) — Fond génératif Canvas 2D et repli SVG statique
 - [rbac](modules/rbac.md) — Permissions multi-rôles (`can`) et protection anti-verrouillage
 - [accounts](modules/accounts.md) — Inscription, sessions séparées, portail `/me`, récupération et relais SMTP
+- [moderation](modules/moderation.md) — File de modération, espace `/me`, contrôles automatiques, signalements et annulations

@@ -81,5 +81,6 @@ go test -v ./internal/accounts/...
 ## 12. Пов'язані модулі
 
 - [`rbac`](rbac.md)
+- [`moderation`](moderation.md)
 - [`core`](core.md)
-- [SECURITY.md](../SECURITY.md) | [CONFIGURATION.md](../CONFIGURATION.md)
+- [SECURITY.md](../SECURITY.md) | [ACCOUNTS.md](../ACCOUNTS.md) | [CONFIGURATION.md](../CONFIGURATION.md)

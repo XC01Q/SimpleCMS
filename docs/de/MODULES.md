@@ -104,3 +104,4 @@ type Module interface {
 - [background](modules/background.md) — Prozeduraler Canvas-2D-Hintergrund und statischer SVG-Fallback
 - [rbac](modules/rbac.md) — Multi-Rollen-RBAC (`can`) und Schutz vor Selbst-Aussperrung
 - [accounts](modules/accounts.md) — Registrierung, getrennte Sitzungen, `/me`-Portal, Recovery-Codes und SMTP-Relay
+- [moderation](modules/moderation.md) — Moderations-Warteschlange, `/me`-Autorenbereich, Auto-Checks, Meldungen & Rollbacks

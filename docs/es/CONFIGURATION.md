@@ -51,6 +51,8 @@ Configurados en `/setup` y editables luego en `<ADMIN_PATH>/settings`:
 - **Módulos:** interruptores independientes para `DATALOGS`, `CONSTRUCTS`, terminal `CLI`, `TELEMETRY` y `ANALYTICS` sin cookies.
 - **SEO y OPSEC:** visibilidad de `meta generator`, plantilla de título, meta descripción/OG por defecto, códigos de verificación, `index_site`, `llms_txt_enabled`, `security_contact` e `indexnow_key`.
 
+- **Moderación:** `mod_auto_trust_enabled`, `mod_auto_trust_threshold`, `mod_max_links`, `mod_stop_words`, `mod_show_verified_badge` y `mod_max_image_kb`.
+
 ## 3. Subcomandos del binario y objetivos Makefile
 
 ```bash

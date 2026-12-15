@@ -104,3 +104,4 @@ type Module interface {
 - [background](modules/background.md) — Canvas 2D 生成ニューロフィールド背景と静的 SVG フォールバック
 - [rbac](modules/rbac.md) — 複数ロール RBAC（`can`）と自己ロックアウト防止
 - [accounts](modules/accounts.md) — 登録、分離セッション、`/me` ポータル、回復コード、外部 SMTP リレー
+- [moderation](modules/moderation.md) — 事前審査キュー、`/me` 投稿者ポータル、自動チェック、通報とロールバック

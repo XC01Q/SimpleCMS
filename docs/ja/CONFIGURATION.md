@@ -51,6 +51,8 @@ SimpleCMS はインフラ構成を環境変数（Docker Compose の `.env` ま�
 - **モジュール：** `DATALOGS`、`CONSTRUCTS`、端末 `CLI`、HUD `TELEMETRY`、Cookie 不要 `ANALYTICS` の有効/無効。
 - **SEO と OPSEC：** `meta generator` 表示、タイトルテンプレート、既定説明文/OG 画像、認証コード、`index_site`、`llms_txt_enabled`、`security_contact`、`indexnow_key`。
 
+- **モデレーション:** `mod_auto_trust_enabled`, `mod_auto_trust_threshold`, `mod_max_links`, `mod_stop_words`, `mod_show_verified_badge`, `mod_max_image_kb`。
+
 ## 3. バイナリサブコマンドと Makefile ターゲット
 
 ```bash

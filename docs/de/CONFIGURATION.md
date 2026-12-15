@@ -51,6 +51,8 @@ In `/setup` festgelegt und jederzeit unter `<ADMIN_PATH>/settings` anpassbar:
 - **Module:** Schalter für `DATALOGS`, `CONSTRUCTS`, Terminal-`CLI`, HUD-`TELEMETRY` und cookiefreie `ANALYTICS`.
 - **SEO und OPSEC:** `meta generator`-Schalter, Titelschema, Standard-Beschreibung/OG-Bild, Verifizierungstoken, `index_site`, `llms_txt_enabled`, `security_contact` und `indexnow_key`.
 
+- **Moderation:** `mod_auto_trust_enabled`, `mod_auto_trust_threshold`, `mod_max_links`, `mod_stop_words`, `mod_show_verified_badge` und `mod_max_image_kb`.
+
 ## 3. Binary-Unterbefehle und Makefile-Ziele
 
 ```bash

@@ -104,3 +104,4 @@ type Module interface {
 - [background](modules/background.md) — Canvas 2D procedural neuro-field animation and static SVG fallback
 - [rbac](modules/rbac.md) — Multi-role RBAC permissions (`can`) and self-lockout guard
 - [accounts](modules/accounts.md) — User registration, separate sessions, `/me` portal, recovery codes, SMTP relay
+- [moderation](modules/moderation.md) — Pre-publish review queue, `/me` author portal, auto-checks, complaints, reversible actions

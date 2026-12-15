@@ -81,5 +81,6 @@ Disabling `accounts` returns uniform `404 Not Found` across `/login`, `/register
 ## 12. Related Modules
 
 - [`rbac`](rbac.md)
+- [`moderation`](moderation.md)
 - [`core`](core.md)
-- [SECURITY.md](../SECURITY.md) | [CONFIGURATION.md](../CONFIGURATION.md)
+- [SECURITY.md](../SECURITY.md) | [ACCOUNTS.md](../ACCOUNTS.md) | [CONFIGURATION.md](../CONFIGURATION.md)

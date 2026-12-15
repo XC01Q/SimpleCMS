@@ -21,6 +21,14 @@
 | `EventPresetApplied` | `preset.applied` | `PresetEventPayload` | `module.Registry` | SSE-лог адмінки |
 | `EventUserDeleted` | `user.deleted` | `UserEventPayload` | `accounts` | Аудит / очищення |
 | `EventRoleUpdated` | `role.updated` | `RoleEventPayload` | `rbac` | SSE-лог адмінки |
+| `EventPostApproved` | `post.approved` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventPostRejected` | `post.rejected` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventPostChangesRequested` | `post.changes_requested` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventProjectSubmitted` | `project.submitted` | `ModerationEventPayload` | `moderation` | Queue / notifications |
+| `EventProjectApproved` | `project.approved` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventProjectRejected` | `project.rejected` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventProjectChangesRequested` | `project.changes_requested` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventReportCreated` | `report.created` | `ReportEventPayload` | `moderation` / `comments` | `moderation` reports queue |
 
 ## Публікація та підписка
 

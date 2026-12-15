@@ -81,5 +81,6 @@ Beim Deaktivieren liefern `/login`, `/register`, `/me` und `/_sysadmin/users` ei
 ## 12. Verwandte Module
 
 - [`rbac`](rbac.md)
+- [`moderation`](moderation.md)
 - [`core`](core.md)
-- [SECURITY.md](../SECURITY.md) | [CONFIGURATION.md](../CONFIGURATION.md)
+- [SECURITY.md](../SECURITY.md) | [ACCOUNTS.md](../ACCOUNTS.md) | [CONFIGURATION.md](../CONFIGURATION.md)

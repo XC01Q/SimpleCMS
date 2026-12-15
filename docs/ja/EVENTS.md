@@ -21,6 +21,14 @@
 | `EventPresetApplied` | `preset.applied` | `PresetEventPayload` | `module.Registry` | 管理画面 SSE ログ |
 | `EventUserDeleted` | `user.deleted` | `UserEventPayload` | `accounts` | 監査 / クリーンアップ |
 | `EventRoleUpdated` | `role.updated` | `RoleEventPayload` | `rbac` | 管理画面 SSE ログ |
+| `EventPostApproved` | `post.approved` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventPostRejected` | `post.rejected` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventPostChangesRequested` | `post.changes_requested` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventProjectSubmitted` | `project.submitted` | `ModerationEventPayload` | `moderation` | Queue / notifications |
+| `EventProjectApproved` | `project.approved` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventProjectRejected` | `project.rejected` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventProjectChangesRequested` | `project.changes_requested` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventReportCreated` | `report.created` | `ReportEventPayload` | `moderation` / `comments` | `moderation` reports queue |
 
 ## 発行と購読の方法
 

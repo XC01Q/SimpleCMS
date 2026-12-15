@@ -51,6 +51,8 @@ Définis dans `/setup` et modifiables en direct dans `<ADMIN_PATH>/settings` :
 - **Modules :** activation indépendante de `DATALOGS`, `CONSTRUCTS`, terminal `CLI`, `TELEMETRY` HUD et `ANALYTICS` sans cookie.
 - **SEO et OPSEC :** affichage de `meta generator`, modèle de titre, méta-description/OG par défaut, codes de vérification, `index_site`, `llms_txt_enabled`, `security_contact` et clé `indexnow_key`.
 
+- **Modération :** `mod_auto_trust_enabled`, `mod_auto_trust_threshold`, `mod_max_links`, `mod_stop_words`, `mod_show_verified_badge` et `mod_max_image_kb`.
+
 ## 3. Sous-commandes du binaire et cibles Makefile
 
 ```bash

@@ -104,3 +104,4 @@ type Module interface {
 - [background](modules/background.md) — Процедурный нейро-фон Canvas 2D и статичный SVG-фоллбэк
 - [rbac](modules/rbac.md) — Многоролевой RBAC (`can`) и защита от самоблокировки
 - [accounts](modules/accounts.md) — Регистрация, изолированные сессии, кабинет `/me`, recovery-коды и SMTP-релей
+- [moderation](modules/moderation.md) — Очередь модерации, кабинет автора `/me`, автопроверки, жалобы и откаты

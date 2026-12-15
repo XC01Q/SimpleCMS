@@ -24,7 +24,8 @@
 6. [Solución de problemas](TROUBLESHOOTING.md) — ayuda con CSRF/setup, Docker, errores 521/522/525/526, SSE y comprobaciones locales
 7. [Sistema modular y perfiles](MODULES.md) — arquitectura modular, perfiles (`minimal`/`blog`/`community`/`full`) y guía de desarrollo
 8. [Referencia de EventBus tipado](EVENTS.md) — catálogo de eventos, estructuras, emisores y suscriptores
-9. [Modelo de seguridad](SECURITY.md) — doble aislamiento de sesiones, RBAC `Can(...)`, bóveda y OPSEC SMTP
+Modelo de seguridad](SECURITY.md) — doble aislamiento de sesiones, RBAC `Can(...)`, bóveda y OPSEC SMTP
+10. [Cuentas y moderación](ACCOUNTS.md) — roles, cómo ser autor, cola de revisión, reportes y reversiones
 
 ## Estructura del repositorio y pruebas locales
 

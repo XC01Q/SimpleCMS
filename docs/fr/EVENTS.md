@@ -21,6 +21,14 @@
 | `EventPresetApplied` | `preset.applied` | `PresetEventPayload` | `module.Registry` | Journaux SSE admin |
 | `EventUserDeleted` | `user.deleted` | `UserEventPayload` | `accounts` | Audit / nettoyage |
 | `EventRoleUpdated` | `role.updated` | `RoleEventPayload` | `rbac` | Journaux SSE admin |
+| `EventPostApproved` | `post.approved` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventPostRejected` | `post.rejected` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventPostChangesRequested` | `post.changes_requested` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventProjectSubmitted` | `project.submitted` | `ModerationEventPayload` | `moderation` | Queue / notifications |
+| `EventProjectApproved` | `project.approved` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventProjectRejected` | `project.rejected` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventProjectChangesRequested` | `project.changes_requested` | `ModerationEventPayload` | `moderation` | Author status / notifications |
+| `EventReportCreated` | `report.created` | `ReportEventPayload` | `moderation` / `comments` | `moderation` reports queue |
 
 ## Publication et abonnement
 

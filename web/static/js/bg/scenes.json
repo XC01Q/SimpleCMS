@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "scenes": [
+    {
+      "id": "calabi-yau",
+      "nameKey": "bg.scene.calabi-yau",
+      "file": "calabi-yau.js",
+      "presets": [
+        { "id": "quintic", "labelKey": "bg.preset.quintic", "params": { "n": 5, "alpha": 0.42, "renderMode": "surface+wireframe", "morph": 0.35 } },
+        { "id": "cubic-wire", "labelKey": "bg.preset.cubic_wire", "params": { "n": 3, "alpha": 0.78, "renderMode": "wireframe", "morph": 0.55 } },
+        { "id": "sextic-lattice", "labelKey": "bg.preset.sextic_lattice", "params": { "n": 6, "alpha": 0.25, "renderMode": "points", "morph": 0.25 } }
+      ]
+    },
+    {
+      "id": "clifford-attractor",
+      "nameKey": "bg.scene.clifford-attractor",
+      "file": "clifford-attractor.js",
+      "presets": [
+        { "id": "filament", "labelKey": "bg.preset.filament", "params": { "a": -1.4, "b": 1.6, "c": 1.0, "d": 0.7, "renderMode": "points" } },
+        { "id": "nebula", "labelKey": "bg.preset.nebula", "params": { "a": -1.7, "b": 1.3, "c": -0.1, "d": -1.2, "renderMode": "points" } },
+        { "id": "crest", "labelKey": "bg.preset.crest", "params": { "a": 1.5, "b": -1.8, "c": 1.6, "d": 0.9, "renderMode": "points" } }
+      ]
+    },
+    {
+      "id": "lorenz",
+      "nameKey": "bg.scene.lorenz",
+      "file": "lorenz.js",
+      "presets": [
+        { "id": "classical", "labelKey": "bg.preset.classical", "params": { "sigma": 10, "rho": 28, "beta": 2.667, "renderMode": "wireframe" } },
+        { "id": "tight-orbit", "labelKey": "bg.preset.tight_orbit", "params": { "sigma": 12, "rho": 24, "beta": 2.4, "renderMode": "surface+wireframe" } },
+        { "id": "drift-points", "labelKey": "bg.preset.drift_points", "params": { "sigma": 9, "rho": 32, "beta": 2.8, "renderMode": "points" } }
+      ]
+    },
+    {
+      "id": "flow-field",
+      "nameKey": "bg.scene.flow-field",
+      "file": "flow-field.js",
+      "presets": [
+        { "id": "curl-stream", "labelKey": "bg.preset.curl_stream", "params": { "scale": 2.2, "turb": 0.65, "renderMode": "wireframe" } },
+        { "id": "ion-mesh", "labelKey": "bg.preset.ion_mesh", "params": { "scale": 3.4, "turb": 0.95, "renderMode": "surface+wireframe" } },
+        { "id": "micro-swarm", "labelKey": "bg.preset.micro_swarm", "params": { "scale": 1.6, "turb": 0.45, "renderMode": "points" } }
+      ]
+    }
+  ]
+}

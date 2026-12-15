@@ -48,6 +48,9 @@ Jede Szene liegt in `web/static/js/bg/scenes/` und liefert 3 Presets in `scenes.
 | `torus-knot` | `(p, q)`-Torusknoten als 3D-Röhrennetz mit Längengradient | `trefoil`, `cinquefoil`, `solenoid` |
 | `superformula` | Gielis-Superformel 3D mit stetigem Morphing zwischen Formen | `star-shell`, `coral-torus`, `hyper-petal` |
 | `lissajous-ribbons` | Harmonische 3D-Lissajous-Bänder mit Phasendrift | `harmonic-3-2`, `braid-5-4`, `phase-weave` |
+| `domain-coloring` | Gebietsfärbung komplexer Funktionen nach Argument und Betragslinien | `quintic-roots`, `mobius-poles`, `essential-wave` |
+| `mandelbrot-julia` | Glattes Julia-Fraktal mit kreisendem Parameter `c` und Mausreaktion | `dendrite-orbit`, `seahorse-julia`, `douady-rabbit` |
+| `wave-interference` | Kreiswellen-Interferenz; Klicks erzeugen neue Wellenquellen | `ripple-tank`, `standing-lattice`, `sonar-pulse` |
 
 ## 4. HUD-Steuerung, Live-Eingabe & Teilen
 

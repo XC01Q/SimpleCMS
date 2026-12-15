@@ -48,6 +48,9 @@ SimpleCMS v2.0.0 は、`web/static/js/bg/` 配下の依存関係ゼロのバニ�
 | `torus-knot` | 長さパラメータ勾配付き `(p, q)` トーラス結び目 3D チューブ | `trefoil`, `cinquefoil`, `solenoid` |
 | `superformula` | 形状間を滑らかにモーフィングするギーリス 3D 超公式 | `star-shell`, `coral-torus`, `hyper-petal` |
 | `lissajous-ribbons` | 位相ドリフトを伴う 3D リサジューリボン | `harmonic-3-2`, `braid-5-4`, `phase-weave` |
+| `domain-coloring` | 偏角の配色と絶対値の等高線による複素関数可視化 | `quintic-roots`, `mobius-poles`, `essential-wave` |
+| `mandelbrot-julia` | 軌道移動とカーソル追従を伴う滑らかなジュリア集合 | `dendrite-orbit`, `seahorse-julia`, `douady-rabbit` |
+| `wave-interference` | クリックで波源が増える多点円形波の干渉パターン | `ripple-tank`, `standing-lattice`, `sonar-pulse` |
 
 ## 4. HUD 操作・ライブ入力・URL 共有
 

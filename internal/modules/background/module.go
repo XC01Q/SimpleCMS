@@ -71,14 +71,14 @@ func (m *Module) Settings() []module.SettingDef {
 			ModuleID: "background",
 			Type:     module.SettingSelect,
 			Default:  "calabi-yau",
-			Options:  []string{"calabi-yau", "clifford-attractor", "lorenz", "flow-field", "torus-knot", "superformula", "lissajous-ribbons"},
+			Options:  []string{"calabi-yau", "clifford-attractor", "lorenz", "flow-field", "torus-knot", "superformula", "lissajous-ribbons", "domain-coloring", "mandelbrot-julia", "wave-interference"},
 			LabelKey: "bg.set.default_scene",
 		},
 		{
 			Key:      "background_allowed_scenes",
 			ModuleID: "background",
 			Type:     module.SettingString,
-			Default:  "calabi-yau,clifford-attractor,lorenz,flow-field,torus-knot,superformula,lissajous-ribbons",
+			Default:  "calabi-yau,clifford-attractor,lorenz,flow-field,torus-knot,superformula,lissajous-ribbons,domain-coloring,mandelbrot-julia,wave-interference",
 			LabelKey: "bg.set.allowed_scenes",
 		},
 		{

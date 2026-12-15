@@ -48,6 +48,9 @@ Each built-in scene lives in `web/static/js/bg/scenes/` and ships 3 selectable p
 | `torus-knot` | `(p, q)` tubular 3D torus knot mesh with length-parameter gradient | `trefoil`, `cinquefoil`, `solenoid` |
 | `superformula` | Gielis 3D spherical superformula morphing smoothly between radial shapes | `star-shell`, `coral-torus`, `hyper-petal` |
 | `lissajous-ribbons` | Harmonic 3D Lissajous ribbon strips with smooth phase drift | `harmonic-3-2`, `braid-5-4`, `phase-weave` |
+| `domain-coloring` | Complex function coloring by phase argument and modulus contour rings | `quintic-roots`, `mobius-poles`, `essential-wave` |
+| `mandelbrot-julia` | Smooth escape-time Julia set orbiting cardioid + cursor perturbation | `dendrite-orbit`, `seahorse-julia`, `douady-rabbit` |
+| `wave-interference` | Multi-source circular wave interference; click spawns new ripples | `ripple-tank`, `standing-lattice`, `sonar-pulse` |
 
 ## 4. HUD Controls, Live Input & Sharing
 

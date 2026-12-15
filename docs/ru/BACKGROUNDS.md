@@ -48,6 +48,9 @@ HTML-шаблон подключает только лёгкий загрузч�
 | `torus-knot` | `(p, q)` трубчатый 3D торический узел с градиентом по длине кривой | `trefoil`, `cinquefoil`, `solenoid` |
 | `superformula` | 3D суперформула Гилиса с плавным морфингом между радиальными формами | `star-shell`, `coral-torus`, `hyper-petal` |
 | `lissajous-ribbons` | Гармонические 3D ленты Лиссажу с плавным фазовым дрейфом | `harmonic-3-2`, `braid-5-4`, `phase-weave` |
+| `domain-coloring` | Раскраска комплексной функции по аргументу и изолиниям модуля | `quintic-roots`, `mobius-poles`, `essential-wave` |
+| `mandelbrot-julia` | Множество Жюлиа с плавным дрейфом параметра `c` по орбите и от курсора | `dendrite-orbit`, `seahorse-julia`, `douady-rabbit` |
+| `wave-interference` | Интерференция круговых волн; клики рождают новые источники | `ripple-tank`, `standing-lattice`, `sonar-pulse` |
 
 ## 4. HUD-управление, живой ввод и публикация сцен
 

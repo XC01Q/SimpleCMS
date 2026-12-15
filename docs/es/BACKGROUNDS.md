@@ -48,6 +48,9 @@ Cada escena en `web/static/js/bg/scenes/` ofrece 3 preajustes en `scenes.json`:
 | `torus-knot` | Nudos tóricos 3D `(p, q)` tubulares con degradado de longitud | `trefoil`, `cinquefoil`, `solenoid` |
 | `superformula` | Superfórmula esférica de Gielis con morfología continua entre formas | `star-shell`, `coral-torus`, `hyper-petal` |
 | `lissajous-ribbons` | Cintas 3D de Lissajous con deriva de fase suave | `harmonic-3-2`, `braid-5-4`, `phase-weave` |
+| `domain-coloring` | Coloración de función compleja por argumento y contornos de módulo | `quintic-roots`, `mobius-poles`, `essential-wave` |
+| `mandelbrot-julia` | Conjunto de Julia suave con `c` en órbita y respuesta al cursor | `dendrite-orbit`, `seahorse-julia`, `douady-rabbit` |
+| `wave-interference` | Interferencia de ondas circulares; los clics generan nuevas fuentes | `ripple-tank`, `standing-lattice`, `sonar-pulse` |
 
 ## 4. Controles HUD, entrada en vivo y enlaces compartibles
 

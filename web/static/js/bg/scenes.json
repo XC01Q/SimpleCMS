@@ -70,6 +70,36 @@
         { "id": "braid-5-4", "labelKey": "bg.preset.braid_5_4", "params": { "fx": 5, "fy": 4, "fz": 3, "ribbons": 4, "renderMode": "wireframe" } },
         { "id": "phase-weave", "labelKey": "bg.preset.phase_weave", "params": { "fx": 4, "fy": 3, "fz": 7, "ribbons": 3, "renderMode": "points" } }
       ]
+    },
+    {
+      "id": "domain-coloring",
+      "nameKey": "bg.scene.domain-coloring",
+      "file": "domain-coloring.js",
+      "presets": [
+        { "id": "quintic-roots", "labelKey": "bg.preset.quintic_roots", "params": { "kind": 0, "scale": 1.45, "renderMode": "surface+wireframe" } },
+        { "id": "mobius-poles", "labelKey": "bg.preset.mobius_poles", "params": { "kind": 1, "scale": 1.65, "renderMode": "wireframe" } },
+        { "id": "essential-wave", "labelKey": "bg.preset.essential_wave", "params": { "kind": 2, "scale": 1.35, "renderMode": "points" } }
+      ]
+    },
+    {
+      "id": "mandelbrot-julia",
+      "nameKey": "bg.scene.mandelbrot-julia",
+      "file": "mandelbrot-julia.js",
+      "presets": [
+        { "id": "dendrite-orbit", "labelKey": "bg.preset.dendrite_orbit", "params": { "cx": -0.745, "cy": 0.186, "zoom": 1.35, "renderMode": "surface+wireframe" } },
+        { "id": "seahorse-julia", "labelKey": "bg.preset.seahorse_julia", "params": { "cx": -0.75, "cy": 0.11, "zoom": 1.15, "renderMode": "wireframe" } },
+        { "id": "douady-rabbit", "labelKey": "bg.preset.douady_rabbit", "params": { "cx": -0.123, "cy": 0.745, "zoom": 1.45, "renderMode": "points" } }
+      ]
+    },
+    {
+      "id": "wave-interference",
+      "nameKey": "bg.scene.wave-interference",
+      "file": "wave-interference.js",
+      "presets": [
+        { "id": "ripple-tank", "labelKey": "bg.preset.ripple_tank", "params": { "freq": 14, "emitters": 3, "renderMode": "surface+wireframe" } },
+        { "id": "standing-lattice", "labelKey": "bg.preset.standing_lattice", "params": { "freq": 22, "emitters": 4, "renderMode": "wireframe" } },
+        { "id": "sonar-pulse", "labelKey": "bg.preset.sonar_pulse", "params": { "freq": 10, "emitters": 2, "renderMode": "points" } }
+      ]
     }
   ]
 }

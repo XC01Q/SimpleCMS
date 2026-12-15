@@ -13,8 +13,8 @@
 | `EventPostUpdated` | `post.updated` | `PostEventPayload` | `datalogs` | `seo` (IndexNow), `cloudflare` (Purge cache) |
 | `EventPostDeleted` | `post.deleted` | `PostEventPayload` | `datalogs` (`AdminHandler`) | `seo` (IndexNow), `cloudflare` (Purge cache) |
 | `EventConstructStatusChanged` | `construct.status_changed` | `ConstructEventPayload` | `constructs` | Journaux SSE / télémétrie |
-| `EventCommentCreated` | `comment.created` | `CommentEventPayload` | Profil `community` (futur) | Notifications / modération |
-| `EventReactionAdded` | `reaction.added` | `ReactionEventPayload` | Profil `community` (futur) | Notifications / télémétrie |
+| `EventCommentCreated` | `comment.created` | `CommentEventPayload` | `comments` | `notifications`, `/comments/sse` |
+| `EventReactionAdded` | `reaction.added` | `ReactionEventPayload` | `reactions` | `comments`, `notifications` |
 | `EventUserRegistered` | `user.registered` | `UserEventPayload` | Profil `community` (futur) | Notifications / audit |
 | `EventModuleEnabled` | `module.enabled` | `ModuleEventPayload` | `module.Registry` | Journaux SSE admin |
 | `EventModuleDisabled` | `module.disabled` | `ModuleEventPayload` | `module.Registry` | Journaux SSE admin |
@@ -29,6 +29,7 @@
 | `EventProjectRejected` | `project.rejected` | `ModerationEventPayload` | `moderation` | Author status / notifications |
 | `EventProjectChangesRequested` | `project.changes_requested` | `ModerationEventPayload` | `moderation` | Author status / notifications |
 | `EventReportCreated` | `report.created` | `ReportEventPayload` | `moderation` / `comments` | `moderation` reports queue |
+| `EventNotificationCreated` | `notification.created` | `NotificationEventPayload` | `notifications` | `/me/notifications/sse` |
 
 ## Publication et abonnement
 

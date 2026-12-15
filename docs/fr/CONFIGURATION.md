@@ -52,6 +52,7 @@ Définis dans `/setup` et modifiables en direct dans `<ADMIN_PATH>/settings` :
 - **SEO et OPSEC :** affichage de `meta generator`, modèle de titre, méta-description/OG par défaut, codes de vérification, `index_site`, `llms_txt_enabled`, `security_contact` et clé `indexnow_key`.
 
 - **Modération :** `mod_auto_trust_enabled`, `mod_auto_trust_threshold`, `mod_max_links`, `mod_stop_words`, `mod_show_verified_badge` et `mod_max_image_kb`.
+- **Communauté (`comments`, `reactions`, `notifications`) :** `comments_policy`, `comments_max_depth`, `comments_edit_window_min`, `comments_max_length`, `comments_premod_first_n`, `comments_autohide_reports`, `comments_min_account_age_links_hours`, `comments_guest_enabled`, `comments_max_links`, `comments_stop_words`, `reactions_allowed_kinds`, `reactions_enable_dislike`, `notifications_max_per_user`, `notifications_email_enabled`.
 
 ## 3. Sous-commandes du binaire et cibles Makefile
 

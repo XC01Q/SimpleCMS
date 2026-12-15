@@ -52,6 +52,7 @@ Configurados en `/setup` y editables luego en `<ADMIN_PATH>/settings`:
 - **SEO y OPSEC:** visibilidad de `meta generator`, plantilla de título, meta descripción/OG por defecto, códigos de verificación, `index_site`, `llms_txt_enabled`, `security_contact` e `indexnow_key`.
 
 - **Moderación:** `mod_auto_trust_enabled`, `mod_auto_trust_threshold`, `mod_max_links`, `mod_stop_words`, `mod_show_verified_badge` y `mod_max_image_kb`.
+- **Comunidad (`comments`, `reactions`, `notifications`):** `comments_policy`, `comments_max_depth`, `comments_edit_window_min`, `comments_max_length`, `comments_premod_first_n`, `comments_autohide_reports`, `comments_min_account_age_links_hours`, `comments_guest_enabled`, `comments_max_links`, `comments_stop_words`, `reactions_allowed_kinds`, `reactions_enable_dislike`, `notifications_max_per_user`, `notifications_email_enabled`.
 
 ## 3. Subcomandos del binario y objetivos Makefile
 

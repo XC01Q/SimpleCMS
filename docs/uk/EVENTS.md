@@ -13,8 +13,8 @@
 | `EventPostUpdated` | `post.updated` | `PostEventPayload` | `datalogs` | `seo` (IndexNow), `cloudflare` (Purge кешу) |
 | `EventPostDeleted` | `post.deleted` | `PostEventPayload` | `datalogs` (`AdminHandler`) | `seo` (IndexNow), `cloudflare` (Purge кешу) |
 | `EventConstructStatusChanged` | `construct.status_changed` | `ConstructEventPayload` | `constructs` | SSE-лог / телеметрія |
-| `EventCommentCreated` | `comment.created` | `CommentEventPayload` | Пресет `community` (майбутнє) | Сповіщення / модерація |
-| `EventReactionAdded` | `reaction.added` | `ReactionEventPayload` | Пресет `community` (майбутнє) | Сповіщення / телеметрія |
+| `EventCommentCreated` | `comment.created` | `CommentEventPayload` | `comments` | `notifications`, `/comments/sse` |
+| `EventReactionAdded` | `reaction.added` | `ReactionEventPayload` | `reactions` | `comments`, `notifications` |
 | `EventUserRegistered` | `user.registered` | `UserEventPayload` | Пресет `community` (майбутнє) | Сповіщення / аудит |
 | `EventModuleEnabled` | `module.enabled` | `ModuleEventPayload` | `module.Registry` | SSE-лог адмінки |
 | `EventModuleDisabled` | `module.disabled` | `ModuleEventPayload` | `module.Registry` | SSE-лог адмінки |
@@ -29,6 +29,7 @@
 | `EventProjectRejected` | `project.rejected` | `ModerationEventPayload` | `moderation` | Author status / notifications |
 | `EventProjectChangesRequested` | `project.changes_requested` | `ModerationEventPayload` | `moderation` | Author status / notifications |
 | `EventReportCreated` | `report.created` | `ReportEventPayload` | `moderation` / `comments` | `moderation` reports queue |
+| `EventNotificationCreated` | `notification.created` | `NotificationEventPayload` | `notifications` | `/me/notifications/sse` |
 
 ## Публікація та підписка
 

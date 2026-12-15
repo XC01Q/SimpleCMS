@@ -19,6 +19,10 @@ flowchart TD
     core --> background["background"]
     core --> rbac["rbac"]
     rbac --> accounts["accounts"]
+    accounts --> moderation["moderation"]
+    accounts --> comments["comments"]
+    accounts --> reactions["reactions"]
+    accounts --> notifications["notifications"]
     datalogs -. optional / EventBus .-> seo
     datalogs -. optional .-> i18n
     datalogs -. optional / EventBus .-> cloudflare
@@ -105,3 +109,6 @@ type Module interface {
 - [rbac](modules/rbac.md) — Многоролевой RBAC (`can`) и защита от самоблокировки
 - [accounts](modules/accounts.md) — Регистрация, изолированные сессии, кабинет `/me`, recovery-коды и SMTP-релей
 - [moderation](modules/moderation.md) — Очередь модерации, кабинет автора `/me`, автопроверки, жалобы и откаты
+- [comments](modules/comments.md) — Вложенные комментарии к статьям и проектам, строгий Markdown, премодерация, SSE и антиспам
+- [reactions](modules/reactions.md) — Атомарные реакции, сохранённые закладки в `/me` и подписки на авторов и записи
+- [notifications](modules/notifications.md) — Live SSE-индикатор, центр `/me/notifications`, агрегация и безопасные SMTP-уведомления

@@ -13,8 +13,8 @@
 | `EventPostUpdated` | `post.updated` | `PostEventPayload` | `datalogs` | `seo` (IndexNow), `cloudflare` (キャッシュ削除) |
 | `EventPostDeleted` | `post.deleted` | `PostEventPayload` | `datalogs` (`AdminHandler`) | `seo` (IndexNow), `cloudflare` (キャッシュ削除) |
 | `EventConstructStatusChanged` | `construct.status_changed` | `ConstructEventPayload` | `constructs` | SSE ログ / テレメトリ |
-| `EventCommentCreated` | `comment.created` | `CommentEventPayload` | `community` プリセット（予定） | 通知 / モデレーション |
-| `EventReactionAdded` | `reaction.added` | `ReactionEventPayload` | `community` プリセット（予定） | 通知 / テレメトリ |
+| `EventCommentCreated` | `comment.created` | `CommentEventPayload` | `comments` | `notifications`, `/comments/sse` |
+| `EventReactionAdded` | `reaction.added` | `ReactionEventPayload` | `reactions` | `comments`, `notifications` |
 | `EventUserRegistered` | `user.registered` | `UserEventPayload` | `community` プリセット（予定） | 通知 / 監査 |
 | `EventModuleEnabled` | `module.enabled` | `ModuleEventPayload` | `module.Registry` | 管理画面 SSE ログ |
 | `EventModuleDisabled` | `module.disabled` | `ModuleEventPayload` | `module.Registry` | 管理画面 SSE ログ |
@@ -29,6 +29,7 @@
 | `EventProjectRejected` | `project.rejected` | `ModerationEventPayload` | `moderation` | Author status / notifications |
 | `EventProjectChangesRequested` | `project.changes_requested` | `ModerationEventPayload` | `moderation` | Author status / notifications |
 | `EventReportCreated` | `report.created` | `ReportEventPayload` | `moderation` / `comments` | `moderation` reports queue |
+| `EventNotificationCreated` | `notification.created` | `NotificationEventPayload` | `notifications` | `/me/notifications/sse` |
 
 ## 発行と購読の方法
 

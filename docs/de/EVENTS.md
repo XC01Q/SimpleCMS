@@ -13,8 +13,8 @@
 | `EventPostUpdated` | `post.updated` | `PostEventPayload` | `datalogs` | `seo` (IndexNow), `cloudflare` (Cache-Purge) |
 | `EventPostDeleted` | `post.deleted` | `PostEventPayload` | `datalogs` (`AdminHandler`) | `seo` (IndexNow), `cloudflare` (Cache-Purge) |
 | `EventConstructStatusChanged` | `construct.status_changed` | `ConstructEventPayload` | `constructs` | SSE-Logs / Telemetrie |
-| `EventCommentCreated` | `comment.created` | `CommentEventPayload` | Preset `community` (geplant) | Benachrichtigungen / Moderation |
-| `EventReactionAdded` | `reaction.added` | `ReactionEventPayload` | Preset `community` (geplant) | Benachrichtigungen / Telemetrie |
+| `EventCommentCreated` | `comment.created` | `CommentEventPayload` | `comments` | `notifications`, `/comments/sse` |
+| `EventReactionAdded` | `reaction.added` | `ReactionEventPayload` | `reactions` | `comments`, `notifications` |
 | `EventUserRegistered` | `user.registered` | `UserEventPayload` | Preset `community` (geplant) | Benachrichtigungen / Audit |
 | `EventModuleEnabled` | `module.enabled` | `ModuleEventPayload` | `module.Registry` | Admin-SSE-Logs |
 | `EventModuleDisabled` | `module.disabled` | `ModuleEventPayload` | `module.Registry` | Admin-SSE-Logs |
@@ -29,6 +29,7 @@
 | `EventProjectRejected` | `project.rejected` | `ModerationEventPayload` | `moderation` | Author status / notifications |
 | `EventProjectChangesRequested` | `project.changes_requested` | `ModerationEventPayload` | `moderation` | Author status / notifications |
 | `EventReportCreated` | `report.created` | `ReportEventPayload` | `moderation` / `comments` | `moderation` reports queue |
+| `EventNotificationCreated` | `notification.created` | `NotificationEventPayload` | `notifications` | `/me/notifications/sse` |
 
 ## Veröffentlichen und Abonnieren
 

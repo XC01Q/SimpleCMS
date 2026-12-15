@@ -34,6 +34,9 @@ docker compose exec simplecms /usr/local/bin/simplecms turnstile disable
 - **Генеративний фон автоматично перейшов у `static`:** штатний захист при `prefers-reduced-motion: reduce`, `navigator.connection.saveData`, `hardwareConcurrency <= 2`, помилці Canvas 2D або тривалості кадру > `24 мс`. Перемикання доступне в HUD (`[BG: GEN|STATIC|OFF]`) і CLI (`bg generative`).
 - **Розрив SSE-логу раз на ~100 с за Cloudflare:** проксі Cloudflare закриває неактивні потоки після ~100 секунд; браузерний `EventSource` перепідключається автоматично.
 
+- **Коментарі очікують перевірки або немає форми для гостей:** за `comments_premod_first_n > 0` або `comments_guest_enabled=true` схвалюйте їх у `<ADMIN_PATH>/comments`; для гостей потрібні ключі Turnstile.
+- **Email-сповіщення не надсилаються:** локальні/приватні SMTP-хости блокуються для захисту IP — налаштуйте публічний зовнішній SMTP-релей (`SIMPLECMS_SMTP_HOST`) і `SIMPLECMS_SECRET`.
+
 ## 5. SEO, редиректи та локальні перевірки CI
 
 - **Після зміни URL статті з'явився редирект:** SimpleCMS автоматично створює `301` при зміні слагу опублікованого посту для збереження позицій; керувати правилами можна в `<ADMIN_PATH>/seo` -> Редиректи.

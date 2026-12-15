@@ -34,6 +34,9 @@ docker compose exec simplecms /usr/local/bin/simplecms turnstile disable
 - **生成背景が `static` に切り替わる：** `prefers-reduced-motion: reduce`、`navigator.connection.saveData`、`hardwareConcurrency <= 2`、Canvas 2D エラー、またはフレーム時間 `24 ms` 超で自動フォールバックします。HUD（`[BG: GEN|STATIC|OFF]`）または CLI（`bg generative`）で切り替え可能です。
 - **Cloudflare 経由で管理 SSE ストリームが約 100 秒ごとに切れる：** Cloudflare プロキシのアイドル制限（約 100 秒）によるもので、ブラウザの `EventSource` が自動再接続します。
 
+- **コメントが承認待ちのまま／ゲスト投稿できない場合:** `comments_premod_first_n > 0` やゲスト投稿は `<ADMIN_PATH>/comments` で承認されるまで `pending` となり、ゲスト投稿には Turnstile キー設定が必須です。
+- **通知メールが送信されない場合:** オリジン IP 保護のため `localhost` やプライベート IP の SMTP は拒否されます。外部公開 SMTP リレー（`SIMPLECMS_SMTP_HOST`）と `SIMPLECMS_SECRET` を設定してください。
+
 ## 5. SEO・リダイレクト・ローカル CI チェック
 
 - **記事 URL 変更後にリダイレクトが追加された：** 公開済み記事の `slug` 変更時に検索評価維持のため `301` を自動登録します。`<ADMIN_PATH>/seo` -> リダイレクトから編集可能です。

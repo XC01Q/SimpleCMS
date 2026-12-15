@@ -34,5 +34,5 @@ go test ./internal/rbac/...
 
 ## 4. Пов'язана документація
 
-- [Модуль `moderation`](modules/moderation.md) | [Модуль `accounts`](modules/accounts.md) | [Модуль `rbac`](modules/rbac.md)
+- [Модуль `moderation`](modules/moderation.md) | [Модуль `accounts`](modules/accounts.md) | [Модуль `rbac`](modules/rbac.md) | [Модуль `comments`](modules/comments.md) | [Модуль `reactions`](modules/reactions.md) | [Модуль `notifications`](modules/notifications.md)
 - [Модель безпеки](SECURITY.md) | [Довідник конфігурації](CONFIGURATION.md)

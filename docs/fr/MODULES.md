@@ -19,6 +19,10 @@ flowchart TD
     core --> background["background"]
     core --> rbac["rbac"]
     rbac --> accounts["accounts"]
+    accounts --> moderation["moderation"]
+    accounts --> comments["comments"]
+    accounts --> reactions["reactions"]
+    accounts --> notifications["notifications"]
     datalogs -. optional / EventBus .-> seo
     datalogs -. optional .-> i18n
     datalogs -. optional / EventBus .-> cloudflare
@@ -105,3 +109,6 @@ type Module interface {
 - [rbac](modules/rbac.md) — Permissions multi-rôles (`can`) et protection anti-verrouillage
 - [accounts](modules/accounts.md) — Inscription, sessions séparées, portail `/me`, récupération et relais SMTP
 - [moderation](modules/moderation.md) — File de modération, espace `/me`, contrôles automatiques, signalements et annulations
+- [comments](modules/comments.md) — Commentaires imbriqués, Markdown strict, prémodération, SSE en direct et anti-spam
+- [reactions](modules/reactions.md) — Réactions atomiques, favoris `/me` et abonnements aux auteurs ou articles
+- [notifications](modules/notifications.md) — Cloche SSE temps réel, boîte `/me/notifications`, agrégation et alertes SMTP externe

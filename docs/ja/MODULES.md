@@ -19,6 +19,10 @@ flowchart TD
     core --> background["background"]
     core --> rbac["rbac"]
     rbac --> accounts["accounts"]
+    accounts --> moderation["moderation"]
+    accounts --> comments["comments"]
+    accounts --> reactions["reactions"]
+    accounts --> notifications["notifications"]
     datalogs -. optional / EventBus .-> seo
     datalogs -. optional .-> i18n
     datalogs -. optional / EventBus .-> cloudflare
@@ -105,3 +109,6 @@ type Module interface {
 - [rbac](modules/rbac.md) — 複数ロール RBAC（`can`）と自己ロックアウト防止
 - [accounts](modules/accounts.md) — 登録、分離セッション、`/me` ポータル、回復コード、外部 SMTP リレー
 - [moderation](modules/moderation.md) — 事前審査キュー、`/me` 投稿者ポータル、自動チェック、通報とロールバック
+- [comments](modules/comments.md) — 記事・プロジェクト向けスレッドコメント、厳格な Markdown、事前承認、SSE、スパム対策
+- [reactions](modules/reactions.md) — 原子的なリアクション、`/me` ブックマーク、著者・記事購読
+- [notifications](modules/notifications.md) — リアルタイム SSE 通知ベル、`/me/notifications` 受信トレイ、集約と安全な外部 SMTP 通知

@@ -34,5 +34,5 @@ go test ./internal/rbac/...
 
 ## 4. Documentation associée
 
-- [Module `moderation`](modules/moderation.md) | [Module `accounts`](modules/accounts.md) | [Module `rbac`](modules/rbac.md)
+- [Module `moderation`](modules/moderation.md) | [Module `accounts`](modules/accounts.md) | [Module `rbac`](modules/rbac.md) | [Module `comments`](modules/comments.md) | [Module `reactions`](modules/reactions.md) | [Module `notifications`](modules/notifications.md)
 - [Sécurité et confidentialité](SECURITY.md) | [Configuration](CONFIGURATION.md)

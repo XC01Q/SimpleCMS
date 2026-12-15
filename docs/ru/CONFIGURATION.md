@@ -52,6 +52,7 @@
 - **SEO и OPSEC:** отображение `meta generator`, шаблон заголовков, дефолтное описание и OG, коды верификации, `index_site`, `llms_txt_enabled`, `security_contact`, ключ `indexnow_key`.
 
 - **Модерация:** `mod_auto_trust_enabled`, `mod_auto_trust_threshold`, `mod_max_links`, `mod_stop_words`, `mod_show_verified_badge` и `mod_max_image_kb`.
+- **Сообщество (`comments`, `reactions`, `notifications`):** `comments_policy`, `comments_max_depth`, `comments_edit_window_min`, `comments_max_length`, `comments_premod_first_n`, `comments_autohide_reports`, `comments_min_account_age_links_hours`, `comments_guest_enabled`, `comments_max_links`, `comments_stop_words`, `reactions_allowed_kinds`, `reactions_enable_dislike`, `notifications_max_per_user`, `notifications_email_enabled`.
 
 ## 3. Подкоманды бинарника и цели Makefile
 

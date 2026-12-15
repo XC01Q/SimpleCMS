@@ -34,6 +34,9 @@ docker compose exec simplecms /usr/local/bin/simplecms turnstile disable
 - **Le fond génératif bascule sur `static` :** comportement normal lors de `prefers-reduced-motion: reduce`, `navigator.connection.saveData`, `hardwareConcurrency <= 2`, erreur Canvas 2D ou durée de trame moyenne > `24 ms`. Contrôlable via le HUD (`[BG: GEN|STATIC|OFF]`) ou CLI (`bg generative`).
 - **Le journal SSE admin se coupe toutes les ~100 s derrière Cloudflare :** Cloudflare ferme les flux HTTP inactifs après ~100 secondes ; `EventSource` se reconnecte automatiquement.
 
+- **Commentaires en attente ou formulaire invité absent :** avec `comments_premod_first_n > 0` ou `comments_guest_enabled=true`, approuvez-les dans `<ADMIN_PATH>/comments` ; les clés Turnstile sont requises pour les invités.
+- **E-mails de notification non envoyés :** les hôtes SMTP locaux/privés sont bloqués pour protéger l'IP d'origine — utilisez un relais SMTP public (`SIMPLECMS_SMTP_HOST`) et `SIMPLECMS_SECRET`.
+
 ## 5. SEO, redirections et contrôles CI locaux
 
 - **Une redirection est apparue après renommage d'article :** SimpleCMS crée automatiquement une `301` quand le `slug` d'un article publié change pour préserver le référencement ; gérez ces règles dans `<ADMIN_PATH>/seo` -> Redirections.

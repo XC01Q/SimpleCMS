@@ -34,5 +34,5 @@ go test ./internal/rbac/...
 
 ## 4. 関連ドキュメント
 
-- [モジュール `moderation`](modules/moderation.md) | [モジュール `accounts`](modules/accounts.md) | [モジュール `rbac`](modules/rbac.md)
+- [モジュール `moderation`](modules/moderation.md) | [モジュール `accounts`](modules/accounts.md) | [モジュール `rbac`](modules/rbac.md) | [`comments`](modules/comments.md) | [`reactions`](modules/reactions.md) | [`notifications`](modules/notifications.md)
 - [セキュリティモデル](SECURITY.md) | [設定リファレンス](CONFIGURATION.md)

@@ -226,8 +226,8 @@ func TestProjectLifecycleWithdrawBulkRejectAndReportsRevert(t *testing.T) {
 	}
 
 	sub, err := f.modSvc.SubmitProjectForReview(f.ctx, f.author, proj.ID)
-	if err != nil {
-		t.Fatalf("submit project: %v", err)
+	if err != nil || sub == nil || sub.ID == 0 {
+		t.Fatalf("submit project: err=%v sub=%+v", err, sub)
 	}
 	if err := f.modSvc.WithdrawProject(f.ctx, f.author, proj.ID); err != nil {
 		t.Fatalf("withdraw project: %v", err)

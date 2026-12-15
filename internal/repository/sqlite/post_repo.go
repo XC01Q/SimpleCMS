@@ -225,6 +225,7 @@ func (r *PostRepo) scanPostCols(row rowScanner, hasAuthor, hasMod bool) (*domain
 
 func (r *PostRepo) List(ctx context.Context, filter domain.PostFilter) ([]domain.Post, error) {
 	cols, hasAuthor, hasMod := r.selectColsSQL(ctx)
+	// #nosec G202 -- cols selects static schema columns; all filter values use ? placeholders
 	query := "SELECT " + cols + " FROM posts WHERE 1=1"
 	var args []any
 
@@ -287,6 +288,7 @@ func (r *PostRepo) ListByTranslationGroup(ctx context.Context, group string) ([]
 		return nil, nil
 	}
 	cols, hasAuthor, hasMod := r.selectColsSQL(ctx)
+	// #nosec G202 -- cols selects static schema columns; group value is bound via ?
 	rows, err := r.db.QueryContext(ctx,
 		"SELECT "+cols+" FROM posts WHERE translation_group = ? AND status = 'published' ORDER BY id ASC", g)
 	if err != nil {

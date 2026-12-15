@@ -222,6 +222,7 @@ func (r *ConstructRepo) scanConstructCols(row rowScanner, hasMod bool) (*domain.
 
 func (r *ConstructRepo) listConstructs(ctx context.Context, where string, args ...any) ([]domain.Construct, error) {
 	cols, hasMod := r.selectColsSQL(ctx)
+	// #nosec G202 -- cols and where are internal static clauses; values are bound via ?
 	query := "SELECT " + cols + " FROM constructs " + where + " ORDER BY sort_order ASC, id ASC"
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {

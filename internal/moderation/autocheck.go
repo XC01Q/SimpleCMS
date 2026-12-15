@@ -22,7 +22,7 @@ const (
 	SettingAutoTrustEnabled   = "mod_auto_trust_enabled"
 	SettingAutoTrustThreshold = "mod_auto_trust_threshold"
 	SettingMaxLinks           = "mod_max_links"
-	SettingStopWords          = "mod_stop_words"
+	SettingStopWords          = "mod_stop_words" // #nosec G101 -- database setting key name, not a secret
 	SettingShowVerifiedBadge  = "mod_show_verified_badge"
 	SettingMaxImageKB         = "mod_max_image_kb"
 )

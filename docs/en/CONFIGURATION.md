@@ -33,6 +33,11 @@ SimpleCMS configures runtime infrastructure through environment variables (loade
 | `SIMPLECMS_SITE_NAME` | `""` | Initial site title set during headless auto-setup. |
 | `SIMPLECMS_PRESET` | `blog` | Module deployment preset (`minimal`, `blog`, `community`, `full`). |
 | `SIMPLECMS_MODULES` | `""` | Explicit comma-separated module list or `all` (overrides preset/DB module flags). |
+| `SIMPLECMS_SMTP_HOST` | `""` | Optional external SMTP relay host (loopback/private hosts blocked to protect origin IP). |
+| `SIMPLECMS_SMTP_PORT` | `587` | External SMTP relay TCP port. |
+| `SIMPLECMS_SMTP_USER` | `""` | External SMTP relay username. |
+| `SIMPLECMS_SMTP_PASS` | `""` | External SMTP relay password (sensitive). |
+| `SIMPLECMS_SMTP_FROM` | `""` | Sender `From` header used when external SMTP relay is enabled. |
 
 > **Reference template:** keep `.env` synced with [`.env.example`](../../.env.example).
 

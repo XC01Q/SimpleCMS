@@ -17,6 +17,8 @@ flowchart TD
     core --> cloudflare["cloudflare"]
     core --> i18n["i18n"]
     core --> background["background"]
+    core --> rbac["rbac"]
+    rbac --> accounts["accounts"]
     datalogs -. optional / EventBus .-> seo
     datalogs -. optional .-> i18n
     datalogs -. optional / EventBus .-> cloudflare
@@ -100,3 +102,5 @@ type Module interface {
 - [cloudflare](modules/cloudflare.md) — Cloudflare API Plan/Apply wizard, Turnstile CAPTCHA, edge cache purge, CIDR sync
 - [i18n](modules/i18n.md) — 7-language locale engine, switchers, and localized `/{lang}/...` routes
 - [background](modules/background.md) — Canvas 2D procedural neuro-field animation and static SVG fallback
+- [rbac](modules/rbac.md) — Multi-role RBAC permissions (`can`) and self-lockout guard
+- [accounts](modules/accounts.md) — User registration, separate sessions, `/me` portal, recovery codes, SMTP relay

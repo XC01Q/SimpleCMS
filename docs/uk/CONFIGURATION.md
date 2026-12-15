@@ -33,6 +33,11 @@
 | `SIMPLECMS_SITE_NAME` | `""` | Назва сайту під час автовстановлення. |
 | `SIMPLECMS_PRESET` | `blog` | Пресет розгортання модулів (`minimal`, `blog`, `community`, `full`). |
 | `SIMPLECMS_MODULES` | `""` | Явний список модулів через кому або `all` (перевизначає пресет і прапорці в БД). |
+| `SIMPLECMS_SMTP_HOST` | `""` | Хост зовнішнього SMTP-релея (локальні хости заблоковано для захисту IP origin). |
+| `SIMPLECMS_SMTP_PORT` | `587` | TCP-порт зовнішнього SMTP-релея. |
+| `SIMPLECMS_SMTP_USER` | `""` | Логін зовнішнього SMTP-релея. |
+| `SIMPLECMS_SMTP_PASS` | `""` | Пароль зовнішнього SMTP-релея (чутливий параметр). |
+| `SIMPLECMS_SMTP_FROM` | `""` | Адреса відправника `From` для зовнішнього релея. |
 
 > **Еталонний шаблон:** тримайте `.env` узгодженим із [`.env.example`](../../.env.example).
 

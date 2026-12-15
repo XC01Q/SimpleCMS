@@ -157,3 +157,12 @@ git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
 - 5 つの Cyber-GNOME テーマ、Canvas 2D 生成背景（`generative` / `static` / `off`）、CLI 端末の詳細は [概要](README.md) に記載しています。
 - `/_sysadmin/settings` から定期的な `.zip` バックアップ（`VACUUM INTO`）と `.md` エクスポートを実施できます。
 - 変更のコントリビュート前には `make scripts-check` と `make ci` を実行してください。
+
+## ユーザー登録と RBAC の有効化
+
+`/setup` または `<ADMIN_PATH>/modules` で `community` / `full` プリセットを選び、`<ADMIN_PATH>/users` で登録モードを `invite` または `open` にして招待コードを発行し `/register` で登録できます。
+
+```bash
+# Example invite-enabled boot via environment variables
+SIMPLECMS_PRESET=community ./simplecms
+```

@@ -19,6 +19,8 @@
 | `EventModuleEnabled` | `module.enabled` | `ModuleEventPayload` | `module.Registry` | 管理画面 SSE ログ |
 | `EventModuleDisabled` | `module.disabled` | `ModuleEventPayload` | `module.Registry` | 管理画面 SSE ログ |
 | `EventPresetApplied` | `preset.applied` | `PresetEventPayload` | `module.Registry` | 管理画面 SSE ログ |
+| `EventUserDeleted` | `user.deleted` | `UserEventPayload` | `accounts` | 監査 / クリーンアップ |
+| `EventRoleUpdated` | `role.updated` | `RoleEventPayload` | `rbac` | 管理画面 SSE ログ |
 
 ## 発行と購読の方法
 

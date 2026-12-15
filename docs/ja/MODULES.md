@@ -17,6 +17,8 @@ flowchart TD
     core --> cloudflare["cloudflare"]
     core --> i18n["i18n"]
     core --> background["background"]
+    core --> rbac["rbac"]
+    rbac --> accounts["accounts"]
     datalogs -. optional / EventBus .-> seo
     datalogs -. optional .-> i18n
     datalogs -. optional / EventBus .-> cloudflare
@@ -100,3 +102,5 @@ type Module interface {
 - [cloudflare](modules/cloudflare.md) — Cloudflare API Plan/Apply ウィザード、Turnstile、キャッシュパージ、CIDR 更新
 - [i18n](modules/i18n.md) — 7 言語ローカライズ、言語切替、`/{lang}/...` ルート
 - [background](modules/background.md) — Canvas 2D 生成ニューロフィールド背景と静的 SVG フォールバック
+- [rbac](modules/rbac.md) — 複数ロール RBAC（`can`）と自己ロックアウト防止
+- [accounts](modules/accounts.md) — 登録、分離セッション、`/me` ポータル、回復コード、外部 SMTP リレー

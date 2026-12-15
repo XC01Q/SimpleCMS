@@ -157,3 +157,12 @@ More fixes: [Troubleshooting Guide](TROUBLESHOOTING.md).
 - Tune the 5 Cyber-GNOME themes, Canvas 2D generative neuro-field background (`generative` / `static` / `off`), and CLI terminal in [Overview](README.md).
 - Schedule full `.zip` SQLite `VACUUM INTO` backups and `.md` exports from `/_sysadmin/settings`.
 - Validate local changes before contributing: run `make scripts-check` and `make ci`.
+
+## Enabling Registration and RBAC
+
+Select the `community` or `full` preset in `/setup` or `<ADMIN_PATH>/modules`, set registration mode to `invite` (recommended) or `open` at `<ADMIN_PATH>/users`, generate a single-use invite code, and verify sign-up at `/register`.
+
+```bash
+# Example invite-enabled boot via environment variables
+SIMPLECMS_PRESET=community ./simplecms
+```

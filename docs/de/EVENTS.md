@@ -19,6 +19,8 @@
 | `EventModuleEnabled` | `module.enabled` | `ModuleEventPayload` | `module.Registry` | Admin-SSE-Logs |
 | `EventModuleDisabled` | `module.disabled` | `ModuleEventPayload` | `module.Registry` | Admin-SSE-Logs |
 | `EventPresetApplied` | `preset.applied` | `PresetEventPayload` | `module.Registry` | Admin-SSE-Logs |
+| `EventUserDeleted` | `user.deleted` | `UserEventPayload` | `accounts` | Audit / Bereinigung |
+| `EventRoleUpdated` | `role.updated` | `RoleEventPayload` | `rbac` | Admin-SSE-Logs |
 
 ## Veröffentlichen und Abonnieren
 

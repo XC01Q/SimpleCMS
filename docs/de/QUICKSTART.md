@@ -157,3 +157,12 @@ Weitere Lösungen: [Fehlerbehebung](TROUBLESHOOTING.md).
 - Details zu den 5 Cyber-GNOME-Themes, dem Canvas-2D-Hintergrund (`generative` / `static` / `off`) und dem CLI-Terminal findest du in der [Übersicht](README.md).
 - Richte vollständige `.zip`-Backups (`VACUUM INTO`) und `.md`-Exporte unter `/_sysadmin/settings` ein.
 - Prüfe Änderungen vor Beiträgen lokal mit `make scripts-check` und `make ci`.
+
+## Registrierung und RBAC aktivieren
+
+Wähle das Preset `community` oder `full` in `/setup` oder `<ADMIN_PATH>/modules`, stelle unter `<ADMIN_PATH>/users` auf `invite` oder `open`, erzeuge einen Code und teste `/register`.
+
+```bash
+# Example invite-enabled boot via environment variables
+SIMPLECMS_PRESET=community ./simplecms
+```

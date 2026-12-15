@@ -157,3 +157,12 @@ Autres solutions : [Dépannage](TROUBLESHOOTING.md).
 - Ajustez les 5 thèmes Cyber-GNOME, le fond génératif Canvas 2D (`generative` / `static` / `off`) et le terminal CLI dans [Vue d'ensemble](README.md).
 - Planifiez des sauvegardes complètes `.zip` (`VACUUM INTO`) et exports `.md` depuis `/_sysadmin/settings`.
 - Avant de contribuer, lancez `make scripts-check` et `make ci`.
+
+## Activer l'inscription et le RBAC
+
+Sélectionnez le profil `community` ou `full` dans `/setup` ou `<ADMIN_PATH>/modules`, passez l'inscription sur `invite` ou `open` dans `<ADMIN_PATH>/users`, générez un code et testez `/register`.
+
+```bash
+# Example invite-enabled boot via environment variables
+SIMPLECMS_PRESET=community ./simplecms
+```

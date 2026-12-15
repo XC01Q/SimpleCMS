@@ -24,6 +24,7 @@
 6. [Dépannage](TROUBLESHOOTING.md) — résolution des erreurs CSRF/setup, Docker, 521/522/525/526, SSE et vérifications locales
 7. [Système modulaire et préréglages](MODULES.md) — architecture modulaire, préréglages (`minimal`/`blog`/`community`/`full`) et guide développeur
 8. [Référence EventBus typé](EVENTS.md) — catalogue des événements, payloads, émetteurs et abonnés
+9. [Modèle de sécurité](SECURITY.md) — double isolation des sessions, RBAC `Can(...)`, coffre et OPSEC SMTP
 
 ## Architecture du dépôt et vérifications locales
 

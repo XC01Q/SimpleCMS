@@ -24,6 +24,7 @@
 6. [トラブルシューティング](TROUBLESHOOTING.md) — Setup/CSRF、Docker、521/522/525/526 エラー、SSE、ローカル CI 検証の対処法
 7. [モジュールシステムとプリセット](MODULES.md) — モジュール構成、プリセット（`minimal`/`blog`/`community`/`full`）、開発ガイド
 8. [型付き EventBus リファレンス](EVENTS.md) — ドメインイベント一覧、ペイロード、発行元と購読者
+9. [セキュリティとプライバシー](SECURITY.md) — 二重セッション分離、RBAC `Can(...)`、Vault、外部 SMTP OPSEC
 
 ## リポジトリ構成とローカル検証
 

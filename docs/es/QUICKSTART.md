@@ -157,3 +157,12 @@ Más soluciones: [Solución de problemas](TROUBLESHOOTING.md).
 - Explora los 5 temas Cyber-GNOME, el fondo generativo Canvas 2D (`generative` / `static` / `off`) y la terminal CLI en [Resumen](README.md).
 - Configura copias completas `.zip` (`VACUUM INTO`) y exportaciones `.md` desde `/_sysadmin/settings`.
 - Valida cambios localmente antes de contribuir con `make scripts-check` y `make ci`.
+
+## Activar el registro y RBAC
+
+Elige el perfil `community` o `full` en `/setup` o `<ADMIN_PATH>/modules`, activa `invite` u `open` en `<ADMIN_PATH>/users`, genera una invitación de un solo uso y prueba `/register`.
+
+```bash
+# Example invite-enabled boot via environment variables
+SIMPLECMS_PRESET=community ./simplecms
+```

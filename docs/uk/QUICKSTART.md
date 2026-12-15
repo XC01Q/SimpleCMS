@@ -157,3 +157,12 @@ git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
 - Налаштуйте 5 тем Cyber-GNOME, генеративний Canvas 2D фон (`generative` / `static` / `off`) та CLI-термінал — див. [Огляд](README.md).
 - Заплануйте регулярні бекапи `.zip` (`VACUUM INTO`) та експорт `.md` у `/_sysadmin/settings`.
 - Перед публікацією змін запускайте `make scripts-check` та `make ci`.
+
+## Як увімкнути реєстрацію та RBAC
+
+Оберіть пресет `community` чи `full` у `/setup` або `<ADMIN_PATH>/modules`, перемкніть режим реєстрації на `invite` чи `open` у `<ADMIN_PATH>/users`, створіть одноразовий інвайт і перевірте `/register`.
+
+```bash
+# Example invite-enabled boot via environment variables
+SIMPLECMS_PRESET=community ./simplecms
+```

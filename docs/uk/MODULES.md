@@ -17,6 +17,8 @@ flowchart TD
     core --> cloudflare["cloudflare"]
     core --> i18n["i18n"]
     core --> background["background"]
+    core --> rbac["rbac"]
+    rbac --> accounts["accounts"]
     datalogs -. optional / EventBus .-> seo
     datalogs -. optional .-> i18n
     datalogs -. optional / EventBus .-> cloudflare
@@ -100,3 +102,5 @@ type Module interface {
 - [cloudflare](modules/cloudflare.md) — Майстер Plan/Apply Cloudflare API, Turnstile, очищення кешу та CIDR
 - [i18n](modules/i18n.md) — Рушій 7 мов, перемикач мови та маршрути `/{lang}/...`
 - [background](modules/background.md) — Процедурний нейро-фон Canvas 2D і статичний SVG-фолбек
+- [rbac](modules/rbac.md) — Багаторольовий RBAC (`can`) і захист від самоблокування
+- [accounts](modules/accounts.md) — Реєстрація, окремі сесії, кабінет `/me`, recovery-коди та SMTP-релей

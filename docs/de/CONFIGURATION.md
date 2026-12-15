@@ -33,6 +33,11 @@ SimpleCMS konfiguriert Infrastruktur über Umgebungsvariablen (`.env` in Docker 
 | `SIMPLECMS_SITE_NAME` | `""` | Initialer Seitentitel beim Headless-Auto-Setup. |
 | `SIMPLECMS_PRESET` | `blog` | Modul-Bereitstellungspreset (`minimal`, `blog`, `community`, `full`). |
 | `SIMPLECMS_MODULES` | `""` | Explizite kommagetrennte Modulliste oder `all` (überschreibt Preset und DB-Flags). |
+| `SIMPLECMS_SMTP_HOST` | `""` | Externer SMTP-Relay-Host (lokale Hosts sind zum Schutz der Origin-IP blockiert). |
+| `SIMPLECMS_SMTP_PORT` | `587` | TCP-Port des externen SMTP-Relays. |
+| `SIMPLECMS_SMTP_USER` | `""` | Benutzername für das externe SMTP-Relay. |
+| `SIMPLECMS_SMTP_PASS` | `""` | Passwort für das externe SMTP-Relay (sensibel). |
+| `SIMPLECMS_SMTP_FROM` | `""` | Absenderadresse `From` bei aktivem SMTP-Relay. |
 
 > **Referenzvorlage:** halte `.env` synchron mit [`.env.example`](../../.env.example).
 

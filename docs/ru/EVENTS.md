@@ -19,6 +19,8 @@
 | `EventModuleEnabled` | `module.enabled` | `ModuleEventPayload` | `module.Registry` | SSE-лог админки |
 | `EventModuleDisabled` | `module.disabled` | `ModuleEventPayload` | `module.Registry` | SSE-лог админки |
 | `EventPresetApplied` | `preset.applied` | `PresetEventPayload` | `module.Registry` | SSE-лог админки |
+| `EventUserDeleted` | `user.deleted` | `UserEventPayload` | `accounts` | Аудит / очистка |
+| `EventRoleUpdated` | `role.updated` | `RoleEventPayload` | `rbac` | SSE-лог админки |
 
 ## Публикация и подписка
 

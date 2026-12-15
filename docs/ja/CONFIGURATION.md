@@ -33,6 +33,11 @@ SimpleCMS はインフラ構成を環境変数（Docker Compose の `.env` ま�
 | `SIMPLECMS_SITE_NAME` | `""` | 自動セットアップ時の初期サイト名。 |
 | `SIMPLECMS_PRESET` | `blog` | モジュール構成プリセット（`minimal`、`blog`、`community`、`full`）。 |
 | `SIMPLECMS_MODULES` | `""` | カンマ区切りの明示的モジュール一覧または `all`（プリセット・DB 設定より優先）。 |
+| `SIMPLECMS_SMTP_HOST` | `""` | 外部 SMTP リレーホスト（Origin IP 保護のためローカルホストは拒否）。 |
+| `SIMPLECMS_SMTP_PORT` | `587` | 外部 SMTP リレー TCP ポート。 |
+| `SIMPLECMS_SMTP_USER` | `""` | 外部 SMTP リレー認証ユーザー名。 |
+| `SIMPLECMS_SMTP_PASS` | `""` | 外部 SMTP リレーパスワード（機密）。 |
+| `SIMPLECMS_SMTP_FROM` | `""` | 外部リレー送信時の `From` アドレス。 |
 
 > **テンプレート基準：** `.env` は常に [`.env.example`](../../.env.example) と一致させてください。
 

@@ -33,6 +33,11 @@ SimpleCMS configura la infraestructura mediante variables de entorno (`.env` con
 | `SIMPLECMS_SITE_NAME` | `""` | Título inicial del sitio durante el autodespliegue. |
 | `SIMPLECMS_PRESET` | `blog` | Perfil predefinido de módulos (`minimal`, `blog`, `community`, `full`). |
 | `SIMPLECMS_MODULES` | `""` | Lista explícita de módulos separados por comas o `all` (anula perfil/BD). |
+| `SIMPLECMS_SMTP_HOST` | `""` | Servidor SMTP externo (se bloquean hosts locales para proteger la IP de origen). |
+| `SIMPLECMS_SMTP_PORT` | `587` | Puerto TCP del relé SMTP externo. |
+| `SIMPLECMS_SMTP_USER` | `""` | Usuario del relé SMTP externo. |
+| `SIMPLECMS_SMTP_PASS` | `""` | Contraseña del relé SMTP externo (sensible). |
+| `SIMPLECMS_SMTP_FROM` | `""` | Dirección remitente `From` al enviar mediante relé externo. |
 
 > **Plantilla de referencia:** mantén `.env` sincronizado con [`.env.example`](../../.env.example).
 

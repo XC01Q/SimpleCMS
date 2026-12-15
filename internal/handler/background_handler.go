@@ -1,0 +1,192 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"html"
+	"html/template"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/i18n"
+)
+
+// BuiltinBackgroundScenes enumerates scene IDs shipped with the background v2 engine.
+var BuiltinBackgroundScenes = []string{"calabi-yau", "clifford-attractor", "lorenz", "flow-field"}
+
+// IsValidBackgroundScene reports whether id is a valid known background scene slug.
+func IsValidBackgroundScene(id string) bool {
+	norm := strings.ToLower(strings.TrimSpace(id))
+	for _, s := range BuiltinBackgroundScenes {
+		if s == norm {
+			return true
+		}
+	}
+	return false
+}
+
+// NormalizeBackgroundMode normalizes requested background engine mode values cleanly.
+func NormalizeBackgroundMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "generative", "scene":
+		return "scene"
+	case "rotate":
+		return "rotate"
+	case "static":
+		return "static"
+	case "off":
+		return "off"
+	default:
+		return "static"
+	}
+}
+
+// BackgroundHandler serves per-user /me/background preferences and renders the /me portal slot.
+type BackgroundHandler struct {
+	repo      domain.BackgroundPrefsRepository
+	settings  domain.SettingsRepository
+	renderer  *TemplateRenderer
+	modCheck  func(string) bool
+}
+
+// NewBackgroundHandler constructs BackgroundHandler and registers the /me dashboard background slot.
+func NewBackgroundHandler(renderer *TemplateRenderer, repo domain.BackgroundPrefsRepository, settings domain.SettingsRepository) *BackgroundHandler {
+	h := &BackgroundHandler{
+		renderer: renderer,
+		repo:     repo,
+		settings: settings,
+	}
+	if renderer != nil {
+		renderer.RegisterSlot("me.dashboard", "background", 30, h.renderMeBackgroundSlot)
+	}
+	return h
+}
+
+// SetModuleChecker attaches module enablement state.
+func (h *BackgroundHandler) SetModuleChecker(fn func(string) bool) {
+	h.modCheck = fn
+}
+
+// HandleSaveUserPref persists the active logged-in account's personal background preferences.
+func (h *BackgroundHandler) HandleSaveUserPref(w http.ResponseWriter, r *http.Request) {
+	_, user := currentAccountSession(r)
+	if user == nil || h.repo == nil {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var mode, scene, preset, seed string
+	if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
+		var in struct {
+			Mode   string `json:"mode"`
+			Scene  string `json:"scene"`
+			Preset string `json:"preset"`
+			Seed   string `json:"seed"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil {
+			http.Error(w, "Invalid JSON", http.StatusBadRequest)
+			return
+		}
+		mode, scene, preset, seed = in.Mode, in.Scene, in.Preset, in.Seed
+	} else {
+		_ = r.ParseForm()
+		mode = r.FormValue("mode")
+		scene = r.FormValue("scene")
+		preset = r.FormValue("preset")
+		seed = r.FormValue("seed")
+	}
+
+	normMode := ""
+	if strings.TrimSpace(mode) != "" {
+		normMode = NormalizeBackgroundMode(mode)
+	}
+	normScene := strings.ToLower(strings.TrimSpace(scene))
+	if normScene != "" && !IsValidBackgroundScene(normScene) {
+		http.Error(w, "Invalid scene", http.StatusUnprocessableEntity)
+		return
+	}
+	normPreset := strings.TrimSpace(preset)
+	if len(normPreset) > 32 {
+		normPreset = normPreset[:32]
+	}
+	normSeed := strings.TrimSpace(seed)
+	if len(normSeed) > 64 {
+		normSeed = normSeed[:64]
+	}
+
+	err := h.repo.Upsert(r.Context(), &domain.UserBackgroundPref{
+		UserID: user.ID,
+		Mode:   normMode,
+		Scene:  normScene,
+		Preset: normPreset,
+		Seed:   normSeed,
+	})
+	if err != nil {
+		if strings.Contains(r.Header.Get("Accept"), "application/json") {
+			http.Error(w, "Save failed", http.StatusInternalServerError)
+			return
+		}
+		http.Redirect(w, r, "/me?err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		return
+	}
+
+	if strings.Contains(r.Header.Get("Content-Type"), "application/json") || strings.Contains(r.Header.Get("Accept"), "application/json") {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":     true,
+			"mode":   normMode,
+			"scene":  normScene,
+			"preset": normPreset,
+			"seed":   normSeed,
+		})
+		return
+	}
+	http.Redirect(w, r, "/me?msg=profile", http.StatusSeeOther)
+}
+
+func (h *BackgroundHandler) renderMeBackgroundSlot(data any) template.HTML {
+	av, ok := data.(AccountViewData)
+	if !ok || av.AccountUser == nil || h.repo == nil {
+		return ""
+	}
+	curMode, curScene := "", ""
+	if pref, err := h.repo.GetByUser(context.Background(), av.AccountUser.ID); err == nil && pref != nil {
+		curMode = pref.Mode
+		curScene = pref.Scene
+	}
+
+	var b strings.Builder
+	b.WriteString(`<section class="subpanel" style="margin-bottom:1rem;">`)
+	fmt.Fprintf(&b, `<div class="subpanel-header mono">%s</div>`, html.EscapeString(i18n.T(av.Lang, "bg.me_heading")))
+	b.WriteString(`<div class="subpanel-body"><form method="POST" action="/me/background" class="form-grid">`)
+	fmt.Fprintf(&b, `<input type="hidden" name="_csrf" value="%s">`, html.EscapeString(av.CSRFToken))
+
+	fmt.Fprintf(&b, `<div class="field"><label for="me_bg_mode">%s</label><select id="me_bg_mode" name="mode">`, html.EscapeString(i18n.T(av.Lang, "bg.label.mode")))
+	fmt.Fprintf(&b, `<option value="">—</option>`)
+	for _, opt := range []string{"scene", "rotate", "static", "off"} {
+		sel := ""
+		if curMode == opt {
+			sel = " selected"
+		}
+		fmt.Fprintf(&b, `<option value="%s"%s>%s</option>`, opt, sel, html.EscapeString(i18n.T(av.Lang, "bg.mode."+opt)))
+	}
+	b.WriteString(`</select></div>`)
+
+	fmt.Fprintf(&b, `<div class="field"><label for="me_bg_scene">%s</label><select id="me_bg_scene" name="scene">`, html.EscapeString(i18n.T(av.Lang, "bg.label.scene")))
+	fmt.Fprintf(&b, `<option value="">—</option>`)
+	for _, sID := range BuiltinBackgroundScenes {
+		sel := ""
+		if curScene == sID {
+			sel = " selected"
+		}
+		fmt.Fprintf(&b, `<option value="%s"%s>%s</option>`, sID, sel, html.EscapeString(i18n.T(av.Lang, "bg.scene."+sID)))
+	}
+	b.WriteString(`</select></div>`)
+
+	fmt.Fprintf(&b, `<div class="field full" style="display:flex; justify-content:flex-end;"><button type="submit" class="btn btn-secondary mono">%s</button></div>`, html.EscapeString(i18n.T(av.Lang, "admin.save_settings")))
+	b.WriteString(`</form></div></section>`)
+	// #nosec G203 -- HTML escaped inside slot builder
+	return template.HTML(b.String())
+}

@@ -374,6 +374,13 @@ type SiteContext struct {
 	DefaultTheme       string
 	DefaultAnimations  string
 	DefaultBackground  string
+	DefaultBgScene     string
+	AllowedBgScenes    string
+	BgRotateInterval   string
+	UserBgMode         string
+	UserBgScene        string
+	UserBgPreset       string
+	UserBgSeed         string
 	OwnerName          string
 	OwnerRole          string
 	OwnerBio           string
@@ -548,9 +555,18 @@ func LoadSiteContextForRequest(
 	if strings.EqualFold(strings.TrimSpace(all["default_animations"]), "off") {
 		sc.DefaultAnimations = "off"
 	}
-	sc.DefaultBackground = strings.ToLower(strings.TrimSpace(all["default_background"]))
-	if sc.DefaultBackground != "generative" && sc.DefaultBackground != "static" && sc.DefaultBackground != "off" {
-		sc.DefaultBackground = "generative"
+	sc.DefaultBackground = NormalizeBackgroundMode(all["default_background"])
+	sc.DefaultBgScene = strings.ToLower(strings.TrimSpace(all["background_default_scene"]))
+	if !IsValidBackgroundScene(sc.DefaultBgScene) {
+		sc.DefaultBgScene = "calabi-yau"
+	}
+	sc.AllowedBgScenes = strings.TrimSpace(all["background_allowed_scenes"])
+	if sc.AllowedBgScenes == "" {
+		sc.AllowedBgScenes = strings.Join(BuiltinBackgroundScenes, ",")
+	}
+	sc.BgRotateInterval = strings.TrimSpace(all["background_rotate_interval_sec"])
+	if sc.BgRotateInterval == "" {
+		sc.BgRotateInterval = "45"
 	}
 
 	if mediaRepo != nil {

@@ -129,7 +129,10 @@ func (s *Server) setupModuleRegistry() {
 	})); err != nil {
 		s.logger.Error("failed to register i18n module", "error", err)
 	}
-	if err := reg.Register(backgroundmod.New()); err != nil {
+	if err := reg.Register(backgroundmod.New(backgroundmod.Deps{
+		UserGuard: s.accountsPubH,
+		Handler:   s.bgH,
+	})); err != nil {
 		s.logger.Error("failed to register background module", "error", err)
 	}
 	if err := reg.Register(rbacmod.New(rbacmod.Deps{
@@ -241,6 +244,9 @@ func (s *Server) setupModuleRegistry() {
 	}
 	if s.notificationsH != nil {
 		s.notificationsH.SetModuleChecker(reg.IsEnabled)
+	}
+	if s.bgH != nil {
+		s.bgH.SetModuleChecker(reg.IsEnabled)
 	}
 
 	if err := reg.MountRoutes(s.mux, adminPath, notFoundFn); err != nil {

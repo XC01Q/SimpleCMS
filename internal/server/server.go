@@ -84,6 +84,8 @@ type Server struct {
 	notificationsRepo domain.NotificationsRepository
 	notificationsSvc  *notifications.Service
 	notificationsH    *handler.NotificationsHandler
+	bgPrefsRepo       domain.BackgroundPrefsRepository
+	bgH               *handler.BackgroundHandler
 	authMgr           *auth.Manager
 	csrfMgr       *auth.CSRFManager
 	setupSvc      *cms.SetupService
@@ -505,6 +507,11 @@ func (s *Server) registerRoutes() {
 	if s.notificationsSvc != nil {
 		s.notificationsH = handler.NewNotificationsHandler(s.renderer, s.settingsRepo, s.notificationsSvc, s.bus)
 		s.notificationsH.SetAdminPath(adminPath)
+	}
+	if s.db != nil {
+		s.bgPrefsRepo = sqlite.NewBackgroundRepo(s.db)
+		s.bgH = handler.NewBackgroundHandler(s.renderer, s.bgPrefsRepo, s.settingsRepo)
+		publicH.SetBackgroundPrefs(s.bgPrefsRepo)
 	}
 
 	// Cloudflare & Turnstile Control Center

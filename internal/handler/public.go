@@ -37,6 +37,7 @@ type PublicHandler struct {
 	userSessFn func(*http.Request) (*domain.UserSession, *domain.User)
 	adminAuth  *auth.Manager
 	authorizer domain.Authorizer
+	bgPrefs    domain.BackgroundPrefsRepository
 	adminPath  string
 	modCheck   func(string) bool
 }
@@ -55,6 +56,11 @@ func (h *PublicHandler) SetUserSessionResolver(fn func(*http.Request) (*domain.U
 func (h *PublicHandler) SetModerationAuth(adminAuth *auth.Manager, authz domain.Authorizer) {
 	h.adminAuth = adminAuth
 	h.authorizer = authz
+}
+
+// SetBackgroundPrefs attaches per-user background preference storage.
+func (h *PublicHandler) SetBackgroundPrefs(repo domain.BackgroundPrefsRepository) {
+	h.bgPrefs = repo
 }
 
 // NewPublicHandler creates a PublicHandler.
@@ -121,6 +127,16 @@ func (h *PublicHandler) siteContextWithSettings(r *http.Request) (SiteContext, s
 		}
 	} else if h.userFn != nil && sc.ModAccounts {
 		sc.CurrentUser = h.userFn(r)
+	}
+	if sc.CurrentUser != nil && sc.ModBackground && h.bgPrefs != nil {
+		if pref, err := h.bgPrefs.GetByUser(r.Context(), sc.CurrentUser.ID); err == nil && pref != nil {
+			if pref.Mode != "" {
+				sc.UserBgMode = NormalizeBackgroundMode(pref.Mode)
+			}
+			sc.UserBgScene = pref.Scene
+			sc.UserBgPreset = pref.Preset
+			sc.UserBgSeed = pref.Seed
+		}
 	}
 	if h.turnstile != nil {
 		cliTS := h.turnstile.PublicConfig(r.Context(), "cli")

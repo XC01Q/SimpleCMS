@@ -212,10 +212,12 @@ func (m *Module) Health() error {
 	return m.deps.DB.Ping(ctx)
 }
 
-// GuardBackgroundAsset returns 404 for /static/js/background.js if backgroundAllowed is false.
+// GuardBackgroundAsset returns 404 for background engine static assets if backgroundAllowed is false.
 func GuardBackgroundAsset(next http.Handler, backgroundAllowed func() bool, notFound http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.TrimSuffix(r.URL.Path, "/") == "/static/js/background.js" && backgroundAllowed != nil && !backgroundAllowed() {
+		p := strings.TrimSuffix(r.URL.Path, "/")
+		isBgAsset := p == "/static/js/background.js" || strings.HasPrefix(p, "/static/js/bg/") || p == "/static/js/bg"
+		if isBgAsset && backgroundAllowed != nil && !backgroundAllowed() {
 			if notFound != nil {
 				notFound(w, r)
 				return

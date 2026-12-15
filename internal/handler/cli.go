@@ -43,6 +43,7 @@ type cliResponse struct {
 	Output     string `json:"output"`
 	Theme      string `json:"theme,omitempty"`
 	Background string `json:"background,omitempty"`
+	BgScene    string `json:"bg_scene,omitempty"`
 	Lang       string `json:"lang,omitempty"`
 	Navigate   string `json:"navigate,omitempty"`
 }
@@ -183,11 +184,23 @@ func (h *CLIHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			resp.Output = i18n.T(sc.Lang, "cli.bg_usage")
 			break
 		}
-		mode := strings.ToLower(args[0])
-		if mode != "generative" && mode != "static" && mode != "off" {
-			resp.Output = i18n.T(sc.Lang, "cli.bg_unknown", "mode", mode)
+		sub := strings.ToLower(args[0])
+		if sub == "scene" && len(args) >= 2 {
+			scID := strings.ToLower(strings.TrimSpace(args[1]))
+			if !IsValidBackgroundScene(scID) {
+				resp.Output = i18n.T(sc.Lang, "cli.bg_scene_unknown", "scene", scID, "list", strings.Join(BuiltinBackgroundScenes, ", "))
+				break
+			}
+			resp.Background = "scene"
+			resp.BgScene = scID
+			resp.Output = i18n.T(sc.Lang, "cli.bg_scene_set", "scene", scID)
 			break
 		}
+		if sub != "scene" && sub != "rotate" && sub != "generative" && sub != "static" && sub != "off" {
+			resp.Output = i18n.T(sc.Lang, "cli.bg_unknown", "mode", sub)
+			break
+		}
+		mode := NormalizeBackgroundMode(sub)
 		resp.Background = mode
 		resp.Output = i18n.T(sc.Lang, "cli.bg_set", "mode", mode)
 

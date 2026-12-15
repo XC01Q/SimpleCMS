@@ -88,7 +88,7 @@ var builtinPresets = []PresetDef{
 			"cloudflare",
 		},
 		SettingOverrides: map[string]string{
-			"default_background": "generative",
+			"default_background": "scene",
 		},
 	},
 }

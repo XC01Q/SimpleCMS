@@ -19,10 +19,40 @@ func NewConstructRepo(db *DB) *ConstructRepo {
 	return &ConstructRepo{db: db.SQL()}
 }
 
+func (r *ConstructRepo) hasColumn(ctx context.Context, col string) bool {
+	rows, err := r.db.QueryContext(ctx, `PRAGMA table_info(constructs)`)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if scanErr := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); scanErr == nil && name == col {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *ConstructRepo) selectColsSQL(ctx context.Context) (cols string, hasMod bool) {
+	hasMod = r.hasColumn(ctx, "author_id") && r.hasColumn(ctx, "publish_status") && r.hasColumn(ctx, "moderator_verified")
+	cols = `id, slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex, lang, translation_group`
+	if hasMod {
+		cols += `, COALESCE(author_id, 0), COALESCE(publish_status, 'published'), COALESCE(moderator_verified, 0)`
+	}
+	return cols, hasMod
+}
+
 func (r *ConstructRepo) Create(ctx context.Context, c *domain.Construct) error {
 	now := time.Now().UTC()
 	if c.Status == "" {
 		c.Status = domain.ConstructStatusUnknown
+	}
+	if c.PublishStatus == "" {
+		c.PublishStatus = domain.PublishStatusPublished
 	}
 	c.CreatedAt = now
 	c.UpdatedAt = now
@@ -36,10 +66,27 @@ func (r *ConstructRepo) Create(ctx context.Context, c *domain.Construct) error {
 	if c.NoIndex {
 		noindex = 1
 	}
-	res, err := r.db.ExecContext(ctx, `
-INSERT INTO constructs (slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex, lang, translation_group)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-`, c.Slug, c.Name, c.Description, joinTags(c.StackTags), c.RepoURL, c.LiveURL, c.HealthcheckURL, string(c.Status), c.LastLatencyMS, formatNullTime(c.LastCheckedAt), iconID, c.SortOrder, formatTime(now), formatTime(now), c.SEOTitle, c.SEODescription, c.OGImageID, noindex, c.Lang, c.TranslationGroup)
+
+	colNames := `slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex, lang, translation_group`
+	placeholders := `?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`
+	args := []any{
+		c.Slug, c.Name, c.Description, joinTags(c.StackTags), c.RepoURL, c.LiveURL, c.HealthcheckURL, string(c.Status), c.LastLatencyMS, formatNullTime(c.LastCheckedAt), iconID, c.SortOrder, formatTime(now), formatTime(now), c.SEOTitle, c.SEODescription, c.OGImageID, noindex, c.Lang, c.TranslationGroup,
+	}
+	if r.hasColumn(ctx, "author_id") && r.hasColumn(ctx, "publish_status") && r.hasColumn(ctx, "moderator_verified") {
+		colNames += `, author_id, publish_status, moderator_verified`
+		placeholders += `, ?, ?, ?`
+		var authVal any
+		if c.AuthorID > 0 {
+			authVal = c.AuthorID
+		}
+		verInt := 0
+		if c.ModeratorVerified {
+			verInt = 1
+		}
+		args = append(args, authVal, c.PublishStatus, verInt)
+	}
+
+	res, err := r.db.ExecContext(ctx, "INSERT INTO constructs ("+colNames+") VALUES ("+placeholders+")", args...)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -57,6 +104,9 @@ func (r *ConstructRepo) Update(ctx context.Context, c *domain.Construct) error {
 	if c.Status == "" {
 		c.Status = domain.ConstructStatusUnknown
 	}
+	if c.PublishStatus == "" {
+		c.PublishStatus = domain.PublishStatusPublished
+	}
 
 	var iconID sql.NullString
 	if c.IconMediaID != nil && *c.IconMediaID != "" {
@@ -67,11 +117,26 @@ func (r *ConstructRepo) Update(ctx context.Context, c *domain.Construct) error {
 	if c.NoIndex {
 		noindex = 1
 	}
-	res, err := r.db.ExecContext(ctx, `
-UPDATE constructs
-SET slug = ?, name = ?, description = ?, stack_tags = ?, repo_url = ?, live_url = ?, healthcheck_url = ?, status = ?, last_latency_ms = ?, last_checked_at = ?, icon_media_id = ?, sort_order = ?, updated_at = ?, seo_title = ?, seo_description = ?, og_image_id = ?, noindex = ?, lang = ?, translation_group = ?
-WHERE id = ?
-`, c.Slug, c.Name, c.Description, joinTags(c.StackTags), c.RepoURL, c.LiveURL, c.HealthcheckURL, string(c.Status), c.LastLatencyMS, formatNullTime(c.LastCheckedAt), iconID, c.SortOrder, formatTime(now), c.SEOTitle, c.SEODescription, c.OGImageID, noindex, c.Lang, c.TranslationGroup, c.ID)
+
+	setClause := `slug = ?, name = ?, description = ?, stack_tags = ?, repo_url = ?, live_url = ?, healthcheck_url = ?, status = ?, last_latency_ms = ?, last_checked_at = ?, icon_media_id = ?, sort_order = ?, updated_at = ?, seo_title = ?, seo_description = ?, og_image_id = ?, noindex = ?, lang = ?, translation_group = ?`
+	args := []any{
+		c.Slug, c.Name, c.Description, joinTags(c.StackTags), c.RepoURL, c.LiveURL, c.HealthcheckURL, string(c.Status), c.LastLatencyMS, formatNullTime(c.LastCheckedAt), iconID, c.SortOrder, formatTime(now), c.SEOTitle, c.SEODescription, c.OGImageID, noindex, c.Lang, c.TranslationGroup,
+	}
+	if r.hasColumn(ctx, "author_id") && r.hasColumn(ctx, "publish_status") && r.hasColumn(ctx, "moderator_verified") {
+		verInt := 0
+		if c.ModeratorVerified {
+			verInt = 1
+		}
+		if c.AuthorID > 0 {
+			setClause += `, author_id = ?`
+			args = append(args, c.AuthorID)
+		}
+		setClause += `, publish_status = ?, moderator_verified = ?`
+		args = append(args, c.PublishStatus, verInt)
+	}
+	args = append(args, c.ID)
+
+	res, err := r.db.ExecContext(ctx, "UPDATE constructs SET "+setClause+" WHERE id = ?", args...)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -101,27 +166,34 @@ func (r *ConstructRepo) Delete(ctx context.Context, id int64) error {
 }
 
 func (r *ConstructRepo) GetByID(ctx context.Context, id int64) (*domain.Construct, error) {
-	return r.scanConstruct(r.db.QueryRowContext(ctx, `
-SELECT id, slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex, lang, translation_group
-FROM constructs WHERE id = ?
-`, id))
+	cols, hasMod := r.selectColsSQL(ctx)
+	return r.scanConstructCols(r.db.QueryRowContext(ctx, "SELECT "+cols+" FROM constructs WHERE id = ?", id), hasMod)
 }
 
 func (r *ConstructRepo) GetBySlug(ctx context.Context, slug string) (*domain.Construct, error) {
-	return r.scanConstruct(r.db.QueryRowContext(ctx, `
-SELECT id, slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex, lang, translation_group
-FROM constructs WHERE slug = ?
-`, slug))
+	cols, hasMod := r.selectColsSQL(ctx)
+	return r.scanConstructCols(r.db.QueryRowContext(ctx, "SELECT "+cols+" FROM constructs WHERE slug = ?", slug), hasMod)
 }
 
-func (r *ConstructRepo) scanConstruct(row rowScanner) (*domain.Construct, error) {
+func (r *ConstructRepo) scanConstructCols(row rowScanner, hasMod bool) (*domain.Construct, error) {
 	var c domain.Construct
 	var stackRaw, status string
 	var iconID sql.NullString
 	var checkedRaw, createdRaw, updatedRaw any
-	var noindexInt int
+	var noindexInt, verifiedInt int
 
-	err := row.Scan(&c.ID, &c.Slug, &c.Name, &c.Description, &stackRaw, &c.RepoURL, &c.LiveURL, &c.HealthcheckURL, &status, &c.LastLatencyMS, &checkedRaw, &iconID, &c.SortOrder, &createdRaw, &updatedRaw, &c.SEOTitle, &c.SEODescription, &c.OGImageID, &noindexInt, &c.Lang, &c.TranslationGroup)
+	dest := []any{
+		&c.ID, &c.Slug, &c.Name, &c.Description, &stackRaw, &c.RepoURL, &c.LiveURL, &c.HealthcheckURL,
+		&status, &c.LastLatencyMS, &checkedRaw, &iconID, &c.SortOrder, &createdRaw, &updatedRaw,
+		&c.SEOTitle, &c.SEODescription, &c.OGImageID, &noindexInt, &c.Lang, &c.TranslationGroup,
+	}
+	if hasMod {
+		dest = append(dest, &c.AuthorID, &c.PublishStatus, &verifiedInt)
+	} else {
+		c.PublishStatus = domain.PublishStatusPublished
+	}
+
+	err := row.Scan(dest...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.ErrNotFound
 	}
@@ -129,6 +201,7 @@ func (r *ConstructRepo) scanConstruct(row rowScanner) (*domain.Construct, error)
 		return nil, mapSQLiteError(err)
 	}
 	c.NoIndex = noindexInt == 1
+	c.ModeratorVerified = verifiedInt == 1
 	c.StackTags = splitTags(stackRaw)
 	c.Status = domain.ConstructStatus(status)
 	if iconID.Valid {
@@ -147,12 +220,10 @@ func (r *ConstructRepo) scanConstruct(row rowScanner) (*domain.Construct, error)
 	return &c, nil
 }
 
-func (r *ConstructRepo) List(ctx context.Context) ([]domain.Construct, error) {
-	rows, err := r.db.QueryContext(ctx, `
-SELECT id, slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex, lang, translation_group
-FROM constructs
-ORDER BY sort_order ASC, id ASC
-`)
+func (r *ConstructRepo) listConstructs(ctx context.Context, where string, args ...any) ([]domain.Construct, error) {
+	cols, hasMod := r.selectColsSQL(ctx)
+	query := "SELECT " + cols + " FROM constructs " + where + " ORDER BY sort_order ASC, id ASC"
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, mapSQLiteError(err)
 	}
@@ -160,13 +231,31 @@ ORDER BY sort_order ASC, id ASC
 
 	var out []domain.Construct
 	for rows.Next() {
-		c, err := r.scanConstruct(rows)
+		c, err := r.scanConstructCols(rows, hasMod)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, *c)
 	}
 	return out, rows.Err()
+}
+
+func (r *ConstructRepo) List(ctx context.Context) ([]domain.Construct, error) {
+	return r.listConstructs(ctx, "")
+}
+
+func (r *ConstructRepo) ListPublic(ctx context.Context) ([]domain.Construct, error) {
+	if r.hasColumn(ctx, "publish_status") {
+		return r.listConstructs(ctx, "WHERE publish_status = 'published'")
+	}
+	return r.listConstructs(ctx, "")
+}
+
+func (r *ConstructRepo) ListByAuthor(ctx context.Context, authorID int64) ([]domain.Construct, error) {
+	if !r.hasColumn(ctx, "author_id") || authorID <= 0 {
+		return nil, nil
+	}
+	return r.listConstructs(ctx, "WHERE author_id = ?", authorID)
 }
 
 func (r *ConstructRepo) RecordHealthCheck(ctx context.Context, check *domain.ConstructHealthCheck) error {

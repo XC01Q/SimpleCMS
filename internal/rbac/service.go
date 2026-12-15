@@ -27,6 +27,7 @@ const (
 	PermProjectSubmit        = "project.submit"
 	PermProjectPublishDirect = "project.publish_direct"
 	PermCommentModerate      = "comment.moderate"
+	PermModerationReview     = "moderation.review"
 	PermUserManage           = "user.manage"
 	PermModuleManage         = "module.manage"
 	PermRoleManage           = "role.manage"

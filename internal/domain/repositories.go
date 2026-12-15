@@ -54,6 +54,8 @@ type ConstructRepository interface {
 	GetByID(ctx context.Context, id int64) (*Construct, error)
 	GetBySlug(ctx context.Context, slug string) (*Construct, error)
 	List(ctx context.Context) ([]Construct, error)
+	ListPublic(ctx context.Context) ([]Construct, error)
+	ListByAuthor(ctx context.Context, authorID int64) ([]Construct, error)
 	RecordHealthCheck(ctx context.Context, check *ConstructHealthCheck) error
 	ListHealthChecks(ctx context.Context, constructID int64, limit int) ([]ConstructHealthCheck, error)
 	PruneHealthChecks(ctx context.Context, olderThan time.Time) (int64, error)

@@ -7,19 +7,27 @@ import (
 
 // Typed domain event names emitted across modules via EventBus.
 const (
-	EventPostSubmitted          = "post.submitted"
-	EventPostPublished          = "post.published"
-	EventPostUpdated            = "post.updated"
-	EventPostDeleted            = "post.deleted"
-	EventConstructStatusChanged = "construct.status_changed"
-	EventCommentCreated         = "comment.created"
-	EventReactionAdded          = "reaction.added"
-	EventUserRegistered         = "user.registered"
-	EventUserDeleted            = "user.deleted"
-	EventRoleUpdated            = "role.updated"
-	EventModuleEnabled          = "module.enabled"
-	EventModuleDisabled         = "module.disabled"
-	EventPresetApplied          = "preset.applied"
+	EventPostSubmitted             = "post.submitted"
+	EventPostPublished             = "post.published"
+	EventPostUpdated               = "post.updated"
+	EventPostDeleted               = "post.deleted"
+	EventPostApproved              = "post.approved"
+	EventPostRejected              = "post.rejected"
+	EventPostChangesRequested      = "post.changes_requested"
+	EventProjectSubmitted          = "project.submitted"
+	EventProjectApproved           = "project.approved"
+	EventProjectRejected           = "project.rejected"
+	EventProjectChangesRequested   = "project.changes_requested"
+	EventReportCreated             = "report.created"
+	EventConstructStatusChanged    = "construct.status_changed"
+	EventCommentCreated            = "comment.created"
+	EventReactionAdded             = "reaction.added"
+	EventUserRegistered            = "user.registered"
+	EventUserDeleted               = "user.deleted"
+	EventRoleUpdated               = "role.updated"
+	EventModuleEnabled             = "module.enabled"
+	EventModuleDisabled            = "module.disabled"
+	EventPresetApplied             = "preset.applied"
 )
 
 // PostEventPayload carries metadata for datalog publication and lifecycle events.
@@ -80,6 +88,30 @@ type ModuleEventPayload struct {
 type PresetEventPayload struct {
 	Preset  string   `json:"preset"`
 	Enabled []string `json:"enabled"`
+}
+
+// ModerationEventPayload carries moderation review decision metadata for posts and projects.
+type ModerationEventPayload struct {
+	TargetType   string `json:"target_type"`
+	TargetID     int64  `json:"target_id"`
+	SubmissionID int64  `json:"submission_id"`
+	AuthorID     int64  `json:"author_id"`
+	ReviewerID   int64  `json:"reviewer_id"`
+	Status       string `json:"status"`
+	Comment      string `json:"comment,omitempty"`
+	Slug         string `json:"slug,omitempty"`
+	Title        string `json:"title,omitempty"`
+}
+
+// ReportEventPayload carries user complaint or third-party module report creation events (e.g. comments).
+type ReportEventPayload struct {
+	ReportID    int64  `json:"report_id"`
+	TargetType  string `json:"target_type"`
+	TargetID    int64  `json:"target_id"`
+	TargetLabel string `json:"target_label,omitempty"`
+	ReporterID  int64  `json:"reporter_id"`
+	ReasonCode  string `json:"reason_code"`
+	Details     string `json:"details,omitempty"`
 }
 
 // PublishTyped broadcasts a typed domain event to subscribers on eventType and the "domain" stream.

@@ -21,6 +21,37 @@ func NewPostRepo(db *DB) *PostRepo {
 	return &PostRepo{db: db.SQL()}
 }
 
+func (r *PostRepo) hasColumn(ctx context.Context, col string) bool {
+	rows, err := r.db.QueryContext(ctx, `PRAGMA table_info(posts)`)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if scanErr := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); scanErr == nil && name == col {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *PostRepo) selectColsSQL(ctx context.Context) (cols string, hasAuthor, hasMod bool) {
+	hasAuthor = r.hasColumn(ctx, "author_id")
+	hasMod = r.hasColumn(ctx, "moderation_status") && r.hasColumn(ctx, "moderator_verified")
+	cols = `id, slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at, seo_title, seo_description, canonical_url, og_image_id, noindex, lang, translation_group, excerpt`
+	if hasAuthor {
+		cols += `, COALESCE(author_id, 0)`
+	}
+	if hasMod {
+		cols += `, COALESCE(moderation_status, ''), COALESCE(moderator_verified, 0)`
+	}
+	return cols, hasAuthor, hasMod
+}
+
 func (r *PostRepo) Create(ctx context.Context, post *domain.Post) error {
 	now := time.Now().UTC()
 	if post.Status == "" {
@@ -36,10 +67,34 @@ func (r *PostRepo) Create(ctx context.Context, post *domain.Post) error {
 	if post.NoIndex {
 		noindex = 1
 	}
-	res, err := r.db.ExecContext(ctx, `
-INSERT INTO posts (slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at, seo_title, seo_description, canonical_url, og_image_id, noindex, lang, translation_group, excerpt)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-`, post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags), post.ReadingTimeMin, post.RevisionSHA, formatNullTime(post.PublishedAt), formatTime(now), formatTime(now), post.SEOTitle, post.SEODescription, post.CanonicalURL, post.OGImageID, noindex, post.Lang, post.TranslationGroup, post.Excerpt)
+	hasAuthor := r.hasColumn(ctx, "author_id")
+	hasMod := r.hasColumn(ctx, "moderation_status") && r.hasColumn(ctx, "moderator_verified")
+
+	var colNames = `slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at, seo_title, seo_description, canonical_url, og_image_id, noindex, lang, translation_group, excerpt`
+	var placeholders = `?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`
+	args := []any{
+		post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags), post.ReadingTimeMin, post.RevisionSHA, formatNullTime(post.PublishedAt), formatTime(now), formatTime(now), post.SEOTitle, post.SEODescription, post.CanonicalURL, post.OGImageID, noindex, post.Lang, post.TranslationGroup, post.Excerpt,
+	}
+	if hasAuthor {
+		colNames += `, author_id`
+		placeholders += `, ?`
+		if post.AuthorID > 0 {
+			args = append(args, post.AuthorID)
+		} else {
+			args = append(args, nil)
+		}
+	}
+	if hasMod {
+		colNames += `, moderation_status, moderator_verified`
+		placeholders += `, ?, ?`
+		verInt := 0
+		if post.ModeratorVerified {
+			verInt = 1
+		}
+		args = append(args, post.ModerationStatus, verInt)
+	}
+
+	res, err := r.db.ExecContext(ctx, "INSERT INTO posts ("+colNames+") VALUES ("+placeholders+")", args...)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -62,11 +117,28 @@ func (r *PostRepo) Update(ctx context.Context, post *domain.Post) error {
 	if post.NoIndex {
 		noindex = 1
 	}
-	res, err := r.db.ExecContext(ctx, `
-UPDATE posts
-SET slug = ?, title = ?, summary = ?, body_md = ?, body_html = ?, status = ?, tags = ?, reading_time_min = ?, revision_sha = ?, published_at = ?, updated_at = ?, seo_title = ?, seo_description = ?, canonical_url = ?, og_image_id = ?, noindex = ?, lang = ?, translation_group = ?, excerpt = ?
-WHERE id = ?
-`, post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags), post.ReadingTimeMin, post.RevisionSHA, formatNullTime(post.PublishedAt), formatTime(now), post.SEOTitle, post.SEODescription, post.CanonicalURL, post.OGImageID, noindex, post.Lang, post.TranslationGroup, post.Excerpt, post.ID)
+	hasAuthor := r.hasColumn(ctx, "author_id")
+	hasMod := r.hasColumn(ctx, "moderation_status") && r.hasColumn(ctx, "moderator_verified")
+
+	setClause := `slug = ?, title = ?, summary = ?, body_md = ?, body_html = ?, status = ?, tags = ?, reading_time_min = ?, revision_sha = ?, published_at = ?, updated_at = ?, seo_title = ?, seo_description = ?, canonical_url = ?, og_image_id = ?, noindex = ?, lang = ?, translation_group = ?, excerpt = ?`
+	args := []any{
+		post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags), post.ReadingTimeMin, post.RevisionSHA, formatNullTime(post.PublishedAt), formatTime(now), post.SEOTitle, post.SEODescription, post.CanonicalURL, post.OGImageID, noindex, post.Lang, post.TranslationGroup, post.Excerpt,
+	}
+	if hasAuthor && post.AuthorID > 0 {
+		setClause += `, author_id = ?`
+		args = append(args, post.AuthorID)
+	}
+	if hasMod {
+		verInt := 0
+		if post.ModeratorVerified {
+			verInt = 1
+		}
+		setClause += `, moderation_status = ?, moderator_verified = ?`
+		args = append(args, post.ModerationStatus, verInt)
+	}
+	args = append(args, post.ID)
+
+	res, err := r.db.ExecContext(ctx, "UPDATE posts SET "+setClause+" WHERE id = ?", args...)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -96,30 +168,38 @@ func (r *PostRepo) Delete(ctx context.Context, id int64) error {
 }
 
 func (r *PostRepo) GetByID(ctx context.Context, id int64) (*domain.Post, error) {
-	return r.scanPost(r.db.QueryRowContext(ctx, `
-SELECT id, slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at, seo_title, seo_description, canonical_url, og_image_id, noindex, lang, translation_group, excerpt
-FROM posts WHERE id = ?
-`, id))
+	cols, hasAuthor, hasMod := r.selectColsSQL(ctx)
+	return r.scanPostCols(r.db.QueryRowContext(ctx, "SELECT "+cols+" FROM posts WHERE id = ?", id), hasAuthor, hasMod)
 }
 
 func (r *PostRepo) GetBySlug(ctx context.Context, slug string) (*domain.Post, error) {
-	return r.scanPost(r.db.QueryRowContext(ctx, `
-SELECT id, slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at, seo_title, seo_description, canonical_url, og_image_id, noindex, lang, translation_group, excerpt
-FROM posts WHERE slug = ?
-`, slug))
+	cols, hasAuthor, hasMod := r.selectColsSQL(ctx)
+	return r.scanPostCols(r.db.QueryRowContext(ctx, "SELECT "+cols+" FROM posts WHERE slug = ?", slug), hasAuthor, hasMod)
 }
 
 type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-func (r *PostRepo) scanPost(row rowScanner) (*domain.Post, error) {
+func (r *PostRepo) scanPostCols(row rowScanner, hasAuthor, hasMod bool) (*domain.Post, error) {
 	var p domain.Post
 	var status, tagsRaw string
 	var pubRaw, createdRaw, updatedRaw any
-	var noindexInt int
+	var noindexInt, verifiedInt int
 
-	err := row.Scan(&p.ID, &p.Slug, &p.Title, &p.Summary, &p.BodyMD, &p.BodyHTML, &status, &tagsRaw, &p.ReadingTimeMin, &p.RevisionSHA, &pubRaw, &createdRaw, &updatedRaw, &p.SEOTitle, &p.SEODescription, &p.CanonicalURL, &p.OGImageID, &noindexInt, &p.Lang, &p.TranslationGroup, &p.Excerpt)
+	dest := []any{
+		&p.ID, &p.Slug, &p.Title, &p.Summary, &p.BodyMD, &p.BodyHTML, &status, &tagsRaw,
+		&p.ReadingTimeMin, &p.RevisionSHA, &pubRaw, &createdRaw, &updatedRaw,
+		&p.SEOTitle, &p.SEODescription, &p.CanonicalURL, &p.OGImageID, &noindexInt, &p.Lang, &p.TranslationGroup, &p.Excerpt,
+	}
+	if hasAuthor {
+		dest = append(dest, &p.AuthorID)
+	}
+	if hasMod {
+		dest = append(dest, &p.ModerationStatus, &verifiedInt)
+	}
+
+	err := row.Scan(dest...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.ErrNotFound
 	}
@@ -128,6 +208,7 @@ func (r *PostRepo) scanPost(row rowScanner) (*domain.Post, error) {
 	}
 
 	p.NoIndex = noindexInt == 1
+	p.ModeratorVerified = verifiedInt == 1
 	p.Status = domain.PostStatus(status)
 	p.Tags = splitTags(tagsRaw)
 	if p.PublishedAt, err = parseNullTime(pubRaw); err != nil {
@@ -143,14 +224,17 @@ func (r *PostRepo) scanPost(row rowScanner) (*domain.Post, error) {
 }
 
 func (r *PostRepo) List(ctx context.Context, filter domain.PostFilter) ([]domain.Post, error) {
-	query := `
-SELECT id, slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at, seo_title, seo_description, canonical_url, og_image_id, noindex, lang, translation_group, excerpt
-FROM posts WHERE 1=1`
+	cols, hasAuthor, hasMod := r.selectColsSQL(ctx)
+	query := "SELECT " + cols + " FROM posts WHERE 1=1"
 	var args []any
 
 	if filter.Status != "" {
 		query += " AND status = ?"
 		args = append(args, string(filter.Status))
+	}
+	if filter.AuthorID > 0 && hasAuthor {
+		query += " AND author_id = ?"
+		args = append(args, filter.AuthorID)
 	}
 	if lang := strings.TrimSpace(filter.Lang); lang != "" {
 		query += " AND LOWER(lang) = LOWER(?)"
@@ -188,7 +272,7 @@ FROM posts WHERE 1=1`
 
 	var posts []domain.Post
 	for rows.Next() {
-		p, err := r.scanPost(rows)
+		p, err := r.scanPostCols(rows, hasAuthor, hasMod)
 		if err != nil {
 			return nil, err
 		}
@@ -202,12 +286,9 @@ func (r *PostRepo) ListByTranslationGroup(ctx context.Context, group string) ([]
 	if g == "" {
 		return nil, nil
 	}
-	rows, err := r.db.QueryContext(ctx, `
-SELECT id, slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at, seo_title, seo_description, canonical_url, og_image_id, noindex, lang, translation_group, excerpt
-FROM posts
-WHERE translation_group = ? AND status = 'published'
-ORDER BY id ASC
-`, g)
+	cols, hasAuthor, hasMod := r.selectColsSQL(ctx)
+	rows, err := r.db.QueryContext(ctx,
+		"SELECT "+cols+" FROM posts WHERE translation_group = ? AND status = 'published' ORDER BY id ASC", g)
 	if err != nil {
 		return nil, mapSQLiteError(err)
 	}
@@ -215,7 +296,7 @@ ORDER BY id ASC
 
 	var posts []domain.Post
 	for rows.Next() {
-		p, err := r.scanPost(rows)
+		p, err := r.scanPostCols(rows, hasAuthor, hasMod)
 		if err != nil {
 			return nil, err
 		}

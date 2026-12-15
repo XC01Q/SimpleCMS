@@ -85,16 +85,22 @@ type Post struct {
 	Lang             string
 	TranslationGroup string
 	Excerpt          string
+
+	// Accounts & Moderation fields
+	AuthorID          int64
+	ModerationStatus  string
+	ModeratorVerified bool
 }
 
 // PostFilter specifies query constraints when listing datalog posts.
 type PostFilter struct {
-	Status PostStatus
-	Tag    string
-	Query  string
-	Lang   string
-	Limit  int
-	Offset int
+	Status   PostStatus
+	Tag      string
+	Query    string
+	Lang     string
+	AuthorID int64
+	Limit    int
+	Offset   int
 }
 
 // PostRevision stores an immutable snapshot of a post edit.
@@ -143,6 +149,11 @@ type Construct struct {
 	NoIndex          bool
 	Lang             string
 	TranslationGroup string
+
+	// Accounts & Moderation fields
+	AuthorID          int64
+	PublishStatus     string
+	ModeratorVerified bool
 }
 
 // ConstructHealthCheck records a single health probe sample for sparkline rendering.

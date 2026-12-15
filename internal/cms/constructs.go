@@ -91,6 +91,16 @@ func (s *ConstructService) List(ctx context.Context) ([]domain.Construct, error)
 	return s.repo.List(ctx)
 }
 
+// ListPublic returns only constructs approved/published for public visibility.
+func (s *ConstructService) ListPublic(ctx context.Context) ([]domain.Construct, error) {
+	return s.repo.ListPublic(ctx)
+}
+
+// ListByAuthor returns constructs owned by authorID.
+func (s *ConstructService) ListByAuthor(ctx context.Context, authorID int64) ([]domain.Construct, error) {
+	return s.repo.ListByAuthor(ctx, authorID)
+}
+
 func (s *ConstructService) ListHealthChecks(ctx context.Context, constructID int64, limit int) ([]domain.ConstructHealthCheck, error) {
 	return s.repo.ListHealthChecks(ctx, constructID, limit)
 }
@@ -162,9 +172,9 @@ func (s *ConstructService) ProbeConstruct(ctx context.Context, c *domain.Constru
 	return chk, nil
 }
 
-// ProbeAll probes all constructs that define a HealthcheckURL and prunes checks older than 7 days.
+// ProbeAll probes all published constructs that define a HealthcheckURL and prunes checks older than 7 days.
 func (s *ConstructService) ProbeAll(ctx context.Context) error {
-	list, err := s.repo.List(ctx)
+	list, err := s.repo.ListPublic(ctx)
 	if err != nil {
 		return err
 	}

@@ -232,6 +232,7 @@
   function handleVT(ev) {
     if (!ev.viewTransition) return;
     if (ev.viewTransition.ready) ev.viewTransition.ready.catch(function () {});
+    if (ev.viewTransition.updateCallbackDone) ev.viewTransition.updateCallbackDone.catch(function () {});
     if (ev.viewTransition.finished) ev.viewTransition.finished.catch(function () {});
     if (!animOn() || isAdmin() || document.hidden) {
       try { ev.viewTransition.skipTransition(); } catch (e) {}

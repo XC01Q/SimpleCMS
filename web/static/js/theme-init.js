@@ -50,4 +50,13 @@
   document.documentElement.setAttribute("data-anim", anim);
   document.documentElement.setAttribute("data-bg", bg);
   document.documentElement.setAttribute("data-bg-effective", effBg);
+  function silenceVT(ev) {
+    var vt = ev && ev.viewTransition;
+    if (!vt) return;
+    if (vt.ready && vt.ready.catch) vt.ready.catch(function () {});
+    if (vt.updateCallbackDone && vt.updateCallbackDone.catch) vt.updateCallbackDone.catch(function () {});
+    if (vt.finished && vt.finished.catch) vt.finished.catch(function () {});
+  }
+  window.addEventListener("pageswap", silenceVT);
+  window.addEventListener("pagereveal", silenceVT);
 })();

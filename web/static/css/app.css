@@ -205,8 +205,15 @@ body[data-admin="true"] .pcb-bg::after {
 
 .hud-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.45rem;
+}
+
+.hud-controls label,
+.hud-controls select,
+.hud-controls .btn {
+  white-space: nowrap;
 }
 
 .theme-select {

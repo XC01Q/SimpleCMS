@@ -19,6 +19,7 @@ func TestNoDirectRoleNameChecksBypassingCan(t *testing.T) {
 		filepath.Join("..", "modules"),
 		filepath.Join("..", "cms"),
 		filepath.Join("..", "accounts"),
+		filepath.Join("..", "moderation"),
 	}
 
 	fset := token.NewFileSet()

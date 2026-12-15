@@ -28,11 +28,13 @@ const (
 	EventModuleEnabled             = "module.enabled"
 	EventModuleDisabled            = "module.disabled"
 	EventPresetApplied             = "preset.applied"
+	EventNotificationCreated       = "notification.created"
 )
 
 // PostEventPayload carries metadata for datalog publication and lifecycle events.
 type PostEventPayload struct {
 	PostID   int64  `json:"post_id"`
+	AuthorID int64  `json:"author_id,omitempty"`
 	Slug     string `json:"slug"`
 	Title    string `json:"title"`
 	Lang     string `json:"lang"`
@@ -51,18 +53,42 @@ type ConstructEventPayload struct {
 
 // CommentEventPayload carries metadata for newly created comments (community modules).
 type CommentEventPayload struct {
-	CommentID int64  `json:"comment_id"`
-	PostID    int64  `json:"post_id"`
-	AuthorID  int64  `json:"author_id"`
-	Status    string `json:"status"`
+	CommentID      int64  `json:"comment_id"`
+	PostID         int64  `json:"post_id"`
+	TargetType     string `json:"target_type,omitempty"`
+	TargetID       int64  `json:"target_id,omitempty"`
+	ParentID       int64  `json:"parent_id,omitempty"`
+	ParentAuthorID int64  `json:"parent_author_id,omitempty"`
+	TargetAuthorID int64  `json:"target_author_id,omitempty"`
+	TargetSlug     string `json:"target_slug,omitempty"`
+	TargetTitle    string `json:"target_title,omitempty"`
+	AuthorID       int64  `json:"author_id"`
+	AuthorName     string `json:"author_name,omitempty"`
+	Status         string `json:"status"`
+	Excerpt        string `json:"excerpt,omitempty"`
 }
 
 // ReactionEventPayload carries metadata for added reactions (community modules).
 type ReactionEventPayload struct {
-	TargetType string `json:"target_type"`
-	TargetID   int64  `json:"target_id"`
-	Kind       string `json:"kind"`
-	ActorID    int64  `json:"actor_id"`
+	TargetType    string `json:"target_type"`
+	TargetID      int64  `json:"target_id"`
+	Kind          string `json:"kind"`
+	ActorID       int64  `json:"actor_id"`
+	ActorName     string `json:"actor_name,omitempty"`
+	TargetOwnerID int64  `json:"target_owner_id,omitempty"`
+	Delta         int    `json:"delta,omitempty"`
+	TargetTitle   string `json:"target_title,omitempty"`
+	TargetURL     string `json:"target_url,omitempty"`
+}
+
+// NotificationEventPayload broadcasts newly created user notifications for SSE badges (without secrets or PII).
+type NotificationEventPayload struct {
+	UserID         int64  `json:"user_id"`
+	NotificationID int64  `json:"notification_id"`
+	Kind           string `json:"kind"`
+	UnreadCount    int    `json:"unread_count"`
+	Title          string `json:"title"`
+	TargetURL      string `json:"target_url,omitempty"`
 }
 
 // UserEventPayload carries metadata for user account lifecycle events (without secrets or PII).

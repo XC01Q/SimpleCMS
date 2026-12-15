@@ -133,8 +133,42 @@ func (s *Service) PublicConfig(ctx context.Context, scope string) PublicConfig {
 	}
 }
 
+// HasKeys reports whether both Turnstile sitekey and secret are configured (env or DB).
+func (s *Service) HasKeys(ctx context.Context) bool {
+	if s == nil {
+		return false
+	}
+	siteKey, secret := s.effectiveKeys(ctx)
+	return siteKey != "" && secret != ""
+}
+
+// WidgetForGuest returns non-secret Turnstile widget config for guest comment forms when keys are configured.
+func (s *Service) WidgetForGuest(ctx context.Context) PublicConfig {
+	if s == nil {
+		return PublicConfig{}
+	}
+	siteKey, secret := s.effectiveKeys(ctx)
+	widget := WidgetManaged
+	if s.settings != nil {
+		if w, err := s.settings.Get(ctx, SettingWidgetMode); err == nil {
+			widget = NormalizeWidgetMode(w)
+		}
+	}
+	return PublicConfig{
+		Enabled:    siteKey != "" && secret != "",
+		Mode:       s.effectiveMode(ctx),
+		WidgetMode: widget,
+		SiteKey:    siteKey,
+	}
+}
+
 // IsAnyEnabled reports whether Turnstile is active for any endpoint (used for dynamic CSP).
 func (s *Service) IsAnyEnabled(ctx context.Context) bool {
+	if s.settings != nil {
+		if guestOn, err := s.settings.Get(ctx, "comments_guest_enabled"); err == nil && guestOn == "true" && s.HasKeys(ctx) {
+			return true
+		}
+	}
 	mode := s.effectiveMode(ctx)
 	if mode == ModeOff {
 		return false
@@ -415,7 +449,7 @@ func modeAllowsScope(mode, scope string) bool {
 	case ModeLogin:
 		return scope == "login" || scope == "register"
 	case ModeLoginCLISetup:
-		return scope == "login" || scope == "register" || scope == "cli" || scope == "setup"
+		return scope == "login" || scope == "register" || scope == "cli" || scope == "setup" || scope == "comment"
 	default:
 		return false
 	}

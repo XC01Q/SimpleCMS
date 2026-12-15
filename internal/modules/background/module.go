@@ -18,9 +18,10 @@ type UserGuard interface {
 	RequireUserCSRF(next http.Handler) http.Handler
 }
 
-// PortalHandler persists per-user background preferences for /me/background.
+// PortalHandler persists per-user background preferences and streams gated app-event FX cues.
 type PortalHandler interface {
 	HandleSaveUserPref(w http.ResponseWriter, r *http.Request)
+	HandleEventFXSSE(w http.ResponseWriter, r *http.Request)
 }
 
 // Deps supplies optional dependencies for user background preferences.
@@ -88,11 +89,24 @@ func (m *Module) Settings() []module.SettingDef {
 			Default:  "45",
 			LabelKey: "bg.set.rotate_interval",
 		},
+		{
+			Key:      "background_event_effects",
+			ModuleID: "background",
+			Type:     module.SettingSelect,
+			Default:  "on",
+			Options:  []string{"on", "off"},
+			LabelKey: "bg.set.event_effects",
+		},
 	}
 }
 
 func (m *Module) Routes(r module.Router) {
-	if m.deps.UserGuard == nil || m.deps.Handler == nil {
+	if m.deps.Handler == nil {
+		return
+	}
+	sseLimiter := auth.NewRateLimiter(1.0, 20)
+	r.Handle("GET /api/sse/bg-events", sseLimiter.Middleware(http.HandlerFunc(m.deps.Handler.HandleEventFXSSE)))
+	if m.deps.UserGuard == nil {
 		return
 	}
 	limiter := auth.NewRateLimiter(1.0, 20)

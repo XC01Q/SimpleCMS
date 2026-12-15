@@ -105,7 +105,7 @@ type Module interface {
 - [seo](modules/seo.md) — Meta-Tags, JSON-LD, 1200x630-OG-Karten, Sitemaps, Feeds, Weiterleitungen, 404-Monitor, IndexNow
 - [cloudflare](modules/cloudflare.md) — Cloudflare-API Plan/Apply-Assistent, Turnstile, Cache-Purge und CIDR-Abgleich
 - [i18n](modules/i18n.md) — 7-Sprachen-System, Sprachwechsler und `/{lang}/...`-Routen
-- [background](modules/background.md) — Modularer WebGL2-Mathe-Hintergrund per Lazy Loading (4 Szenen, Canvas-2D/Static-Fallback, PNG-Export) | [BACKGROUNDS.md](BACKGROUNDS.md)
+- [background](modules/background.md) — Modularer WebGL2-Mathe-Hintergrund per Lazy Loading (14 Szenen, Event-Effekte, Canvas-2D/Static-Fallback, PNG-Export) | [BACKGROUNDS.md](BACKGROUNDS.md)
 - [rbac](modules/rbac.md) — Multi-Rollen-RBAC (`can`) und Schutz vor Selbst-Aussperrung
 - [accounts](modules/accounts.md) — Registrierung, getrennte Sitzungen, `/me`-Portal, Recovery-Codes und SMTP-Relay
 - [moderation](modules/moderation.md) — Moderations-Warteschlange, `/me`-Autorenbereich, Auto-Checks, Meldungen & Rollbacks

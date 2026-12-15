@@ -377,6 +377,8 @@ type SiteContext struct {
 	DefaultBgScene     string
 	AllowedBgScenes    string
 	BgRotateInterval   string
+	BgEventEffects     string
+	BgEnabledFXModules string
 	BackgroundScenes   []string
 	UserBgMode         string
 	UserBgScene        string
@@ -570,6 +572,10 @@ func LoadSiteContextForRequest(
 	if sc.BgRotateInterval == "" {
 		sc.BgRotateInterval = "45"
 	}
+	sc.BgEventEffects = "on"
+	if strings.EqualFold(strings.TrimSpace(all["background_event_effects"]), "off") {
+		sc.BgEventEffects = "off"
+	}
 
 	if mediaRepo != nil {
 		if avatarID := all["owner_avatar_id"]; avatarID != "" {
@@ -632,7 +638,24 @@ func ApplyModuleChecker(sc *SiteContext, check func(string) bool) {
 	sc.ShowVerifiedBadge = sc.ShowVerifiedBadge && sc.ModModeration
 	if !sc.ModBackground {
 		sc.DefaultBackground = "off"
+		sc.BgEventEffects = "off"
+		sc.BgEnabledFXModules = ""
+		return
 	}
+	var fxMods []string
+	if sc.ModComments {
+		fxMods = append(fxMods, "comments")
+	}
+	if sc.ModReactions {
+		fxMods = append(fxMods, "reactions")
+	}
+	if sc.ModNotifications {
+		fxMods = append(fxMods, "notifications")
+	}
+	if sc.ModModeration {
+		fxMods = append(fxMods, "moderation")
+	}
+	sc.BgEnabledFXModules = strings.Join(fxMods, ",")
 }
 
 // ConstructCard bundles a Construct with its resolved icon URL and latency sparkline values.

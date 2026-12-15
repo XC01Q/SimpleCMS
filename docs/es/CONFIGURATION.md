@@ -47,7 +47,7 @@ Configurados en `/setup` y editables luego en `<ADMIN_PATH>/settings`:
 
 - **Identidad del nodo:** título, subtítulo, dominio, idioma predeterminado (`en`, `ru`, `fr`, `es`, `de`, `uk`, `ja`).
 - **Perfil del propietario:** nombre/alias, stack, biografía, avatar (con filtro 1-bit Floyd-Steinberg opcional) y banner.
-- **Apariencia predeterminada:** tema (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), motor de fondo WebGL2 (`default_background`: `scene`, `rotate`, `static`, `off`; `background_default_scene`; `background_allowed_scenes`; `background_rotate_interval_sec`) y animaciones.
+- **Apariencia predeterminada:** tema (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), motor de fondo WebGL2 (`default_background`: `scene`, `rotate`, `static`, `off`; `background_default_scene`; `background_allowed_scenes`; `background_rotate_interval_sec`; `background_event_effects`) y animaciones.
 - **Módulos:** interruptores independientes para `DATALOGS`, `CONSTRUCTS`, terminal `CLI`, `TELEMETRY` y `ANALYTICS` sin cookies.
 - **SEO y OPSEC:** visibilidad de `meta generator`, plantilla de título, meta descripción/OG por defecto, códigos de verificación, `index_site`, `llms_txt_enabled`, `security_contact` e `indexnow_key`.
 

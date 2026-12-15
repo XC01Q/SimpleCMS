@@ -47,7 +47,7 @@ SimpleCMS はインフラ構成を環境変数（Docker Compose の `.env` ま�
 
 - **ノード情報：** サイト名、サブタイトル、ドメイン、既定言語（`en`、`ru`、`fr`、`es`、`de`、`uk`、`ja`）。
 - **所有者プロフィール：** 名前/ハンドル、ロール/技術スタック、自己紹介、アバター（1-bit ディザ Floyd-Steinberg 対応）、バナー画像。
-- **外観の既定値：** テーマ（`gnome-dark`、`blueprint-cyan`、`gits-phosphor`、`dedsec-crimson`、`night-city`）、WebGL2 バックグラウンドエンジン（`default_background`：`scene`・`rotate`・`static`・`off`、`background_default_scene`、`background_allowed_scenes`、`background_rotate_interval_sec`）、アニメーション設定。
+- **外観の既定値：** テーマ（`gnome-dark`、`blueprint-cyan`、`gits-phosphor`、`dedsec-crimson`、`night-city`）、WebGL2 バックグラウンドエンジン（`default_background`：`scene`・`rotate`・`static`・`off`、`background_default_scene`、`background_allowed_scenes`、`background_rotate_interval_sec`、`background_event_effects`）、アニメーション設定。
 - **モジュール：** `DATALOGS`、`CONSTRUCTS`、端末 `CLI`、HUD `TELEMETRY`、Cookie 不要 `ANALYTICS` の有効/無効。
 - **SEO と OPSEC：** `meta generator` 表示、タイトルテンプレート、既定説明文/OG 画像、認証コード、`index_site`、`llms_txt_enabled`、`security_contact`、`indexnow_key`。
 

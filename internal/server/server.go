@@ -511,6 +511,16 @@ func (s *Server) registerRoutes() {
 	if s.db != nil {
 		s.bgPrefsRepo = sqlite.NewBackgroundRepo(s.db)
 		s.bgH = handler.NewBackgroundHandler(s.renderer, s.bgPrefsRepo, s.settingsRepo)
+		s.bgH.SetEventBus(s.bus)
+		if s.accountsSvc != nil {
+			s.bgH.SetUserAuthenticator(func(req *http.Request) (*domain.UserSession, *domain.User) {
+				sess, u, err := s.accountsSvc.Authenticate(req)
+				if err != nil {
+					return nil, nil
+				}
+				return sess, u
+			})
+		}
 		publicH.SetBackgroundPrefs(s.bgPrefsRepo)
 	}
 

@@ -34,6 +34,7 @@ HTML-шаблон підключає лише легкий завантажув�
 2. Ланцюжок рендеру деградує як `webgl2 -> canvas2d -> static -> off` із коректною обробкою `webglcontextlost`/`webglcontextrestored` без витоків.
 3. Частота кадрів обмежена 60 FPS на десктопі (`30 FPS` на мобільних), DPR обмежено (`<= 1.5` або `<= 1.0`), пауза при `document.hidden`/`blur`/`IntersectionObserver`, адаптивне зменшення щільності.
 4. В адмінці клас `.bg-quiet` приглушує фон для збереження контрасту (`WCAG AA`).
+5. **Рекомендації щодо продуктивності:** геометричні й атракторні сцени (`pcb-growth`, `rose-spirograph`, `lorenz`, `aizawa`, `clifford-attractor`, `de-jong`, `torus-knot`, `superformula`, `lissajous-ribbons`, `calabi-yau`, `flow-field`) дають мінімальне навантаження на піксельний конвеєр; повноекранні фрагментні шейдери (`domain-coloring`, `mandelbrot-julia`, `wave-interference`) масштабують DPR та якість автоматично.
 
 ## 3. Вбудовані математичні сцени
 
@@ -66,6 +67,7 @@ HTML-шаблон підключає лише легкий завантажув�
 ```
 
 - **Реакція на введення:** реагує на курсор, прокрутку, клік і натискання клавіш поза `<input>`/`<textarea>`/`[contenteditable]`.
+- **Ефекти подій застосунку (`effects.js` і `GET /api/sse/bg-events`):** опційно реагують на ввімкнені модулі (`comments` — м'який спалах, `reactions` — сплеск кольору, `notifications` — пульс у куті лише для поточного отримувача, `moderation` — відмітка публікації, помилки форм — легке тремтіння). Приглушені в адмінці, вимикаються при `prefers-reduced-motion: reduce`, у HUD або через `background_event_effects`.
 - **CLI та профіль:** команди `bg status`, `bg scene <id>`, `bg mode <mode>`, `bg preset <id>`, `bg seed <seed>` та збереження через `POST /me/background` при активному `accounts`.
 
 ## 5. Як додати власну сцену

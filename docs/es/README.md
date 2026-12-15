@@ -26,7 +26,7 @@
 8. [Referencia de EventBus tipado](EVENTS.md) — catálogo de eventos, estructuras, emisores y suscriptores
 9. [Modelo de seguridad](SECURITY.md) — doble aislamiento de sesiones, RBAC `Can(...)`, bóveda y OPSEC SMTP
 10. [Cuentas y moderación](ACCOUNTS.md) — roles, cómo ser autor, cola de revisión, reportes y reversiones
-11. [Motor de fondos y escenas](BACKGROUNDS.md) — núcleo WebGL2 diferido, 4 escenas, exportación PNG y escenas propias
+11. [Motor de fondos y escenas](BACKGROUNDS.md) — núcleo WebGL2 diferido, 14 escenas, efectos de eventos, exportación PNG y escenas propias
 
 ## Estructura del repositorio y pruebas locales
 

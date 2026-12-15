@@ -34,6 +34,7 @@ Respaldo y límites adaptativos:
 2. Cadena de degradación `webgl2 -> canvas2d -> static -> off` con manejo seguro de `webglcontextlost`/`webglcontextrestored`.
 3. Límite de 60 FPS en escritorio (`30 FPS` en móvil), DPR limitado (`<= 1.5` o `<= 1.0`), pausa con `document.hidden`/`blur`/`IntersectionObserver`, y reducción de densidad ante caídas de FPS.
 4. En la administración la clase `.bg-quiet` atenúa el fondo para mantener contraste `WCAG AA`.
+5. **Recomendaciones de rendimiento:** las escenas de geometría y atractores (`pcb-growth`, `rose-spirograph`, `lorenz`, `aizawa`, `clifford-attractor`, `de-jong`, `torus-knot`, `superformula`, `lissajous-ribbons`, `calabi-yau`, `flow-field`) consumen menos fillrate; los shaders de pantalla completa (`domain-coloring`, `mandelbrot-julia`, `wave-interference`) escalan su densidad automáticamente mediante el control adaptativo de DPR.
 
 ## 3. Escenas matemáticas integradas
 
@@ -66,6 +67,7 @@ Cada escena en `web/static/js/bg/scenes/` ofrece 3 preajustes en `scenes.json`:
 ```
 
 - **Entrada interactiva:** reacciona al puntero, scroll, clics e impulsos de teclado fuera de `<input>`/`<textarea>`/`[contenteditable]`.
+- **Efectos de eventos (`effects.js` y `GET /api/sse/bg-events`):** aplican señales breves para módulos activos (`comments`, `reactions`, `notifications` solo al destinatario autenticado, `moderation` y micro-vibración en errores de formulario). Atenuados en administración, desactivados con `prefers-reduced-motion: reduce` y configurables en el HUD o con `background_event_effects`.
 - **CLI y perfil:** ejecute `bg status`, `bg scene <id>`, `bg mode <mode>`, `bg preset <id>` o `bg seed <seed>`, y guarde en `POST /me/background` cuando `accounts` esté activo.
 
 ## 5. Cómo añadir una escena personalizada

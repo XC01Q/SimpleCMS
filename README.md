@@ -5,7 +5,7 @@
 [![CI](https://github.com/XC01Q/SimpleCMS/actions/workflows/ci.yml/badge.svg)](https://github.com/XC01Q/SimpleCMS/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A single-binary, zero-bloat Go CMS (`net/http`, pure-Go SQLite WAL, `html/template` + HTMX) featuring a Cyber-GNOME terminal HUD, 5 switchable themes, lazy-loaded WebGL2 mathematical background engine (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`) with Canvas 2D/static fallbacks, 7-language UI (`en`, `ru`, `fr`, `es`, `de`, `uk`, `ja`), built-in SEO toolkit, privacy-first analytics, and hardened Cloudflare Tunnel / Proxy integration.
+A single-binary, zero-bloat Go CMS (`net/http`, pure-Go SQLite WAL, `html/template` + HTMX) featuring a Cyber-GNOME terminal HUD, 5 switchable themes, lazy-loaded WebGL2 mathematical background engine (14 procedural scenes, Canvas 2D/static fallbacks, and app-event FX), 7-language UI (`en`, `ru`, `fr`, `es`, `de`, `uk`, `ja`), built-in SEO toolkit, privacy-first analytics, and hardened Cloudflare Tunnel / Proxy integration.
 
 <!-- Screenshot placeholder: Cyber-GNOME Desktop & Blueprint Themes (docs/screenshots/hero-themes.png) -->
 <!-- Screenshot placeholder: Admin SysConsole, SEO Audit & Cloudflare Wizard (docs/screenshots/admin-console.png) -->
@@ -34,7 +34,7 @@ Open `http://127.0.0.1:8080/setup`, complete the first-run wizard (the `/setup` 
 
 - [Overview & Architecture](docs/en/README.md) — features, stack, UI controls, backup & telemetry summary
 - [Module System & Presets](docs/en/MODULES.md) — modular architecture, presets (`minimal`/`blog`/`community`/`full`), EventBus, and developer guide
-- [Background Engine & Math Scenes](docs/en/BACKGROUNDS.md) — lazy-loaded WebGL2 core, 4 procedural scenes, HUD/PNG export, and custom scene guide
+- [Background Engine & Math Scenes](docs/en/BACKGROUNDS.md) — lazy-loaded WebGL2 core, 14 procedural scenes, event FX, HUD/PNG export, and custom scene guide
 - [Typed EventBus Reference](docs/en/EVENTS.md) — domain event catalog, payloads, publishers, and subscribers
 - [Security & Session Model](docs/en/SECURITY.md) — dual session cookies, RBAC `Can(...)`, Vault encryption, rate limits, and external SMTP OPSEC
 - [Accounts & Moderation Guide](docs/en/ACCOUNTS.md) — roles, becoming an author, queue review, complaints, and rollbacks

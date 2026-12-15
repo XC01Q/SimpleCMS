@@ -105,7 +105,7 @@ type Module interface {
 - [seo](modules/seo.md) — Balises meta, JSON-LD, cartes OG 1200x630, sitemaps, flux, redirections, moniteur 404, IndexNow
 - [cloudflare](modules/cloudflare.md) — Assistant API Plan/Apply Cloudflare, Turnstile, purge de cache, synchronisation CIDR
 - [i18n](modules/i18n.md) — Moteur 7 langues, sélecteur de locale et routes `/{lang}/...`
-- [background](modules/background.md) — Moteur mathématique WebGL2 à chargement paresseux (4 scènes, repli Canvas 2D/statique, export PNG) | [BACKGROUNDS.md](BACKGROUNDS.md)
+- [background](modules/background.md) — Moteur mathématique WebGL2 à chargement paresseux (14 scènes, effets d'événements, repli Canvas 2D/statique, export PNG) | [BACKGROUNDS.md](BACKGROUNDS.md)
 - [rbac](modules/rbac.md) — Permissions multi-rôles (`can`) et protection anti-verrouillage
 - [accounts](modules/accounts.md) — Inscription, sessions séparées, portail `/me`, récupération et relais SMTP
 - [moderation](modules/moderation.md) — File de modération, espace `/me`, contrôles automatiques, signalements et annulations

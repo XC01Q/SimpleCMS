@@ -34,6 +34,7 @@ Runtime fallback and adaptive performance guardrails:
 2. Renderer chain degrades automatically: `webgl2 -> canvas2d -> static -> off`, handling `webglcontextlost` and `webglcontextrestored` without leaks.
 3. Frame timing caps at 60 FPS on desktop (`30 FPS` on touch/mobile), clamps DPR (`<= 1.5`, or `<= 1.0` on lower cores), pauses via `document.hidden` / `blur` / `IntersectionObserver`, and reduces geometry density when frame time exceeds budget.
 4. Admin routes apply `.bg-quiet` CSS opacity attenuation to protect text contrast (`WCAG AA`).
+5. **Performance recommendations:** geometry/attractor scenes (`pcb-growth`, `rose-spirograph`, `lorenz`, `aizawa`, `clifford-attractor`, `de-jong`, `torus-knot`, `superformula`, `lissajous-ribbons`, `calabi-yau`, `flow-field`) are lightest on fillrate; fullscreen fragment-shader scenes (`domain-coloring`, `mandelbrot-julia`, `wave-interference`) use higher per-pixel ALU and automatically scale resolution via adaptive DPR/quality guardrails.
 
 ## 3. Built-In Mathematical Scenes
 
@@ -66,6 +67,7 @@ Each built-in scene lives in `web/static/js/bg/scenes/` and ships 3 selectable p
 ```
 
 - **Live Input Hub:** responds to pointer coordinates, scroll speed, click ripples, and typing bursts outside `<input>`/`<textarea>`/`[contenteditable]` editors.
+- **Application Event Effects (`effects.js` & `GET /api/sse/bg-events`):** optionally bridges enabled modules (`comments` flash, `reactions` color burst, `notifications` corner pulse targeted strictly to the authenticated recipient, `moderation` publish shimmer, and form validation micro-shake). Automatically attenuates on admin routes, skips disabled modules cleanly without errors, disables under `prefers-reduced-motion: reduce`, and toggles via HUD or `background_event_effects`.
 - **CLI & Profile Persistence:** run `bg status`, `bg scene <id>`, `bg mode <mode>`, `bg preset <id>`, or `bg seed <seed>` in the terminal HUD, or save preferences server-side via `POST /me/background` when `accounts` is enabled.
 
 ## 5. How to Add a Custom Scene

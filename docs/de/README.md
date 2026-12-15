@@ -26,7 +26,7 @@
 8. [Typisierter EventBus](EVENTS.md) — Event-Katalog, Payloads, Sender und Subscriber
 9. [Sicherheitsmodell](SECURITY.md) — Sitzungstrennung, RBAC `Can(...)`, Vault und externes SMTP-OPSEC
 10. [Konten und Moderation](ACCOUNTS.md) — Rollen, Autor werden, Warteschlange, Meldungen & Rücknahmen
-11. [Hintergrund-Engine & Szenen](BACKGROUNDS.md) — Lazy-WebGL2-Kern, 4 Szenen, PNG-Export und eigene Szenen
+11. [Hintergrund-Engine & Szenen](BACKGROUNDS.md) — Lazy-WebGL2-Kern, 14 Szenen, App-Event-Effekte, PNG-Export und eigene Szenen
 
 ## Repository-Struktur und lokale Prüfungen
 

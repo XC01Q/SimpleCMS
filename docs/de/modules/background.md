@@ -2,12 +2,12 @@
 
 # `background` — Mathematische WebGL2-Hintergrund-Engine
 
-Stellt die per Lazy Loading geladene WebGL2-Hintergrund-Engine (`web/static/js/background.js` + `web/static/js/bg/core.js` + 4 Szenen), Canvas-2D-Fallback, statischen CSS-Hintergrund, HUD-Panel, PNG-Export und Profilspeicherung unter `/me/background` bereit (`v2.0.0`).
+Stellt die per Lazy Loading geladene WebGL2-Hintergrund-Engine (`web/static/js/background.js` + `web/static/js/bg/core.js` + 14 Szenen), Canvas-2D-Fallback, statischen CSS-Hintergrund, HUD-Panel, PNG-Export, Event-Effekte (`effects.js`) und Profilspeicherung unter `/me/background` bereit (`v2.0.0`).
 
 ## 1. Funktionen
 
 - Liefert `web/static/js/background.js` (`<= 4 KB`) sowie die Module unter `web/static/js/bg/` (`core.js <= 10 KB`, `scenes/*.js <= 6 KB`, `scenes.json`, `input.js`, `math.js`, `post.js`, `panel.js`) nur im Modus `scene` oder `rotate`.
-- Rendert 4 prozedurale mathematische Szenen (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`), synchronisiert mit allen 5 Farbthemen und der Fallback-Kette `webgl2 -> canvas2d -> static -> off`.
+- Rendert 14 prozedurale mathematische Szenen (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`, `torus-knot`, `superformula`, `lissajous-ribbons`, `domain-coloring`, `mandelbrot-julia`, `wave-interference`, `rose-spirograph`, `de-jong`, `aizawa`, `pcb-growth`), synchronisiert mit allen 5 Farbthemen, Fallback-Kette `webgl2 -> canvas2d -> static -> off` und Event-Signalen (`effects.js`).
 - Bietet das HUD-Popover `[BG]` (`panel.js`), URL-Hash-Sharing (`#bg=<scene>:<seed>[:<preset>]`), `1080p`/`1440p`/`4K`-PNG-Export und Speicherung über `POST /me/background`, sofern `accounts` aktiv ist.
 
 ## 2. Zielgruppe
@@ -31,6 +31,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | `background_default_scene` | `calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field` | `calabi-yau` | Standard-Mathematikszene |
 | `background_allowed_scenes` | Kommagetrennte Szenen-IDs oder `*` | `calabi-yau,clifford-attractor,lorenz,flow-field` | Im HUD & bei Rotation erlaubte Szenen |
 | `background_rotate_interval_sec` | `10`–`3600` | `120` | Rotationsintervall in Sekunden (`rotate`) |
+| `background_event_effects` | `on`, `off` | `on` | Visuelle Signale für App-Ereignisse & Formulare |
 
 ## 5. Umgebungsvariablen
 
@@ -50,6 +51,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | :--- | :--- | :--- | :--- |
 | `GET` | `/static/js/background.js` | Öffentliche statische Datei | Einheitliches `404 Not Found` |
 | `GET` | `/static/js/bg/*` | Statische Module (Lazy-Load in `scene`/`rotate`) | Einheitliches `404 Not Found` |
+| `GET` | `/api/sse/bg-events` | Öffentlich / angemeldet (`notifications` pro Nutzer) | Einheitliches `404 Not Found` |
 | `POST` | `/me/background` | Authentifizierter Nutzer (`accounts`) + CSRF | Einheitliches `404 Not Found` |
 
 ## 8. Datenschutz und IP

@@ -358,6 +358,7 @@ func ForJS(lang string) map[string]string {
 		"bg.label.bloom",
 		"bg.label.autorotate",
 		"bg.label.accel",
+		"bg.label.event_effects",
 		"bg.btn.random",
 		"bg.btn.share",
 		"bg.btn.copied",

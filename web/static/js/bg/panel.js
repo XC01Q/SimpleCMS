@@ -129,6 +129,13 @@ export async function togglePanel(anchorBtn, bgAPI) {
   };
   mkChk("bg.label.bloom", st.bloom, (e, v) => e.updateState({ bloom: v }));
   mkChk("bg.label.autorotate", st.autoRotate, (e, v) => e.updateState({ autoRotate: v }));
+  if (typeof bgAPI.getEffectsEnabled === "function") {
+    const fxInp = el("input", ""); fxInp.type = "checkbox"; fxInp.checked = !!bgAPI.getEffectsEnabled();
+    fxInp.addEventListener("change", () => bgAPI.setEventEffects?.(fxInp.checked));
+    const fxRow = el("label", "check-row");
+    fxRow.appendChild(fxInp); fxRow.appendChild(document.createTextNode(" " + tr("bg.label.event_effects", "Event effects")));
+    body.appendChild(fxRow);
+  }
   if ("ontouchstart" in window || navigator.maxTouchPoints > 0) {
     mkChk("bg.label.accel", st.accelerometer, (e, v) => e.setAccelerometer(v));
   }

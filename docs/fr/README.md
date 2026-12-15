@@ -26,7 +26,7 @@
 8. [Référence EventBus typé](EVENTS.md) — catalogue des événements, payloads, émetteurs et abonnés
 9. [Modèle de sécurité](SECURITY.md) — double isolation des sessions, RBAC `Can(...)`, coffre et OPSEC SMTP
 10. [Comptes et modération](ACCOUNTS.md) — rôles, devenir auteur, file d'attente, signalements et annulations
-11. [Moteur d'arrière-plan & scènes](BACKGROUNDS.md) — cœur WebGL2 paresseux, 4 scènes, export PNG et création de scène
+11. [Moteur d'arrière-plan & scènes](BACKGROUNDS.md) — cœur WebGL2 paresseux, 14 scènes, effets d'événements, export PNG et création de scène
 
 ## Architecture du dépôt et vérifications locales
 

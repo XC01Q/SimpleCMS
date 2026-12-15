@@ -1268,6 +1268,46 @@ body[data-admin="true"] .pcb-bg::after {
   gap: 0.35rem;
 }
 
+@keyframes bgFxFlash {
+  0%, 100% { box-shadow: none; }
+  35% { box-shadow: 0 0 0 2px var(--accent), 0 0 18px color-mix(in srgb, var(--accent) 40%, transparent); }
+}
+@keyframes bgFxBurst {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.06); box-shadow: 0 0 14px color-mix(in srgb, var(--success) 45%, transparent); }
+  100% { transform: scale(1); }
+}
+@keyframes bgFxCorner {
+  0%, 100% { box-shadow: none; }
+  40% { box-shadow: 0 0 14px var(--warn, #ff7800); }
+}
+@keyframes bgFxShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  50% { transform: translateX(3px); }
+  75% { transform: translateX(-2px); }
+}
+
+.bg-fx-flash { animation: bgFxFlash 0.6s ease-out; }
+.bg-fx-burst { animation: bgFxBurst 0.45s ease-out; }
+.bg-fx-corner { animation: bgFxCorner 0.6s ease-out; }
+.bg-fx-ok { animation: bgFxFlash 0.55s ease-out; }
+.bg-fx-shake { animation: bgFxShake 0.24s ease-in-out; }
+
+body[data-admin="true"] .bg-fx-flash,
+body[data-admin="true"] .bg-fx-burst,
+body[data-admin="true"] .bg-fx-corner,
+body[data-admin="true"] .bg-fx-ok {
+  animation-duration: 0.35s;
+  opacity: 0.88;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-fx-flash, .bg-fx-burst, .bg-fx-corner, .bg-fx-ok, .bg-fx-shake {
+    animation: none !important;
+  }
+}
+
 
 
 

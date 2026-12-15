@@ -47,7 +47,7 @@ Configured in `/setup` and editable at runtime in `<ADMIN_PATH>/settings`:
 
 - **Node identity:** site title, subtitle, domain, default language (`en`, `ru`, `fr`, `es`, `de`, `uk`, `ja`).
 - **Owner profile:** name/handle, role/stack, bio, avatar (with optional Floyd-Steinberg 1-bit dither conversion), and banner image.
-- **Visual defaults:** default theme (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), WebGL2 background engine (`default_background`: `scene`, `rotate`, `static`, `off`; `background_default_scene`; `background_allowed_scenes`; `background_rotate_interval_sec`), and reduced-motion/animation default.
+- **Visual defaults:** default theme (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), WebGL2 background engine (`default_background`: `scene`, `rotate`, `static`, `off`; `background_default_scene`; `background_allowed_scenes`; `background_rotate_interval_sec`; `background_event_effects`), and reduced-motion/animation default.
 - **Modules:** toggles for `DATALOGS`, `CONSTRUCTS`, terminal `CLI`, HUD `TELEMETRY`, and cookie-free `ANALYTICS`.
 - **SEO & OPSEC:** `meta generator` toggle, title template, default meta description/OG image, verification tokens, `index_site`, `llms_txt_enabled`, `security_contact`, and `indexnow_key`.
 

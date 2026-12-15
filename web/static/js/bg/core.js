@@ -17,7 +17,7 @@ export function createEngine(opts = {}) {
   let pal = readPal(), pPal = pal, bl = 1;
   const mob = !!nav && (/Mobi|Android|iPhone|iPad/i.test(nav.userAgent || "") || !win?.matchMedia?.("(pointer: fine) and (min-width: 900px)").matches);
   const st = initEngineState(opts, doc, cv);
-  const inp = { px: 0, py: 0, active: false, scrollY: 0, scrollDelta: 0, pulse: 0, pulseX: 0, pulseY: 0, keyPulse: 0, ax: 0, ay: 0, mood: 1, hiddenView: false };
+  const inp = { px: 0, py: 0, active: false, scrollY: 0, scrollDelta: 0, pulse: 0, pulseX: 0, pulseY: 0, keyPulse: 0, shake: 0, ax: 0, ay: 0, mood: 1, hiddenView: false };
   const tr = (k, o) => { if (o) objs.set(o, k); return o; };
   const del = o => {
     if (!o || !gl) return; const k = objs.get(o); objs.delete(o);
@@ -64,7 +64,7 @@ export function createEngine(opts = {}) {
     if ((em !== "scene" && em !== "rotate") || doc?.hidden || (doc?.hasFocus && !doc.hasFocus())) return;
     if (last && ts - last < (mob ? 33.3 : 16.2)) { raf = requestAnimationFrame(frame); return; }
     const dt = last ? Math.min(.1, (ts - last) / 1000) : .016; last = ts; sim += dt * st.speed * (st.quiet ? .38 : inp.mood);
-    inp.pulse = Math.max(0, inp.pulse - dt * 1.4); inp.keyPulse = Math.max(0, inp.keyPulse - dt * 2.5); inp.scrollDelta *= .85; if (bl < 1) bl = Math.min(1, bl + dt * 2.4);
+    inp.pulse = Math.max(0, inp.pulse - dt * 1.4); inp.keyPulse = Math.max(0, inp.keyPulse - dt * 2.5); inp.shake = Math.max(0, (inp.shake || 0) - dt * 3.5); inp.scrollDelta *= .85; if (bl < 1) bl = Math.min(1, bl + dt * 2.4);
     if (em === "rotate" && man?.scenes?.length > 1 && (rotT += dt) >= st.rotateSec) { rotT = 0; const pl = man.scenes.filter(s => st.allowedScenes.includes(s.id)); const nx = pl[(pl.findIndex(s => s.id === st.scene) + 1) % Math.max(1, pl.length)]; if (nx) setScene(nx.id); }
     const t0 = performance.now();
     if (act) { const c = ctxObj(); act.update?.(sim, dt, inp, st, c); if (gl) drawGL(c); else if (c2d) { c2d.clearRect(0, 0, w, h); c2d.globalAlpha = st.quiet ? st.opacity * .45 : st.opacity; act.render2D?.(c2d, w, h, sim, inp, st, c); } }
@@ -82,7 +82,7 @@ export function createEngine(opts = {}) {
     setMode, setScene,
     updateState(p) { Object.assign(st, p); if ("bloom" in p && gl) { if (st.bloom && !post) ensurePost(); else post?.setup(cv.width, cv.height, q >= 3 && st.bloom); } applyEff(); },
     randomize() { const r = seededRandom(Date.now() + ":" + Math.random()); return setScene(st.allowedScenes[(r() * st.allowedScenes.length) | 0] || st.scene, "", Math.floor(r() * 999999).toString(36)); },
-    pulse(k, m) { inp.pulse = 1; if (m?.intensity) inp.keyPulse = Math.min(1, m.intensity); return k; },
+    pulse(k, m) { inp.pulse = 1; if (m?.x != null) inp.pulseX = m.x; if (m?.y != null) inp.pulseY = m.y; if (m?.intensity) inp.keyPulse = Math.min(1, m.intensity); if (m?.shake) inp.shake = Math.min(1, m.shake); return k; },
     setAccelerometer: hub.setAccelerometer,
     async exportPNG(res = "1080p") { const m = await import("/static/js/bg/post.js"); return m.exportCanvasPNG(cv, st.scene, res, (rw, rh) => { post?.setup(rw, rh, q >= 3 && st.bloom); if (gl) drawGL(ctxObj(), rw, rh); else if (c2d && act) act.render2D?.(c2d, rw, rh, sim, inp, st, ctxObj()); }); },
     getShareHash: () => formatBgHash(st.scene, st.seed, st.preset),

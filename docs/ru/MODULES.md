@@ -105,7 +105,7 @@ type Module interface {
 - [seo](modules/seo.md) — Метатеги, JSON-LD, OG-карточки 1200x630, Sitemap, фиды, редиректы, 404, IndexNow
 - [cloudflare](modules/cloudflare.md) — Мастер Plan/Apply Cloudflare API, Turnstile, сброс кэша и обновление CIDR
 - [i18n](modules/i18n.md) — Движок 7 языков, переключатель локали и SEO-маршруты `/{lang}/...`
-- [background](modules/background.md) — Ленивый WebGL2-движок математического фона (4 сцены, Canvas 2D/статичный фоллбэк, экспорт PNG) | [BACKGROUNDS.md](BACKGROUNDS.md)
+- [background](modules/background.md) — Ленивый WebGL2-движок математического фона (14 сцен, эффекты событий, Canvas 2D/статичный фоллбэк, экспорт PNG) | [BACKGROUNDS.md](BACKGROUNDS.md)
 - [rbac](modules/rbac.md) — Многоролевой RBAC (`can`) и защита от самоблокировки
 - [accounts](modules/accounts.md) — Регистрация, изолированные сессии, кабинет `/me`, recovery-коды и SMTP-релей
 - [moderation](modules/moderation.md) — Очередь модерации, кабинет автора `/me`, автопроверки, жалобы и откаты

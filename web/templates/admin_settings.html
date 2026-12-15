@@ -115,6 +115,13 @@
             <label for="s_bg_rot">{{T .Lang "bg.set.rotate_interval"}}</label>
             <input type="number" id="s_bg_rot" name="background_rotate_interval_sec" min="10" max="600" value="{{if index .Settings "background_rotate_interval_sec"}}{{index .Settings "background_rotate_interval_sec"}}{{else}}45{{end}}">
           </div>
+          <div class="field">
+            <label for="s_bg_fx">{{T .Lang "bg.set.event_effects"}}</label>
+            <select id="s_bg_fx" name="background_event_effects">
+              <option value="on" {{if ne (index .Settings "background_event_effects") "off"}}selected{{end}}>{{T .Lang "admin.settings.anim_on"}}</option>
+              <option value="off" {{if eq (index .Settings "background_event_effects") "off"}}selected{{end}}>{{T .Lang "admin.settings.anim_off"}}</option>
+            </select>
+          </div>
         </div>
       </div>
 

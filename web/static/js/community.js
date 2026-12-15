@@ -73,6 +73,7 @@
             countEl.textContent = String(data.unread_count);
             badgeLink.classList.toggle('has-unread', data.unread_count > 0);
           }
+          window.dispatchEvent(new CustomEvent('simplecms:bg-fx', { detail: { kind: 'notification', target: badgeLink } }));
         } catch (_) {}
       });
     } catch (_) {}

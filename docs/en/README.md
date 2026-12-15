@@ -26,7 +26,7 @@
 8. [Typed EventBus Reference](EVENTS.md) — domain event catalog, payloads, publishers, and subscribers
 9. [Security & Privacy Model](SECURITY.md) — dual sessions, RBAC `Can(...)`, password denylist, rate limits, external SMTP OPSEC
 10. [Accounts & Moderation Guide](ACCOUNTS.md) — roles, becoming an author, queue review, complaints, and rollbacks
-11. [Background Engine & Scenes](BACKGROUNDS.md) — lazy-loaded WebGL2 core, 4 procedural scenes, HUD/PNG export, and custom scene guide
+11. [Background Engine & Scenes](BACKGROUNDS.md) — lazy-loaded WebGL2 core, 14 procedural scenes, app event FX, HUD/PNG export, and custom scene guide
 
 ## Repository Layout and Local Verification
 

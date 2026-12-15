@@ -47,7 +47,7 @@
 
 - **Узел:** название, подзаголовок, домен, язык по умолчанию (`en`, `ru`, `fr`, `es`, `de`, `uk`, `ja`).
 - **Профиль владельца:** имя/ник, стек, биография, аватар (с опцией 1-битного фильтра Floyd-Steinberg Dither) и баннер.
-- **Оформление по умолчанию:** цветовая тема (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), WebGL2-движок фона (`default_background`: `scene`, `rotate`, `static`, `off`; `background_default_scene`; `background_allowed_scenes`; `background_rotate_interval_sec`) и настройки анимаций.
+- **Оформление по умолчанию:** цветовая тема (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), WebGL2-движок фона (`default_background`: `scene`, `rotate`, `static`, `off`; `background_default_scene`; `background_allowed_scenes`; `background_rotate_interval_sec`; `background_event_effects`) и настройки анимаций.
 - **Модули:** независимое включение `DATALOGS`, `CONSTRUCTS`, терминала `CLI`, `TELEMETRY` и веб-аналитики `ANALYTICS`.
 - **SEO и OPSEC:** отображение `meta generator`, шаблон заголовков, дефолтное описание и OG, коды верификации, `index_site`, `llms_txt_enabled`, `security_contact`, ключ `indexnow_key`.
 

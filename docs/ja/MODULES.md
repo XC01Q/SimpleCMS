@@ -105,7 +105,7 @@ type Module interface {
 - [seo](modules/seo.md) — メタタグ、JSON-LD、1200x630 OG カード、サイトマップ、フィード、リダイレクト、404 監視、IndexNow
 - [cloudflare](modules/cloudflare.md) — Cloudflare API Plan/Apply ウィザード、Turnstile、キャッシュパージ、CIDR 更新
 - [i18n](modules/i18n.md) — 7 言語ローカライズ、言語切替、`/{lang}/...` ルート
-- [background](modules/background.md) — 遅延読み込み WebGL2 数理バックグラウンドエンジン（4 シーン・Canvas 2D/静的フォールバック・PNG 書き出し） | [BACKGROUNDS.md](BACKGROUNDS.md)
+- [background](modules/background.md) — 遅延読み込み WebGL2 数理バックグラウンドエンジン（14 シーン・イベント演出・Canvas 2D/静的フォールバック・PNG 書き出し） | [BACKGROUNDS.md](BACKGROUNDS.md)
 - [rbac](modules/rbac.md) — 複数ロール RBAC（`can`）と自己ロックアウト防止
 - [accounts](modules/accounts.md) — 登録、分離セッション、`/me` ポータル、回復コード、外部 SMTP リレー
 - [moderation](modules/moderation.md) — 事前審査キュー、`/me` 投稿者ポータル、自動チェック、通報とロールバック

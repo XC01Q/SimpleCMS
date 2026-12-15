@@ -2,12 +2,12 @@
 
 # `background` — WebGL2 数理バックグラウンドエンジン
 
-遅延読み込みされる WebGL2 数理バックグラウンドエンジン（`web/static/js/background.js` + `web/static/js/bg/core.js` + 4 シーン）、Canvas 2D フォールバック、CSS 静的背景、HUD パネル、PNG エクスポート、および `/me/background` 設定保存を提供します（`v2.0.0`）。
+遅延読み込みされる WebGL2 数理バックグラウンドエンジン（`web/static/js/background.js` + `web/static/js/bg/core.js` + 14 シーン）、Canvas 2D フォールバック、CSS 静的背景、HUD パネル、PNG エクスポート、イベント連動エフェクト（`effects.js`）、および `/me/background` 設定保存を提供します（`v2.0.0`）。
 
 ## 1. 概要
 
 - `scene` または `rotate` モードが有効なときだけ `web/static/js/background.js`（`<= 4 KB`）および `web/static/js/bg/` 配下のモジュール（`core.js <= 10 KB`、`scenes/*.js <= 6 KB`、`scenes.json`、`input.js`、`math.js`、`post.js`、`panel.js`）を読み込みます。
-- 5 テーマの配色に同期した 4 つのプロシージャル数理シーン（`calabi-yau`、`clifford-attractor`、`lorenz`、`flow-field`）を `webgl2 -> canvas2d -> static -> off` のフォールバック連鎖で描画します。
+- 5 テーマの配色に同期した 14 のプロシージャル数理シーン（`calabi-yau`、`clifford-attractor`、`lorenz`、`flow-field`、`torus-knot`、`superformula`、`lissajous-ribbons`、`domain-coloring`、`mandelbrot-julia`、`wave-interference`、`rose-spirograph`、`de-jong`、`aizawa`、`pcb-growth`）を `webgl2 -> canvas2d -> static -> off` で描画し、イベント演出（`effects.js`）に対応します。
 - HUD `[BG]` ポップオーバー（`panel.js`）、`#bg=<scene>:<seed>[:<preset>]` による URL ハッシュ共有、`1080p`/`1440p`/`4K` PNG エクスポート、`accounts` 有効時の `POST /me/background` 永続化を提供します。
 
 ## 2. 対象ユーザー
@@ -31,6 +31,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | `background_default_scene` | `calabi-yau`、`clifford-attractor`、`lorenz`、`flow-field` | `calabi-yau` | 初期数理シーン |
 | `background_allowed_scenes` | カンマ区切りシーン ID または `*` | `calabi-yau,clifford-attractor,lorenz,flow-field` | HUD とローテーションで許可するシーン |
 | `background_rotate_interval_sec` | `10`–`3600` | `120` | `rotate` モード時の切り替え間隔（秒） |
+| `background_event_effects` | `on`、`off` | `on` | EventBus やフォームエラー連動演出の有効化 |
 
 ## 5. 環境変数
 
@@ -50,6 +51,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | :--- | :--- | :--- | :--- |
 | `GET` | `/static/js/background.js` | 公開静的アセット | 一律 `404 Not Found` |
 | `GET` | `/static/js/bg/*` | 静的モジュール（`scene`/`rotate` で遅延読み込み） | 一律 `404 Not Found` |
+| `GET` | `/api/sse/bg-events` | 公開 / ログイン済み（通知は本人のみ） | 一律 `404 Not Found` |
 | `POST` | `/me/background` | ログイン済みユーザー（`accounts`）+ CSRF | 一律 `404 Not Found` |
 
 ## 8. プライバシーと IP

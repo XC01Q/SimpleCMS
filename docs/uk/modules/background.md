@@ -2,12 +2,12 @@
 
 # `background` — Математичний WebGL2-рушій фону
 
-Віддає ліниво завантажуваний WebGL2-рушій фону (`web/static/js/background.js` + `web/static/js/bg/core.js` + 4 сцени), фолбек на Canvas 2D, статичний CSS-фон, панель HUD, експорт PNG та збереження профілю `/me/background` (`v2.0.0`).
+Віддає ліниво завантажуваний WebGL2-рушій фону (`web/static/js/background.js` + `web/static/js/bg/core.js` + 14 сцен), фолбек на Canvas 2D, статичний CSS-фон, панель HUD, експорт PNG, ефекти на події (`effects.js`) та збереження профілю `/me/background` (`v2.0.0`).
 
 ## 1. Що робить
 
 - Віддає завантажувач `web/static/js/background.js` (`<= 4 KB`) та модулі WebGL2 з `web/static/js/bg/` (`core.js <= 10 KB`, `scenes/*.js <= 6 KB`, `scenes.json`, `input.js`, `math.js`, `post.js`, `panel.js`) лише у режимах `scene` або `rotate`.
-- Малює 4 процедурні математичні сцени (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`) у палітрах усіх 5 тем із ланцюжком фолбеків `webgl2 -> canvas2d -> static -> off`.
+- Малює 14 процедурних математичних сцен (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`, `torus-knot`, `superformula`, `lissajous-ribbons`, `domain-coloring`, `mandelbrot-julia`, `wave-interference`, `rose-spirograph`, `de-jong`, `aizawa`, `pcb-growth`) у палітрах усіх 5 тем із ланцюжком фолбеків `webgl2 -> canvas2d -> static -> off` та опційними ефектами подій (`effects.js`).
 - Надає поповер `[BG]` у HUD (`panel.js`), обмін сценами через хеш `#bg=<scene>:<seed>[:<preset>]`, експорт PNG `1080p`/`1440p`/`4K` та збереження налаштувань у `POST /me/background` за активного модуля `accounts`.
 
 ## 2. Для кого призначений
@@ -31,6 +31,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | `background_default_scene` | `calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field` | `calabi-yau` | Початкова математична сцена |
 | `background_allowed_scenes` | ID сцен через кому або `*` | `calabi-yau,clifford-attractor,lorenz,flow-field` | Сцени, дозволені в HUD та ротації |
 | `background_rotate_interval_sec` | `10`–`3600` | `120` | Інтервал зміни сцен у секундах (`rotate`) |
+| `background_event_effects` | `on`, `off` | `on` | Ефекти на події EventBus та помилки форм |
 
 ## 5. Змінні середовища
 
@@ -50,6 +51,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | :--- | :--- | :--- | :--- |
 | `GET` | `/static/js/background.js` | Публічний статичний файл | Однорідний `404 Not Found` |
 | `GET` | `/static/js/bg/*` | Статичні модулі (ліниве завантаження в `scene`/`rotate`) | Однорідний `404 Not Found` |
+| `GET` | `/api/sse/bg-events` | Публічний / профіль (`notifications` лише власнику) | Однорідний `404 Not Found` |
 | `POST` | `/me/background` | Автентифікований користувач (`accounts`) + CSRF | Однорідний `404 Not Found` |
 
 ## 8. Приватність та IP

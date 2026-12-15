@@ -2,12 +2,12 @@
 
 # `background` — WebGL2 Mathematical Background Engine
 
-Serves the lazy-loaded WebGL2 mathematical background engine (`web/static/js/background.js` loader + `web/static/js/bg/core.js` + 4 scenes), Canvas 2D fallback, CSS static backdrop, HUD configurator, PNG export, and authenticated `/me/background` preference storage (`v2.0.0`).
+Serves the lazy-loaded WebGL2 mathematical background engine (`web/static/js/background.js` loader + `web/static/js/bg/core.js` + 14 scenes), Canvas 2D fallback, CSS static backdrop, HUD configurator, PNG export, application event FX (`effects.js`), and authenticated `/me/background` preference storage (`v2.0.0`).
 
 ## 1. What It Does
 
 - Serves `web/static/js/background.js` (`<= 4 KB`) plus modular WebGL2 assets under `web/static/js/bg/` (`core.js <= 10 KB`, `scenes/*.js <= 6 KB`, `scenes.json`, `input.js`, `math.js`, `post.js`, `panel.js`) only when `scene` or `rotate` mode is active.
-- Renders 4 procedural scenes (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`) synced to all 5 theme palettes with `webgl2 -> canvas2d -> static -> off` fallback.
+- Renders 14 procedural scenes (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`, `torus-knot`, `superformula`, `lissajous-ribbons`, `domain-coloring`, `mandelbrot-julia`, `wave-interference`, `rose-spirograph`, `de-jong`, `aizawa`, `pcb-growth`) synced to all 5 theme palettes with `webgl2 -> canvas2d -> static -> off` fallback and optional EventBus cues (`effects.js`).
 - Provides a HUD `[BG]` popover (`panel.js`), URL hash sharing (`#bg=<scene>:<seed>[:<preset>]`), `1080p`/`1440p`/`4K` PNG export, and persistent user preferences at `POST /me/background` when `accounts` is enabled.
 
 ## 2. Who It Is For
@@ -31,6 +31,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | `background_default_scene` | `calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field` | `calabi-yau` | Initial mathematical scene |
 | `background_allowed_scenes` | comma-separated scene IDs or `*` | `calabi-yau,clifford-attractor,lorenz,flow-field` | Scenes permitted in HUD & rotation |
 | `background_rotate_interval_sec` | `10`–`3600` | `120` | Scene rotation interval in seconds (`rotate` mode) |
+| `background_event_effects` | `on`, `off` | `on` | App EventBus & form-error visual cues |
 
 ## 5. Environment Variables
 
@@ -50,6 +51,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | :--- | :--- | :--- | :--- |
 | `GET` | `/static/js/background.js` | Public static asset | Plain `404 Not Found` |
 | `GET` | `/static/js/bg/*` | Public static assets (lazy loaded in `scene`/`rotate`) | Plain `404 Not Found` |
+| `GET` | `/api/sse/bg-events` | Public / authenticated (`notifications` per-user) | Plain `404 Not Found` |
 | `POST` | `/me/background` | Authenticated user (`accounts` module) + CSRF | Plain `404 Not Found` |
 
 ## 8. Privacy and IP

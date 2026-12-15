@@ -2,12 +2,12 @@
 
 # `background` — Математический WebGL2-движок фона
 
-Отдаёт лениво загружаемый WebGL2-движок фона (`web/static/js/background.js` + `web/static/js/bg/core.js` + 4 сцены), фоллбэк на Canvas 2D, статичный CSS-фон, панель HUD, экспорт в PNG и сохранение профиля `/me/background` (`v2.0.0`).
+Отдаёт лениво загружаемый WebGL2-движок фона (`web/static/js/background.js` + `web/static/js/bg/core.js` + 14 сцен), фоллбэк на Canvas 2D, статичный CSS-фон, панель HUD, экспорт в PNG, эффекты на события (`effects.js`) и сохранение профиля `/me/background` (`v2.0.0`).
 
 ## 1. Назначение
 
 - Отдаёт загрузчик `web/static/js/background.js` (`<= 4 KB`) и модули WebGL2 из `web/static/js/bg/` (`core.js <= 10 KB`, `scenes/*.js <= 6 KB`, `scenes.json`, `input.js`, `math.js`, `post.js`, `panel.js`) только в режимах `scene` и `rotate`.
-- Отрисовывает 4 процедурные математические сцены (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`) в палитрах всех 5 тем с цепочкой фоллбэков `webgl2 -> canvas2d -> static -> off`.
+- Отрисовывает 14 процедурных математических сцен (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`, `torus-knot`, `superformula`, `lissajous-ribbons`, `domain-coloring`, `mandelbrot-julia`, `wave-interference`, `rose-spirograph`, `de-jong`, `aizawa`, `pcb-growth`) в палитрах всех 5 тем с цепочкой фоллбэков `webgl2 -> canvas2d -> static -> off` и опциональными эффектами событий (`effects.js`).
 - Предоставляет поповер `[BG]` в HUD (`panel.js`), обмен сценами через хэш `#bg=<scene>:<seed>[:<preset>]`, экспорт PNG `1080p`/`1440p`/`4K` и сохранение настроек в `POST /me/background` при активном модуле `accounts`.
 
 ## 2. Целевая аудитория
@@ -31,6 +31,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | `background_default_scene` | `calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field` | `calabi-yau` | Стартовая математическая сцена |
 | `background_allowed_scenes` | список ID через запятую или `*` | `calabi-yau,clifford-attractor,lorenz,flow-field` | Сцены, разрешённые в HUD и ротации |
 | `background_rotate_interval_sec` | `10`–`3600` | `120` | Интервал смены сцен в секундах (`rotate`) |
+| `background_event_effects` | `on`, `off` | `on` | Эффекты на события EventBus и ошибки форм |
 
 ## 5. Переменные окружения
 
@@ -50,6 +51,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | :--- | :--- | :--- | :--- |
 | `GET` | `/static/js/background.js` | Публичный статический файл | Обычный `404 Not Found` |
 | `GET` | `/static/js/bg/*` | Публичные модули (ленивая загрузка в `scene`/`rotate`) | Обычный `404 Not Found` |
+| `GET` | `/api/sse/bg-events` | Публичный / профиль (`notifications` только владельцу) | Обычный `404 Not Found` |
 | `POST` | `/me/background` | Авторизованный пользователь (`accounts`) + CSRF | Обычный `404 Not Found` |
 
 ## 8. Приватность и IP

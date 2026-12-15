@@ -34,6 +34,7 @@ Automatische Fallbacks & Schutzgrenzen:
 2. Renderer-Kette fällt abgestuft zurück: `webgl2 -> canvas2d -> static -> off`, inklusive sauberer Behandlung von `webglcontextlost`/`webglcontextrestored`.
 3. Bildrate begrenzt auf 60 FPS Desktop (`30 FPS` mobil), DPR gedeckelt (`<= 1.5` bzw. `<= 1.0`), Pause bei `document.hidden`/`blur`/`IntersectionObserver`, dynamische Geometrie-Reduktion.
 4. Im Admin-Bereich reduziert `.bg-quiet` den Kontrast zugunsten von `WCAG AA`.
+5. **Performance-Empfehlungen:** Geometrie- und Attraktor-Szenen (`pcb-growth`, `rose-spirograph`, `lorenz`, `aizawa`, `clifford-attractor`, `de-jong`, `torus-knot`, `superformula`, `lissajous-ribbons`, `calabi-yau`, `flow-field`) sparen Pixel-Füllrate; Vollbild-Fragment-Shader (`domain-coloring`, `mandelbrot-julia`, `wave-interference`) drosseln bei Bedarf automatisch DPR und Qualität.
 
 ## 3. Eingebaute mathematische Szenen
 
@@ -66,6 +67,7 @@ Jede Szene liegt in `web/static/js/bg/scenes/` und liefert 3 Presets in `scenes.
 ```
 
 - **Live-Input-Hub:** reagiert auf Maus, Scrollen, Klickimpulse und Tastatur außerhalb von `<input>`/`<textarea>`/`[contenteditable]`.
+- **App-Ereignis-Effekte (`effects.js` & `GET /api/sse/bg-events`):** zeigen dezente Signale für aktive Module (`comments`, `reactions`, benutzerspezifische `notifications`, `moderation` sowie leichtes Formularfehler-Zittern). Im Admin-Bereich gedämpft, bei `prefers-reduced-motion: reduce` aus und über HUD oder `background_event_effects` abschaltbar.
 - **CLI & Profil:** Terminalbefehle `bg status`, `bg scene <id>`, `bg mode <mode>`, `bg preset <id>`, `bg seed <seed>` sowie Speicherung via `POST /me/background` bei aktivem `accounts`.
 
 ## 5. Eigene Szene hinzufügen

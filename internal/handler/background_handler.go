@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/eventbus"
 	"github.com/simplecms/simplecms/internal/i18n"
 )
 
@@ -44,12 +46,14 @@ func NormalizeBackgroundMode(raw string) string {
 	}
 }
 
-// BackgroundHandler serves per-user /me/background preferences and renders the /me portal slot.
+// BackgroundHandler serves per-user /me/background preferences, event FX SSE, and renders the /me portal slot.
 type BackgroundHandler struct {
-	repo      domain.BackgroundPrefsRepository
-	settings  domain.SettingsRepository
-	renderer  *TemplateRenderer
-	modCheck  func(string) bool
+	repo     domain.BackgroundPrefsRepository
+	settings domain.SettingsRepository
+	renderer *TemplateRenderer
+	modCheck func(string) bool
+	bus      *eventbus.Bus
+	userAuth func(*http.Request) (*domain.UserSession, *domain.User)
 }
 
 // NewBackgroundHandler constructs BackgroundHandler and registers the /me dashboard background slot.
@@ -68,6 +72,140 @@ func NewBackgroundHandler(renderer *TemplateRenderer, repo domain.BackgroundPref
 // SetModuleChecker attaches module enablement state.
 func (h *BackgroundHandler) SetModuleChecker(fn func(string) bool) {
 	h.modCheck = fn
+}
+
+// SetEventBus attaches the domain EventBus for live visual feedback cues.
+func (h *BackgroundHandler) SetEventBus(bus *eventbus.Bus) {
+	h.bus = bus
+}
+
+// SetUserAuthenticator attaches optional user session resolution for SSE event filtering.
+func (h *BackgroundHandler) SetUserAuthenticator(fn func(*http.Request) (*domain.UserSession, *domain.User)) {
+	h.userAuth = fn
+}
+
+// HandleEventFXSSE streams non-PII visual cue triggers from enabled EventBus modules.
+func (h *BackgroundHandler) HandleEventFXSSE(w http.ResponseWriter, r *http.Request) {
+	if h.settings != nil {
+		if v, err := h.settings.Get(r.Context(), "background_event_effects"); err == nil && strings.EqualFold(strings.TrimSpace(v), "off") {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	_, _ = fmt.Fprint(w, ": ok\n\n")
+	flusher.Flush()
+
+	if h.bus == nil {
+		<-r.Context().Done()
+		return
+	}
+
+	var viewerID int64
+	_, cu := currentAccountSession(r)
+	if cu == nil && h.userAuth != nil {
+		_, cu = h.userAuth(r)
+	}
+	if cu != nil {
+		viewerID = cu.ID
+	}
+
+	modOn := func(id string) bool {
+		return h.modCheck != nil && h.modCheck(id)
+	}
+
+	ch, unsub := h.bus.Subscribe("domain", 32)
+	defer unsub()
+
+	keepAlive := time.NewTicker(20 * time.Second)
+	defer keepAlive.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-keepAlive.C:
+			_, _ = fmt.Fprint(w, ": ping\n\n")
+			flusher.Flush()
+		case ev, open := <-ch:
+			if !open {
+				return
+			}
+			cueName, cueModule, accent := mapEventToBGFXCue(ev, viewerID, modOn)
+			if cueName == "" {
+				continue
+			}
+			b, err := json.Marshal(map[string]any{
+				"kind":   cueName,
+				"module": cueModule,
+				"accent": accent,
+			})
+			if err != nil {
+				continue
+			}
+			_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", cueName, b)
+			flusher.Flush()
+		}
+	}
+}
+
+func mapEventToBGFXCue(ev eventbus.Event, viewerID int64, modOn func(string) bool) (string, string, int) {
+	switch ev.Type {
+	case eventbus.EventCommentCreated:
+		if !modOn("comments") {
+			return "", "", 0
+		}
+		switch p := ev.Payload.(type) {
+		case eventbus.CommentEventPayload:
+			if p.Status != "approved" {
+				return "", "", 0
+			}
+		case *eventbus.CommentEventPayload:
+			if p == nil || p.Status != "approved" {
+				return "", "", 0
+			}
+		default:
+			return "", "", 0
+		}
+		return "comment", "comments", 0
+	case eventbus.EventReactionAdded:
+		if !modOn("reactions") {
+			return "", "", 0
+		}
+		return "reaction", "reactions", 1
+	case eventbus.EventNotificationCreated:
+		if !modOn("notifications") || viewerID <= 0 {
+			return "", "", 0
+		}
+		switch p := ev.Payload.(type) {
+		case eventbus.NotificationEventPayload:
+			if p.UserID != viewerID {
+				return "", "", 0
+			}
+		case *eventbus.NotificationEventPayload:
+			if p == nil || p.UserID != viewerID {
+				return "", "", 0
+			}
+		default:
+			return "", "", 0
+		}
+		return "notification", "notifications", 2
+	case eventbus.EventPostApproved, eventbus.EventProjectApproved, eventbus.EventPostPublished:
+		if !modOn("moderation") {
+			return "", "", 0
+		}
+		return "moderation", "moderation", 1
+	default:
+		return "", "", 0
+	}
 }
 
 // HandleSaveUserPref persists the active logged-in account's personal background preferences.

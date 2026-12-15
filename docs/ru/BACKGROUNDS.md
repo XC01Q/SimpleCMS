@@ -33,7 +33,8 @@ HTML-шаблон подключает только лёгкий загрузч�
 1. При `prefers-reduced-motion: reduce`, `navigator.connection.saveData === true` или `navigator.hardwareConcurrency <= 2` автоматически включается `static`.
 2. Цепочка рендера деградирует по цепочке `webgl2 -> canvas2d -> static -> off` с обработкой `webglcontextlost`/`webglcontextrestored` без утечек.
 3. Частота кадров ограничена 60 FPS на десктопе (`30 FPS` на мобильных), DPR ограничен (`<= 1.5`, либо `<= 1.0` при слабом CPU), рендер ставится на паузу при `document.hidden`/`blur`/`IntersectionObserver`, а плотность геометрии снижается при просадках.
-4. В админке класс `.bg-quiet` приглушает фон для сохранения читаемости (`WCAG AA`).
+4. В админке класс `.bg-quiet` приглушает фон для сохранения контрасту (`WCAG AA`).
+5. **Рекомендации по производительности:** геометрические и аттракторные сцены (`pcb-growth`, `rose-spirograph`, `lorenz`, `aizawa`, `clifford-attractor`, `de-jong`, `torus-knot`, `superformula`, `lissajous-ribbons`, `calabi-yau`, `flow-field`) дают минимальную нагрузку на пиксельный конвейер; полноэкранные фрагмент-шейдеры (`domain-coloring`, `mandelbrot-julia`, `wave-interference`) активнее нагружают GPU и автоматически ограничиваются адаптивным DPR/качеством.
 
 ## 3. Встроенные математические сцены
 
@@ -66,6 +67,7 @@ HTML-шаблон подключает только лёгкий загрузч�
 ```
 
 - **Реакция на ввод:** реагирует на курсор, скролл, клик и нажатия клавиш вне полей `<input>`/`<textarea>`/`[contenteditable]`.
+- **Эффекты на события приложения (`effects.js` и `GET /api/sse/bg-events`):** опционально реагируют на включённые модули (`comments` — мягкая вспышка у комментария, `reactions` — всплеск цвета, `notifications` — пульс в углу только для текущего получателя, `moderation` — отметка публикации, ошибки форм — лёгкое дрожание). В админке приглушены, при `prefers-reduced-motion: reduce` и отключении модулей не срабатывают, отключаются в HUD или через `background_event_effects`.
 - **CLI и профиль:** команды `bg status`, `bg scene <id>`, `bg mode <mode>`, `bg preset <id>`, `bg seed <seed>` в терминале и сохранение на сервере через `POST /me/background` при активном `accounts`.
 
 ## 5. Как добавить свою сцену

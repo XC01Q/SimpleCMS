@@ -809,6 +809,9 @@ func (h *AdminHandler) HandleSettingsPost(w http.ResponseWriter, r *http.Request
 	if rotSec := strings.TrimSpace(r.FormValue("background_rotate_interval_sec")); rotSec != "" {
 		updates["background_rotate_interval_sec"] = clampIntStr(rotSec, 10, 600, "45")
 	}
+	if fx := strings.ToLower(strings.TrimSpace(r.FormValue("background_event_effects"))); fx == "on" || fx == "off" {
+		updates["background_event_effects"] = fx
+	}
 
 	if err := h.settings.SetMany(r.Context(), updates); err != nil {
 		http.Error(w, "Failed to save settings", http.StatusInternalServerError)

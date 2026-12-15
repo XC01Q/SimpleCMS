@@ -105,7 +105,7 @@ type Module interface {
 - [seo](modules/seo.md) — Meta tags, JSON-LD, 1200x630 OG cards, sitemaps, feeds, redirects, 404 monitor, IndexNow
 - [cloudflare](modules/cloudflare.md) — Cloudflare API Plan/Apply wizard, Turnstile CAPTCHA, edge cache purge, CIDR sync
 - [i18n](modules/i18n.md) — 7-language locale engine, switchers, and localized `/{lang}/...` routes
-- [background](modules/background.md) — Lazy-loaded WebGL2 mathematical background engine (4 scenes, Canvas 2D/static fallback, PNG export) | [BACKGROUNDS.md](BACKGROUNDS.md)
+- [background](modules/background.md) — Lazy-loaded WebGL2 mathematical background engine (14 scenes, event FX, Canvas 2D/static fallback, PNG export) | [BACKGROUNDS.md](BACKGROUNDS.md)
 - [rbac](modules/rbac.md) — Multi-role RBAC permissions (`can`) and self-lockout guard
 - [accounts](modules/accounts.md) — User registration, separate sessions, `/me` portal, recovery codes, SMTP relay
 - [moderation](modules/moderation.md) — Pre-publish review queue, `/me` author portal, auto-checks, complaints, reversible actions

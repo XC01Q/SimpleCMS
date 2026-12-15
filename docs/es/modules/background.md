@@ -2,12 +2,12 @@
 
 # `background` — Motor matemático WebGL2 de fondo
 
-Sirve el motor matemático WebGL2 con carga diferida (`web/static/js/background.js` + `web/static/js/bg/core.js` + 4 escenas), respaldo Canvas 2D, fondo estático CSS, panel HUD, exportación PNG y guardado en `/me/background` (`v2.0.0`).
+Sirve el motor matemático WebGL2 con carga diferida (`web/static/js/background.js` + `web/static/js/bg/core.js` + 14 escenas), respaldo Canvas 2D, fondo estático CSS, panel HUD, exportación PNG, efectos ante eventos (`effects.js`) y guardado en `/me/background` (`v2.0.0`).
 
 ## 1. Qué hace
 
 - Sirve `web/static/js/background.js` (`<= 4 KB`) y los módulos bajo `web/static/js/bg/` (`core.js <= 10 KB`, `scenes/*.js <= 6 KB`, `scenes.json`, `input.js`, `math.js`, `post.js`, `panel.js`) solo cuando el modo `scene` o `rotate` está activo.
-- Renderiza 4 escenas procedurales (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`) adaptadas a los 5 temas con cadena de respaldo `webgl2 -> canvas2d -> static -> off`.
+- Renderiza 14 escenas procedurales (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`, `torus-knot`, `superformula`, `lissajous-ribbons`, `domain-coloring`, `mandelbrot-julia`, `wave-interference`, `rose-spirograph`, `de-jong`, `aizawa`, `pcb-growth`) adaptadas a los 5 temas con cadena de respaldo `webgl2 -> canvas2d -> static -> off` y efectos de eventos (`effects.js`).
 - Incluye el panel HUD `[BG]` (`panel.js`), enlaces compartibles `#bg=<scene>:<seed>[:<preset>]`, exportación PNG `1080p`/`1440p`/`4K` y persistencia en `POST /me/background` cuando `accounts` está activo.
 
 ## 2. Para quién es
@@ -31,6 +31,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | `background_default_scene` | `calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field` | `calabi-yau` | Escena matemática inicial |
 | `background_allowed_scenes` | IDs separados por coma o `*` | `calabi-yau,clifford-attractor,lorenz,flow-field` | Escenas permitidas en HUD y rotación |
 | `background_rotate_interval_sec` | `10`–`3600` | `120` | Intervalo de rotación en segundos (`rotate`) |
+| `background_event_effects` | `on`, `off` | `on` | Señales visuales para eventos y formularios |
 
 ## 5. Variables de entorno
 
@@ -50,6 +51,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | :--- | :--- | :--- | :--- |
 | `GET` | `/static/js/background.js` | Recurso estático público | `404 Not Found` uniforme |
 | `GET` | `/static/js/bg/*` | Módulos estáticos (carga diferida en `scene`/`rotate`) | `404 Not Found` uniforme |
+| `GET` | `/api/sse/bg-events` | Público / autenticado (`notifications` por usuario) | `404 Not Found` uniforme |
 | `POST` | `/me/background` | Usuario autenticado (`accounts`) + CSRF | `404 Not Found` uniforme |
 
 ## 8. Privacidad e IP

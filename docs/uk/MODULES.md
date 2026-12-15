@@ -105,7 +105,7 @@ type Module interface {
 - [seo](modules/seo.md) — Метатеги, JSON-LD, OG-картки 1200x630, Sitemap, фіди, редиректи, монітор 404, IndexNow
 - [cloudflare](modules/cloudflare.md) — Майстер Plan/Apply Cloudflare API, Turnstile, очищення кешу та CIDR
 - [i18n](modules/i18n.md) — Рушій 7 мов, перемикач мови та маршрути `/{lang}/...`
-- [background](modules/background.md) — Лінивий WebGL2-рушій математичного фону (4 сцени, Canvas 2D/статичний фолбек, експорт PNG) | [BACKGROUNDS.md](BACKGROUNDS.md)
+- [background](modules/background.md) — Лінивий WebGL2-рушій математичного фону (14 сцен, ефекти подій, Canvas 2D/статичний фолбек, експорт PNG) | [BACKGROUNDS.md](BACKGROUNDS.md)
 - [rbac](modules/rbac.md) — Багаторольовий RBAC (`can`) і захист від самоблокування
 - [accounts](modules/accounts.md) — Реєстрація, окремі сесії, кабінет `/me`, recovery-коди та SMTP-релей
 - [moderation](modules/moderation.md) — Черга модерації, кабінет `/me`, автоперевірки, скарги та відкати

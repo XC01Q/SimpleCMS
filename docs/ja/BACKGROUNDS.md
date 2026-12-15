@@ -34,6 +34,7 @@ SimpleCMS v2.0.0 は、`web/static/js/bg/` 配下の依存関係ゼロのバニ�
 2. `webgl2 -> canvas2d -> static -> off` の順で自動フォールバックし、`webglcontextlost`/`webglcontextrestored` をリークなく処理します。
 3. デスクトップは上限 60 FPS（モバイルは `30 FPS`）、DPR 上限（`<= 1.5` または低コア時は `<= 1.0`）、`document.hidden`/`blur`/`IntersectionObserver` による自動一時停止、負荷時のジオメトリ密度調整を行います。
 4. 管理画面では `.bg-quiet` により背景コントラストを落とし、`WCAG AA` の可読性を維持します。
+5. **パフォーマンス推奨事項:** 幾何・アトラクタ系シーン（`pcb-growth`、`rose-spirograph`、`lorenz`、`aizawa`、`clifford-attractor`、`de-jong`、`torus-knot`、`superformula`、`lissajous-ribbons`、`calabi-yau`、`flow-field`）は GPU 負荷が軽く、全画面フラグメントシェーダー（`domain-coloring`、`mandelbrot-julia`、`wave-interference`）は DPR と品質を自動スケーリングします。
 
 ## 3. 組み込み数理シーン
 
@@ -66,6 +67,7 @@ SimpleCMS v2.0.0 は、`web/static/js/bg/` 配下の依存関係ゼロのバニ�
 ```
 
 - **ライブ入力ハブ:** ポインター座標、スクロール速度、クリック波紋、および `<input>`/`<textarea>`/`[contenteditable]` 外でのキー入力に反応します。
+- **アプリイベント連動エフェクト（`effects.js` & `GET /api/sse/bg-events`）:** 有効化されたモジュール（`comments` フラッシュ、`reactions` 色彩バースト、認証済み受信者限定の `notifications` 隅パルス、`moderation` 公開演出、フォーム入力エラー時の微振動）を短時間表示します。管理画面では減衰され、`prefers-reduced-motion: reduce` では無効、HUD または `background_event_effects` で切り替え可能です。
 - **CLI とプロフィール保存:** HUD ターミナルの `bg status`、`bg scene <id>`、`bg mode <mode>`、`bg preset <id>`、`bg seed <seed>` に加え、`accounts` 有効時は `POST /me/background` でサーバー保存できます。
 
 ## 5. カスタムシーンの追加方法

@@ -1,0 +1,65 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">{{T .Lang "reactions.admin_title"}}</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  {{template "admin_nav" .}}
+
+  <div class="window-body">
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
+
+    <div class="hud-nav mono">
+      <a class="btn btn-secondary btn-xs" href="{{.AdminPath}}/reactions/export.json">{{T .Lang "reactions.export_json"}}</a>
+    </div>
+
+    <div class="grid-2">
+      <section class="subpanel">
+        <div class="subpanel-header mono">{{T .Lang "reactions.top_reacted_title"}}</div>
+        <div class="subpanel-body">
+          {{if .TopReacted}}
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>{{T .Lang "reactions.col_target"}}</th>
+                <th>{{T .Lang "reactions.col_kind"}}</th>
+                <th>{{T .Lang "reactions.col_count"}}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .TopReacted}}
+              <tr>
+                <td class="mono">{{.TargetType}} #{{.TargetID}}</td>
+                <td class="mono">{{.Kind}}</td>
+                <td class="mono">{{.Count}}</td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+          {{else}}
+          <p class="mono kv-key">{{T .Lang "reactions.no_reactions"}}</p>
+          {{end}}
+        </div>
+      </section>
+
+      <aside class="subpanel">
+        <div class="subpanel-header mono">{{T .Lang "reactions.settings_heading"}}</div>
+        <div class="subpanel-body">
+          <form method="POST" action="{{.AdminPath}}/reactions/settings" class="form-stack">
+            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+            <label>{{T .Lang "reactions.set.allowed_kinds"}} <input type="text" name="reactions_allowed_kinds" value="{{join .Config.AllowedKinds ","}}"></label>
+            <label class="check-row"><input type="checkbox" name="reactions_enable_dislike" {{if .Config.EnableDislike}}checked{{end}}> {{T .Lang "reactions.set.enable_dislike"}}</label>
+            <button type="submit" class="btn btn-primary btn-sm">{{T .Lang "admin.save_settings"}}</button>
+          </form>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+{{end}}

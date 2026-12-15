@@ -767,12 +767,13 @@ func (s *Service) ApproveSubmission(ctx context.Context, reviewer *domain.User, 
 		s.recordAudit(ctx, reviewer.Username, "moderation.post_approved", fmt.Sprintf("post:%d", post.ID), "ok", sub.ReviewComment)
 		s.publishModEvent(eventbus.EventPostApproved, sub, post.Slug)
 		eventbus.PublishTyped(s.bus, eventbus.EventPostPublished, eventbus.PostEventPayload{
-			PostID:  post.ID,
-			Slug:    post.Slug,
-			Title:   post.Title,
-			Lang:    post.Lang,
-			Status:  string(post.Status),
-			NoIndex: post.NoIndex,
+			PostID:   post.ID,
+			AuthorID: post.AuthorID,
+			Slug:     post.Slug,
+			Title:    post.Title,
+			Lang:     post.Lang,
+			Status:   string(post.Status),
+			NoIndex:  post.NoIndex,
 		})
 
 	case domain.ModTargetProject:

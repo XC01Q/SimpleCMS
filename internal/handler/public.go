@@ -716,9 +716,12 @@ func (h *PublicHandler) HandleConstructs(w http.ResponseWriter, r *http.Request)
 			pts = append(pts, chk.LatencyMS)
 		}
 		cards = append(cards, ConstructCard{
-			Construct:   c,
-			IconURL:     iconURL,
-			SparkPoints: pts,
+			Construct:     c,
+			IconURL:       iconURL,
+			SparkPoints:   pts,
+			Lang:          sc.Lang,
+			ViewerUser:    sc.CurrentUser,
+			UserCSRFToken: sc.UserCSRFToken,
 		})
 	}
 

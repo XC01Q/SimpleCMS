@@ -286,6 +286,7 @@ func ForJS(lang string) map[string]string {
 		"js.theme_toast",
 		"hud.anim_on",
 		"hud.anim_off",
+		"comments.replying_to",
 	}
 	res := make(map[string]string, len(keys))
 	for _, k := range keys {

@@ -38,10 +38,11 @@ type TemplateRenderer struct {
 	funcs             template.FuncMap
 	pages             map[string]*template.Template
 	partials          *template.Template
-	authz             domain.Authorizer
-	modCheck          func(string) bool
-	modPendingCounter func(context.Context) int
-	slots             map[string][]slotEntry
+	authz              domain.Authorizer
+	modCheck           func(string) bool
+	modPendingCounter  func(context.Context) int
+	unreadNotifCounter func(context.Context, int64) int
+	slots              map[string][]slotEntry
 }
 
 // NewTemplateRenderer loads all embedded templates from web.FS.
@@ -89,9 +90,10 @@ func NewTemplateRenderer() (*TemplateRenderer, error) {
 		"strLen": func(s string) int {
 			return len([]rune(strings.TrimSpace(s)))
 		},
-		"can":             tr.evalCan,
-		"slot":            tr.renderSlot,
-		"modPendingCount": tr.evalModPendingCount,
+		"can":              tr.evalCan,
+		"slot":             tr.renderSlot,
+		"modPendingCount":  tr.evalModPendingCount,
+		"unreadNotifCount": tr.evalUnreadNotifCount,
 	}
 
 	base, err := template.New("base").Funcs(funcs).ParseFS(web.FS,
@@ -163,6 +165,30 @@ func (tr *TemplateRenderer) SetModerationPendingCounter(fn func(context.Context)
 	tr.mu.Lock()
 	tr.modPendingCounter = fn
 	tr.mu.Unlock()
+}
+
+// SetUnreadNotifCounter attaches a live unread notification counter for the HUD bell badge.
+func (tr *TemplateRenderer) SetUnreadNotifCounter(fn func(context.Context, int64) int) {
+	if tr == nil {
+		return
+	}
+	tr.mu.Lock()
+	tr.unreadNotifCounter = fn
+	tr.mu.Unlock()
+}
+
+func (tr *TemplateRenderer) evalUnreadNotifCount(u *domain.User) int {
+	if tr == nil || u == nil || u.ID <= 0 {
+		return 0
+	}
+	tr.mu.RLock()
+	fn := tr.unreadNotifCounter
+	modCheck := tr.modCheck
+	tr.mu.RUnlock()
+	if fn == nil || (modCheck != nil && !modCheck("notifications")) {
+		return 0
+	}
+	return fn(context.Background(), u.ID)
 }
 
 func (tr *TemplateRenderer) evalModPendingCount() int {
@@ -369,6 +395,9 @@ type SiteContext struct {
 	ModRBAC             bool
 	ModAccounts         bool
 	ModModeration       bool
+	ModComments         bool
+	ModReactions        bool
+	ModNotifications    bool
 	ShowVerifiedBadge   bool
 	CurrentUser         *domain.User
 	CurrentUserRoles    []string
@@ -579,6 +608,9 @@ func ApplyModuleChecker(sc *SiteContext, check func(string) bool) {
 	sc.ModRBAC = check("rbac")
 	sc.ModAccounts = check("accounts")
 	sc.ModModeration = check("moderation")
+	sc.ModComments = check("comments")
+	sc.ModReactions = check("reactions")
+	sc.ModNotifications = check("notifications")
 	sc.ShowVerifiedBadge = sc.ShowVerifiedBadge && sc.ModModeration
 	if !sc.ModBackground {
 		sc.DefaultBackground = "off"
@@ -587,9 +619,12 @@ func ApplyModuleChecker(sc *SiteContext, check func(string) bool) {
 
 // ConstructCard bundles a Construct with its resolved icon URL and latency sparkline values.
 type ConstructCard struct {
-	Construct   domain.Construct
-	IconURL     string
-	SparkPoints []int
+	Construct     domain.Construct
+	IconURL       string
+	SparkPoints   []int
+	Lang          string
+	ViewerUser    *domain.User
+	UserCSRFToken string
 }
 
 // HeadSEO holds optional SEO, OpenGraph, Twitter, verification, and JSON-LD head tags.

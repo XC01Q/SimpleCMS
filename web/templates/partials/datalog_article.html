@@ -68,6 +68,9 @@
     </form>
   </details>
   {{end}}
+  {{if not .IsPreview}}
+  {{slot "datalog.after_article" .}}
+  {{end}}
 </div>
 {{else}}
 <div class="article-body mono kv-key">{{T .Lang "home.no_posts"}}</div>

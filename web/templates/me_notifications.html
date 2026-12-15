@@ -1,0 +1,85 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">{{T .Lang "notif.page_title"}}</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  <div class="window-body">
+    <div class="hud-nav mono">
+      <a class="nav-pill" href="/me">{{T .Lang "nav.account"}}</a>
+      <a class="nav-pill active" href="/me/notifications">{{T .Lang "notif.page_title"}} ({{.UnreadCount}})</a>
+    </div>
+
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
+
+    <div class="grid-2">
+      <section class="subpanel">
+        <div class="subpanel-header kv-row mono">
+          <span>{{T .Lang "notif.inbox_heading"}}</span>
+          <form method="POST" action="/me/notifications/read-all" class="inline-form">
+            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+            <button type="submit" class="btn btn-secondary btn-xs">{{T .Lang "notif.mark_all_read"}}</button>
+          </form>
+        </div>
+        <div class="subpanel-body">
+          {{if .Notifications}}
+          <ul class="notif-list">
+            {{range .Notifications}}
+            <li class="notif-item {{if not .Notification.IsRead}}unread{{end}}">
+              <div class="kv-row">
+                <span class="badge">{{T $.Lang (printf "notif.kind.%s" .Notification.Kind)}}</span>
+                <span class="mono kv-key">{{formatDateTime .Notification.UpdatedAt}}</span>
+              </div>
+              <div class="notif-actor mono">{{.ActorLine}}</div>
+              <div class="notif-title">
+                {{if .Notification.TargetURL}}
+                <a href="{{.Notification.TargetURL}}">{{.Notification.Title}}</a>
+                {{else}}
+                {{.Notification.Title}}
+                {{end}}
+              </div>
+              {{if .Notification.Body}}<p class="notif-body mono kv-key">{{.Notification.Body}}</p>{{end}}
+              {{if not .Notification.IsRead}}
+              <form method="POST" action="/me/notifications/{{.Notification.ID}}/read" class="inline-form">
+                <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                <button type="submit" class="btn btn-xs">{{T $.Lang "notif.mark_read"}}</button>
+              </form>
+              {{end}}
+            </li>
+            {{end}}
+          </ul>
+          {{else}}
+          <p class="mono kv-key">{{T .Lang "notif.empty"}}</p>
+          {{end}}
+        </div>
+      </section>
+
+      <aside class="subpanel">
+        <div class="subpanel-header mono">{{T .Lang "notif.prefs_heading"}}</div>
+        <div class="subpanel-body">
+          <div class="mod-flag mod-flag-warn mono">{{T .Lang "notif.smtp_origin_warning"}}</div>
+          <p class="mono kv-key">
+            {{if .SMTPReady}}{{T .Lang "notif.smtp_status_ready"}}{{else}}{{T .Lang "notif.smtp_status_off"}}{{end}}
+          </p>
+          <form method="POST" action="/me/notifications/prefs" class="form-stack">
+            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+            <label class="check-row"><input type="checkbox" name="in_app_enabled" {{if .Prefs.InAppEnabled}}checked{{end}}> {{T .Lang "notif.pref.in_app"}}</label>
+            <label class="check-row"><input type="checkbox" name="email_enabled" {{if .Prefs.EmailEnabled}}checked{{end}}> {{T .Lang "notif.pref.email"}}</label>
+            <label class="check-row"><input type="checkbox" name="notify_replies" {{if .Prefs.NotifyReplies}}checked{{end}}> {{T .Lang "notif.pref.replies"}}</label>
+            <label class="check-row"><input type="checkbox" name="notify_moderation" {{if .Prefs.NotifyModeration}}checked{{end}}> {{T .Lang "notif.pref.moderation"}}</label>
+            <label class="check-row"><input type="checkbox" name="notify_new_posts" {{if .Prefs.NotifyNewPosts}}checked{{end}}> {{T .Lang "notif.pref.new_posts"}}</label>
+            <label class="check-row"><input type="checkbox" name="notify_reactions" {{if .Prefs.NotifyReactions}}checked{{end}}> {{T .Lang "notif.pref.reactions"}}</label>
+            <button type="submit" class="btn btn-primary btn-sm">{{T .Lang "notif.save_prefs"}}</button>
+          </form>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+{{end}}

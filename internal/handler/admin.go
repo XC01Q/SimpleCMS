@@ -477,12 +477,13 @@ func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 	}
 
 	postPayload := eventbus.PostEventPayload{
-		PostID:  post.ID,
-		Slug:    post.Slug,
-		Title:   post.Title,
-		Lang:    post.Lang,
-		Status:  string(post.Status),
-		NoIndex: post.NoIndex,
+		PostID:   post.ID,
+		AuthorID: post.AuthorID,
+		Slug:     post.Slug,
+		Title:    post.Title,
+		Lang:     post.Lang,
+		Status:   string(post.Status),
+		NoIndex:  post.NoIndex,
 	}
 	eventbus.PublishTyped(h.bus, eventbus.EventPostSubmitted, postPayload)
 	if post.Status == domain.PostStatusPublished {

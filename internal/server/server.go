@@ -16,6 +16,7 @@ import (
 	"github.com/simplecms/simplecms/internal/auth"
 	"github.com/simplecms/simplecms/internal/cloudflare"
 	"github.com/simplecms/simplecms/internal/cms"
+	"github.com/simplecms/simplecms/internal/comments"
 	"github.com/simplecms/simplecms/internal/config"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
@@ -24,7 +25,9 @@ import (
 	"github.com/simplecms/simplecms/internal/metrics"
 	"github.com/simplecms/simplecms/internal/module"
 	"github.com/simplecms/simplecms/internal/moderation"
+	"github.com/simplecms/simplecms/internal/notifications"
 	"github.com/simplecms/simplecms/internal/rbac"
+	"github.com/simplecms/simplecms/internal/reactions"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
 	"github.com/simplecms/simplecms/internal/security"
 	"github.com/simplecms/simplecms/internal/seo"
@@ -72,7 +75,16 @@ type Server struct {
 	moderationSvc    *moderation.Service
 	moderationAdmH   *handler.ModerationAdminHandler
 	moderationAuthH  *handler.ModerationAuthorHandler
-	authMgr          *auth.Manager
+	commentsRepo      domain.CommentsRepository
+	commentsSvc       *comments.Service
+	commentsH         *handler.CommentsHandler
+	reactionsRepo     domain.ReactionsRepository
+	reactionsSvc      *reactions.Service
+	reactionsH        *handler.ReactionsHandler
+	notificationsRepo domain.NotificationsRepository
+	notificationsSvc  *notifications.Service
+	notificationsH    *handler.NotificationsHandler
+	authMgr           *auth.Manager
 	csrfMgr       *auth.CSRFManager
 	setupSvc      *cms.SetupService
 	postSvc       *cms.PostService
@@ -225,6 +237,45 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 				return s.registry != nil && s.registry.IsEnabled("moderation")
 			},
 		)
+		s.commentsRepo = sqlite.NewCommentsRepo(db)
+		s.commentsSvc = comments.NewService(
+			s.commentsRepo,
+			postRepo,
+			constructRepo,
+			s.moderationRepo,
+			s.rbacSvc,
+			settingsRepo,
+			s.auditRepo,
+			s.turnstileSvc,
+			bus,
+			func() bool { return s.registry != nil && s.registry.IsEnabled("comments") },
+			func() bool { return s.registry != nil && s.registry.IsEnabled("moderation") },
+			func() bool { return s.registry != nil && s.registry.IsEnabled("constructs") },
+		)
+		s.reactionsRepo = sqlite.NewReactionsRepo(db)
+		s.reactionsSvc = reactions.NewService(
+			s.reactionsRepo,
+			postRepo,
+			constructRepo,
+			s.commentsRepo,
+			s.accountsRepo,
+			settingsRepo,
+			bus,
+			func() bool { return s.registry != nil && s.registry.IsEnabled("reactions") },
+		)
+		s.notificationsRepo = sqlite.NewNotificationsRepo(db)
+		s.notificationsSvc = notifications.NewService(
+			s.notificationsRepo,
+			s.accountsRepo,
+			postRepo,
+			settingsRepo,
+			vault,
+			bus,
+			s.reactionsSvc.ListSubscribers,
+			cfg.BaseURL,
+			config.NormalizeAdminPath(cfg.AdminPath),
+			func() bool { return s.registry != nil && s.registry.IsEnabled("notifications") },
+		)
 		s.tracker = analytics.NewTracker(analyticsRepo, settingsRepo, 512)
 	s.collector = metrics.NewCollector(db, bus, s.tracker)
 	} else {
@@ -317,6 +368,9 @@ func (s *Server) Registry() *module.Registry                   { return s.regist
 func (s *Server) RBACService() *rbac.Service                   { return s.rbacSvc }
 func (s *Server) AccountsService() *accounts.Service       { return s.accountsSvc }
 func (s *Server) ModerationService() *moderation.Service   { return s.moderationSvc }
+func (s *Server) CommentsService() *comments.Service       { return s.commentsSvc }
+func (s *Server) ReactionsService() *reactions.Service     { return s.reactionsSvc }
+func (s *Server) NotificationsService() *notifications.Service { return s.notificationsSvc }
 
 func (s *Server) registerRoutes() {
 	if s.db == nil || s.renderer == nil {
@@ -359,6 +413,9 @@ func (s *Server) registerRoutes() {
 		s.renderer.SetAuthorizer(s.rbacSvc)
 		if s.moderationSvc != nil {
 			s.renderer.SetModerationPendingCounter(s.moderationSvc.CountPending)
+		}
+		if s.notificationsSvc != nil {
+			s.renderer.SetUnreadNotifCounter(s.notificationsSvc.CountUnread)
 		}
 	}
 
@@ -427,6 +484,27 @@ func (s *Server) registerRoutes() {
 		s.moderationAuthH = handler.NewModerationAuthorHandler(s.renderer, s.settingsRepo, s.moderationSvc, s.postSvc, s.constructSvc, s.mediaSvc, s.rbacSvc)
 		s.moderationAuthH.SetAdminPath(adminPath)
 		s.moderationAuthH.SetNotFound(publicH.RenderNotFound)
+	}
+	if s.commentsSvc != nil {
+		s.commentsH = handler.NewCommentsHandler(s.renderer, s.settingsRepo, s.commentsSvc, s.csrfMgr, s.turnstileSvc, s.rbacSvc, s.bus)
+		s.commentsH.SetAdminPath(adminPath)
+		if s.accountsSvc != nil {
+			s.commentsH.SetUserSessionResolver(func(req *http.Request) (*domain.UserSession, *domain.User) {
+				sess, u, err := s.accountsSvc.Authenticate(req)
+				if err != nil {
+					return nil, nil
+				}
+				return sess, u
+			})
+		}
+	}
+	if s.reactionsSvc != nil {
+		s.reactionsH = handler.NewReactionsHandler(s.renderer, s.settingsRepo, s.reactionsSvc)
+		s.reactionsH.SetAdminPath(adminPath)
+	}
+	if s.notificationsSvc != nil {
+		s.notificationsH = handler.NewNotificationsHandler(s.renderer, s.settingsRepo, s.notificationsSvc, s.bus)
+		s.notificationsH.SetAdminPath(adminPath)
 	}
 
 	// Cloudflare & Turnstile Control Center

@@ -14,12 +14,15 @@ import (
 	analyticsmod "github.com/simplecms/simplecms/internal/modules/analytics"
 	backgroundmod "github.com/simplecms/simplecms/internal/modules/background"
 	cloudflaremod "github.com/simplecms/simplecms/internal/modules/cloudflare"
+	commentsmod "github.com/simplecms/simplecms/internal/modules/comments"
 	constructsmod "github.com/simplecms/simplecms/internal/modules/constructs"
 	coremod "github.com/simplecms/simplecms/internal/modules/core"
 	datalogsmod "github.com/simplecms/simplecms/internal/modules/datalogs"
 	i18nmod "github.com/simplecms/simplecms/internal/modules/i18n"
 	moderationmod "github.com/simplecms/simplecms/internal/modules/moderation"
+	notificationsmod "github.com/simplecms/simplecms/internal/modules/notifications"
 	rbacmod "github.com/simplecms/simplecms/internal/modules/rbac"
+	reactionsmod "github.com/simplecms/simplecms/internal/modules/reactions"
 	seomod "github.com/simplecms/simplecms/internal/modules/seo"
 )
 
@@ -154,6 +157,33 @@ func (s *Server) setupModuleRegistry() {
 	})); err != nil {
 		s.logger.Error("failed to register moderation module", "error", err)
 	}
+	if err := reg.Register(commentsmod.New(commentsmod.Deps{
+		Service:   s.commentsSvc,
+		Guard:     s.adminH,
+		UserGuard: s.accountsPubH,
+		PublicH:   s.commentsH,
+		AdminH:    s.commentsH,
+		Bus:       s.bus,
+	})); err != nil {
+		s.logger.Error("failed to register comments module", "error", err)
+	}
+	if err := reg.Register(reactionsmod.New(reactionsmod.Deps{
+		Service:   s.reactionsSvc,
+		Guard:     s.adminH,
+		UserGuard: s.accountsPubH,
+		PublicH:   s.reactionsH,
+		AdminH:    s.reactionsH,
+	})); err != nil {
+		s.logger.Error("failed to register reactions module", "error", err)
+	}
+	if err := reg.Register(notificationsmod.New(notificationsmod.Deps{
+		Service:   s.notificationsSvc,
+		UserGuard: s.accountsPubH,
+		Handler:   s.notificationsH,
+		Bus:       s.bus,
+	})); err != nil {
+		s.logger.Error("failed to register notifications module", "error", err)
+	}
 
 	tsConfigured := strings.TrimSpace(s.cfg.TurnstileSiteKey) != "" && strings.TrimSpace(s.cfg.TurnstileSecret) != ""
 	ctx := context.Background()
@@ -202,6 +232,15 @@ func (s *Server) setupModuleRegistry() {
 	}
 	if s.moderationAuthH != nil {
 		s.moderationAuthH.SetModuleChecker(reg.IsEnabled)
+	}
+	if s.commentsH != nil {
+		s.commentsH.SetModuleChecker(reg.IsEnabled)
+	}
+	if s.reactionsH != nil {
+		s.reactionsH.SetModuleChecker(reg.IsEnabled)
+	}
+	if s.notificationsH != nil {
+		s.notificationsH.SetModuleChecker(reg.IsEnabled)
 	}
 
 	if err := reg.MountRoutes(s.mux, adminPath, notFoundFn); err != nil {

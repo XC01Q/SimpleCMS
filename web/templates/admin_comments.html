@@ -1,0 +1,129 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">{{T .Lang "comments.admin_title"}}</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  {{template "admin_nav" .}}
+
+  <div class="window-body">
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
+
+    <div class="hud-nav mono">
+      <a class="nav-pill {{if eq .StatusFilter "all"}}active{{end}}" href="{{.AdminPath}}/comments?status=all">{{T .Lang "comments.status.all"}}</a>
+      <a class="nav-pill {{if eq .StatusFilter "pending"}}active{{end}}" href="{{.AdminPath}}/comments?status=pending">{{T .Lang "comments.status.pending"}}</a>
+      <a class="nav-pill {{if eq .StatusFilter "published"}}active{{end}}" href="{{.AdminPath}}/comments?status=published">{{T .Lang "comments.status.published"}}</a>
+      <a class="nav-pill {{if eq .StatusFilter "hidden"}}active{{end}}" href="{{.AdminPath}}/comments?status=hidden">{{T .Lang "comments.status.hidden"}}</a>
+      <a class="btn btn-secondary btn-xs" href="{{.AdminPath}}/comments/export.json">{{T .Lang "comments.export_json"}}</a>
+    </div>
+
+    <div class="grid-2">
+      <section class="subpanel">
+        <div class="subpanel-header mono">{{T .Lang "comments.queue_heading"}}</div>
+        <div class="subpanel-body">
+          {{if .Comments}}
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>{{T .Lang "admin.col.id"}}</th>
+                <th>{{T .Lang "comments.col_author"}}</th>
+                <th>{{T .Lang "admin.col.status"}}</th>
+                <th>{{T .Lang "comments.col_body"}}</th>
+                <th>{{T .Lang "admin.col.actions"}}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .Comments}}
+              <tr>
+                <td class="mono">#{{.ID}} ({{.TargetType}}:{{.TargetID}})</td>
+                <td class="mono">{{if .AuthorDisplay}}{{.AuthorDisplay}}{{else if .AuthorUsername}}{{.AuthorUsername}}{{else if .GuestName}}{{.GuestName}}{{else}}guest{{end}}</td>
+                <td class="mono">{{.Status}}</td>
+                <td>{{.BodyMD}}</td>
+                <td class="mono">
+                  <form method="POST" action="{{$.AdminPath}}/comments/{{.ID}}/status" class="inline-form">
+                    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                    <input type="hidden" name="status" value="published">
+                    <button type="submit" class="btn btn-xs">{{T $.Lang "comments.btn_approve"}}</button>
+                  </form>
+                  <form method="POST" action="{{$.AdminPath}}/comments/{{.ID}}/status" class="inline-form">
+                    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                    <input type="hidden" name="status" value="hidden">
+                    <button type="submit" class="btn btn-xs">{{T $.Lang "comments.btn_hide"}}</button>
+                  </form>
+                </td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+          {{else}}
+          <p class="mono kv-key">{{T .Lang "comments.no_comments"}}</p>
+          {{end}}
+
+          {{if .LocalReports}}
+          <h4 class="mono">{{T .Lang "comments.local_reports_heading"}}</h4>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>{{T .Lang "admin.col.id"}}</th>
+                <th>{{T .Lang "comments.col_reason"}}</th>
+                <th>{{T .Lang "admin.col.status"}}</th>
+                <th>{{T .Lang "admin.col.actions"}}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .LocalReports}}
+              <tr>
+                <td class="mono">#{{.ID}} -> #{{.CommentID}}</td>
+                <td>{{.ReasonCode}} {{.Details}}</td>
+                <td class="mono">{{.Status}}</td>
+                <td>
+                  {{if eq .Status "open"}}
+                  <form method="POST" action="{{$.AdminPath}}/comments/reports/{{.ID}}/resolve" class="inline-form">
+                    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                    <button type="submit" class="btn btn-xs">{{T $.Lang "comments.btn_resolve"}}</button>
+                  </form>
+                  {{end}}
+                </td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+          {{end}}
+        </div>
+      </section>
+
+      <aside class="subpanel">
+        <div class="subpanel-header mono">{{T .Lang "comments.settings_heading"}}</div>
+        <div class="subpanel-body">
+          <form method="POST" action="{{.AdminPath}}/comments/settings" class="form-stack">
+            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+            <label>{{T .Lang "comments.set.policy"}}
+              <select name="comments_policy">
+                <option value="all_registered" {{if eq .Config.Policy "all_registered"}}selected{{end}}>{{T .Lang "comments.policy.all_registered"}}</option>
+                <option value="verified_only" {{if eq .Config.Policy "verified_only"}}selected{{end}}>{{T .Lang "comments.policy.verified_only"}}</option>
+                <option value="disabled" {{if eq .Config.Policy "disabled"}}selected{{end}}>{{T .Lang "comments.policy.disabled"}}</option>
+              </select>
+            </label>
+            <label>{{T .Lang "comments.set.max_depth"}} <input type="number" name="comments_max_depth" min="1" max="6" value="{{.Config.MaxDepth}}"></label>
+            <label>{{T .Lang "comments.set.edit_window_min"}} <input type="number" name="comments_edit_window_min" min="0" max="1440" value="{{.Config.EditWindowMin}}"></label>
+            <label>{{T .Lang "comments.set.max_length"}} <input type="number" name="comments_max_length" min="50" max="10000" value="{{.Config.MaxLength}}"></label>
+            <label>{{T .Lang "comments.set.premod_first_n"}} <input type="number" name="comments_premod_first_n" min="0" max="50" value="{{.Config.PremodFirstN}}"></label>
+            <label>{{T .Lang "comments.set.autohide_reports"}} <input type="number" name="comments_autohide_reports" min="0" max="100" value="{{.Config.AutohideReports}}"></label>
+            <label>{{T .Lang "comments.set.min_age_links_hours"}} <input type="number" name="comments_min_account_age_links_hours" min="0" max="720" value="{{.Config.MinAccountAgeLinksHours}}"></label>
+            <label>{{T .Lang "comments.set.max_links"}} <input type="number" name="comments_max_links" min="0" max="20" value="{{.Config.MaxLinks}}"></label>
+            <label class="check-row"><input type="checkbox" name="comments_guest_enabled" {{if .Config.GuestEnabled}}checked{{end}}> {{T .Lang "comments.set.guest_enabled"}}</label>
+            <label>{{T .Lang "comments.set.stop_words"}} <input type="text" name="comments_stop_words" value="{{join .Config.StopWords ", "}}"></label>
+            <button type="submit" class="btn btn-primary btn-sm">{{T .Lang "admin.save_settings"}}</button>
+          </form>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+{{end}}

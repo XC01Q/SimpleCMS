@@ -95,7 +95,7 @@ func TestEveryEnvVarDocumentedInExample(t *testing.T) {
 
 func TestDocsLinksAndEnvParity(t *testing.T) {
 	langs := []string{"en", "ru", "fr", "es", "de", "uk", "ja"}
-	docNames := []string{"README.md", "QUICKSTART.md", "MODULES.md", "EVENTS.md", "ACCOUNTS.md", "SECURITY.md", "CLOUDFLARE.md", "HIDE-ORIGIN-IP.md", "SEO.md", "CONFIGURATION.md", "TROUBLESHOOTING.md"}
+	docNames := []string{"README.md", "QUICKSTART.md", "MODULES.md", "BACKGROUNDS.md", "EVENTS.md", "ACCOUNTS.md", "SECURITY.md", "CLOUDFLARE.md", "HIDE-ORIGIN-IP.md", "SEO.md", "CONFIGURATION.md", "TROUBLESHOOTING.md"}
 	docFiles := []string{
 		"README.md",
 		"AGENTS.md",

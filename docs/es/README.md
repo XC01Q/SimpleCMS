@@ -8,7 +8,7 @@
 
 ## Capacidades principales
 
-- **Interfaz Cyber-GNOME:** diseño modular de 4 ventanas (`00 // IDENT_NODE`, `01 // DATALOGS`, `02 // CONSTRUCTS`, `03 // SYS_ADMIN`) con 5 temas (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), fondo generativo Canvas 2D (`generative`, `static`, `off`) y terminal CLI interactivo (`/api/cli`).
+- **Interfaz Cyber-GNOME:** diseño modular de 4 ventanas (`00 // IDENT_NODE`, `01 // DATALOGS`, `02 // CONSTRUCTS`, `03 // SYS_ADMIN`) con 5 temas (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), motor matemático WebGL2 de carga diferida (`scene`, `rotate`, `static`, `off`) y terminal CLI interactivo (`/api/cli`).
 - **Multilingüe (7 idiomas):** interfaz pública, panel de administración, CLI y rutas SEO (`/{lang}/...`) en `en`, `ru`, `fr`, `es`, `de`, `uk` y `ja`, además de traducciones vinculadas (`translation_group`).
 - **Seguridad y OPSEC:** contraseñas con Argon2id, cookies `HttpOnly` firmadas con HMAC, tokens CSRF, limitador de peticiones por IP, validación de magic bytes con filtro Floyd-Steinberg Dither opcional, sanitización HTML `bluemonday`, CSP estricta (`script-src 'self'`), ruta de administración personalizable (`SIMPLECMS_ADMIN_PATH`) y Cloudflare Origin Lock (`X-Origin-Auth` + Tunnel + Turnstile).
 - **Analítica sin cookies y telemetría:** hash diario SHA-256 de visitantes, inserciones por lotes asíncronas en SQLite, flujo SSE en vivo y métricas Prometheus `/metrics` protegidas por token Bearer.
@@ -24,8 +24,9 @@
 6. [Solución de problemas](TROUBLESHOOTING.md) — ayuda con CSRF/setup, Docker, errores 521/522/525/526, SSE y comprobaciones locales
 7. [Sistema modular y perfiles](MODULES.md) — arquitectura modular, perfiles (`minimal`/`blog`/`community`/`full`) y guía de desarrollo
 8. [Referencia de EventBus tipado](EVENTS.md) — catálogo de eventos, estructuras, emisores y suscriptores
-Modelo de seguridad](SECURITY.md) — doble aislamiento de sesiones, RBAC `Can(...)`, bóveda y OPSEC SMTP
+9. [Modelo de seguridad](SECURITY.md) — doble aislamiento de sesiones, RBAC `Can(...)`, bóveda y OPSEC SMTP
 10. [Cuentas y moderación](ACCOUNTS.md) — roles, cómo ser autor, cola de revisión, reportes y reversiones
+11. [Motor de fondos y escenas](BACKGROUNDS.md) — núcleo WebGL2 diferido, 4 escenas, exportación PNG y escenas propias
 
 ## Estructura del repositorio y pruebas locales
 

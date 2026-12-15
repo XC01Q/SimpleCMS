@@ -47,7 +47,7 @@ In `/setup` festgelegt und jederzeit unter `<ADMIN_PATH>/settings` anpassbar:
 
 - **Knoten-Identität:** Seitentitel, Untertitel, Domain, Standardsprache (`en`, `ru`, `fr`, `es`, `de`, `uk`, `ja`).
 - **Eigentümerprofil:** Name/Handle, Stack, Bio, Avatar (optional mit 1-Bit-Floyd-Steinberg-Rasterung) und Bannerbild.
-- **Darstellung:** Standard-Theme (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), Canvas-2D-Hintergrundmodus (`generative`, `static`, `off`) und Animationen.
+- **Darstellung:** Standard-Theme (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), WebGL2-Hintergrund-Engine (`default_background`: `scene`, `rotate`, `static`, `off`; `background_default_scene`; `background_allowed_scenes`; `background_rotate_interval_sec`) und Animationen.
 - **Module:** Schalter für `DATALOGS`, `CONSTRUCTS`, Terminal-`CLI`, HUD-`TELEMETRY` und cookiefreie `ANALYTICS`.
 - **SEO und OPSEC:** `meta generator`-Schalter, Titelschema, Standard-Beschreibung/OG-Bild, Verifizierungstoken, `index_site`, `llms_txt_enabled`, `security_contact` und `indexnow_key`.
 

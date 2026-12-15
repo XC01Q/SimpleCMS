@@ -8,7 +8,7 @@
 
 ## Core Capabilities
 
-- **Cyber-GNOME Desktop UI:** 4-window modular layout (`00 // IDENT_NODE`, `01 // DATALOGS`, `02 // CONSTRUCTS`, `03 // SYS_ADMIN`) with 5 themes (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), Canvas 2D generative neuro-field background (`generative`, `static`, `off`), and an interactive terminal CLI (`/api/cli`).
+- **Cyber-GNOME Desktop UI:** 4-window modular layout (`00 // IDENT_NODE`, `01 // DATALOGS`, `02 // CONSTRUCTS`, `03 // SYS_ADMIN`) with 5 themes (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), lazy-loaded WebGL2 mathematical background engine (`scene`, `rotate`, `static`, `off`), and an interactive terminal CLI (`/api/cli`).
 - **7-Language i18n:** Localized UI, admin console, CLI, and SEO URLs (`/{lang}/...`) for `en`, `ru`, `fr`, `es`, `de`, `uk`, and `ja`, plus linked post/project translations (`translation_group`).
 - **Security Hardening:** Argon2id password hashing, HMAC-signed `HttpOnly` cookies, CSRF protection, per-IP token-bucket rate limiting, magic-byte upload validation with optional Floyd-Steinberg dithering, `bluemonday` HTML sanitization, strict CSP (`script-src 'self'`), customizable admin path (`SIMPLECMS_ADMIN_PATH`), and Cloudflare Origin Lock (`X-Origin-Auth` + Tunnel mode + Turnstile).
 - **Zero-Cookie Analytics & Telemetry:** Daily-salted SHA-256 visitor hashing, async channel batch inserts, SSE telemetry streams, and Bearer-protected Prometheus `/metrics`.
@@ -24,8 +24,9 @@
 6. [Troubleshooting Guide](TROUBLESHOOTING.md) — fixes for setup/CSRF, Docker profiles, 521/522/525/526/redirect loops, and local CI checks
 7. [Module System & Presets](MODULES.md) — modular architecture, presets (`minimal`/`blog`/`community`/`full`), and 15-minute module guide
 8. [Typed EventBus Reference](EVENTS.md) — domain event catalog, payloads, publishers, and subscribers
-Security & Privacy Model](SECURITY.md) — dual sessions, RBAC `Can(...)`, password denylist, rate limits, external SMTP OPSEC
+9. [Security & Privacy Model](SECURITY.md) — dual sessions, RBAC `Can(...)`, password denylist, rate limits, external SMTP OPSEC
 10. [Accounts & Moderation Guide](ACCOUNTS.md) — roles, becoming an author, queue review, complaints, and rollbacks
+11. [Background Engine & Scenes](BACKGROUNDS.md) — lazy-loaded WebGL2 core, 4 procedural scenes, HUD/PNG export, and custom scene guide
 
 ## Repository Layout and Local Verification
 

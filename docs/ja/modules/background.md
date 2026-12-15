@@ -1,74 +1,82 @@
 [English](../../en/modules/background.md) | [Русский](../../ru/modules/background.md) | [Français](../../fr/modules/background.md) | [Español](../../es/modules/background.md) | [Deutsch](../../de/modules/background.md) | [Українська](../../uk/modules/background.md) | [日本語](../../ja/modules/background.md)
 
-# `background` — 生成ニューロ背景
+# `background` — WebGL2 数理バックグラウンドエンジン
 
-Canvas 2D 生成背景（`web/static/js/background.js`）を制御し、FPS 自動制限、`prefers-reduced-motion` 準拠、静的フォールバックを備えます。
+遅延読み込みされる WebGL2 数理バックグラウンドエンジン（`web/static/js/background.js` + `web/static/js/bg/core.js` + 4 シーン）、Canvas 2D フォールバック、CSS 静的背景、HUD パネル、PNG エクスポート、および `/me/background` 設定保存を提供します（`v2.0.0`）。
 
-## 1. モジュールの役割
+## 1. 概要
 
-- Canvas 2D 生成背景（`web/static/js/background.js`）を制御し、FPS 自動制限、`prefers-reduced-motion` 準拠、静的フォールバックを備えます。
-- `internal/modules/background` 配下で他モジュールを直接 import せず `module.Module` 契約を実装しています。
+- `scene` または `rotate` モードが有効なときだけ `web/static/js/background.js`（`<= 4 KB`）および `web/static/js/bg/` 配下のモジュール（`core.js <= 10 KB`、`scenes/*.js <= 6 KB`、`scenes.json`、`input.js`、`math.js`、`post.js`、`panel.js`）を読み込みます。
+- 5 テーマの配色に同期した 4 つのプロシージャル数理シーン（`calabi-yau`、`clifford-attractor`、`lorenz`、`flow-field`）を `webgl2 -> canvas2d -> static -> off` のフォールバック連鎖で描画します。
+- HUD `[BG]` ポップオーバー（`panel.js`）、`#bg=<scene>:<seed>[:<preset>]` による URL ハッシュ共有、`1080p`/`1440p`/`4K` PNG エクスポート、`accounts` 有効時の `POST /me/background` 永続化を提供します。
 
 ## 2. 対象ユーザー
 
-- 初期セットアップや `/_sysadmin/modules` から構成を柔軟に制御したい運用者・管理者向けです。
+- `[BG]` や `/_sysadmin/settings` で背景をカスタマイズするサイト管理者・訪問者、および独自の WebGL2/Canvas 2D シーンを追加する開発者。
 
 ## 3. 有効化と無効化
 
-- `/setup`、`/_sysadmin/modules`、`SIMPLECMS_PRESET`、`SIMPLECMS_MODULES` から切り替え可能です（`core` は常に有効）。
+- `/setup`、`/_sysadmin/modules`、`SIMPLECMS_PRESET`、または `SIMPLECMS_MODULES` で制御します。`minimal` は `background` を含まず、`blog`・`community` は既定値 `static`、`full` は既定値 `scene` です。
 
 ```bash
 curl -I http://127.0.0.1:8080/static/js/background.js
+curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 ```
 
-## 4. 設定項目
+## 4. 設定
 
-| キー | 許容値 | 既定値 | 説明 |
+| キー | 許可値 | 既定値 | 説明 |
 | :--- | :--- | :--- | :--- |
-| `default_background` | `generative`, `static`, `off` | `static` (`generative` in `full`) | Background rendering mode |
+| `default_background` | `scene`、`rotate`、`static`、`off` | `static`（`full` は `scene`） | 背景エンジンの動作モード |
+| `background_default_scene` | `calabi-yau`、`clifford-attractor`、`lorenz`、`flow-field` | `calabi-yau` | 初期数理シーン |
+| `background_allowed_scenes` | カンマ区切りシーン ID または `*` | `calabi-yau,clifford-attractor,lorenz,flow-field` | HUD とローテーションで許可するシーン |
+| `background_rotate_interval_sec` | `10`–`3600` | `120` | `rotate` モード時の切り替え間隔（秒） |
 
 ## 5. 環境変数
 
-| 環境変数 | 既定値 | 必須 | 説明 |
+| 変数 | 既定値 | 必須 | 説明 |
 | :--- | :--- | :--- | :--- |
-| — | — | — | None |
+| — | — | — | DB 設定、CLI `bg`、HUD、`/me/background` から制御 |
 
-## 6. 権限一覧
+## 6. 権限
 
 | 権限 | ロール | 範囲 |
 | :--- | :--- | :--- |
-| `background.manage` | Admin | Configure default background rendering mode |
+| `background.manage` | Admin | 既定の背景モード、初期シーン、許可シーン、ローテーション間隔の管理 |
 
-## 7. ルート一覧
+## 7. ルート
 
-| メソッド | パス | アクセス制御 | 無効時の挙動 |
+| メソッド | パス | 認証 / 権限 | 無効時の動作 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/static/js/background.js` | Public static asset | Plain `404 Not Found` |
+| `GET` | `/static/js/background.js` | 公開静的アセット | 一律 `404 Not Found` |
+| `GET` | `/static/js/bg/*` | 静的モジュール（`scene`/`rotate` で遅延読み込み） | 一律 `404 Not Found` |
+| `POST` | `/me/background` | ログイン済みユーザー（`accounts`）+ CSRF | 一律 `404 Not Found` |
 
-## 8. プライバシーと IP の扱い
+## 8. プライバシーと IP
 
-- 公開トラフィックにトラッキング Cookie を設定しません。
-- 生 IP アドレスはデータベースに保存されません。
-- 外部通信は短いタイムアウト・リダイレクト禁止・中立的 `User-Agent` を強制します。
+- 公開トラフィックでトラッキング Cookie を一切使用せず、設定はブラウザの `localStorage` またはログインユーザーの `/me/background` に保存されます。
+- 外部 CDN や外部リクエスト、インラインスクリプト/`eval` を使わず、`script-src 'self'` CSP を厳密に満たします。
+- モバイルの加速度センサー入力は既定で無効であり、HUD 上の明示操作でのみ有効になります。
 
-## 9. よくある利用シナリオ
+## 9. 主な利用シナリオ
 
-1. `/_sysadmin/modules` からプリセット（`minimal` / `blog` / `community` / `full`）を適用します。
-2. 無効化時にルートが一律 `404 Not Found` を返すことを確認します。
+1. `blog` プリセット（`static`）の DevTools `Network` で、`scene` に切り替えるまで `bg/core.js` が取得されないことを確認する。
+2. `[BG]`（`#bg-toggle`）でシーン・プリセット・シード・Bloom・ブレンドモードを変更し、`#bg=lorenz:node42:classical` を共有する。
 
 ## 10. トラブルシューティング
 
-- **ルートが `404 Not Found` を返す：** `/_sysadmin/modules` または `SIMPLECMS_MODULES` で `background` が有効か確認してください。
+- **`/static/js/background.js` または `/static/js/bg/*` が `404 Not Found` を返す：** `/_sysadmin/modules` または `SIMPLECMS_MODULES` で `background` を有効にしてください。
+- **自動的に `static` へ切り替わる：** `prefers-reduced-motion: reduce`、`saveData`、`hardwareConcurrency <= 2`、または WebGL2/Canvas 2D 非対応のため安全ガードが働いています。
 
 ## 11. 無効化・削除時のデータ保護
 
-`background` を無効化しても SQLite テーブルと既存設定は削除されず安全に保持されます。
+`background` を無効にすると `/static/js/background.js`、`/static/js/bg/*`、`/me/background` は `404 Not Found` を返しますが、`user_bg_prefs` 行と `settings` の設定値は保持されます。
 
 ## 12. 関連モジュール
 
-関連モジュール：
+エンジン仕様およびカスタムシーン追加手順は [`BACKGROUNDS.md`](../BACKGROUNDS.md) を参照してください：
 
 - [`core`](core.md)
-- [`datalogs`](datalogs.md)
-- [`constructs`](constructs.md)
-- [MODULES.md](../MODULES.md) | [CONFIGURATION.md](../CONFIGURATION.md)
+- [`accounts`](accounts.md)
+- [`i18n`](i18n.md)
+- [BACKGROUNDS.md](../BACKGROUNDS.md) | [MODULES.md](../MODULES.md) | [CONFIGURATION.md](../CONFIGURATION.md)

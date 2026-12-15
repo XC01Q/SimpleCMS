@@ -47,7 +47,7 @@
 
 - **Вузол:** назва, підзаголовок, домен, мова за замовчуванням (`en`, `ru`, `fr`, `es`, `de`, `uk`, `ja`).
 - **Профіль власника:** ім'я/нік, стек, біографія, аватар (з опцією 1-бітного фільтра Dither Floyd-Steinberg) і банер.
-- **Оформлення за замовчуванням:** кольорова тема (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), режим Canvas 2D фону (`generative`, `static`, `off`) та налаштування анімацій.
+- **Оформлення за замовчуванням:** кольорова тема (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), WebGL2-рушій фону (`default_background`: `scene`, `rotate`, `static`, `off`; `background_default_scene`; `background_allowed_scenes`; `background_rotate_interval_sec`) та налаштування анімацій.
 - **Модулі:** незалежне увімкнення `DATALOGS`, `CONSTRUCTS`, термінала `CLI`, `TELEMETRY` та веб-аналітики `ANALYTICS`.
 - **SEO та OPSEC:** відображення `meta generator`, шаблон заголовків, дефолтний опис і OG, коди верифікації, `index_site`, `llms_txt_enabled`, `security_contact`, ключ `indexnow_key`.
 

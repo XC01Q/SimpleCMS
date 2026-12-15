@@ -1,74 +1,82 @@
 [English](../../en/modules/background.md) | [Русский](../../ru/modules/background.md) | [Français](../../fr/modules/background.md) | [Español](../../es/modules/background.md) | [Deutsch](../../de/modules/background.md) | [Українська](../../uk/modules/background.md) | [日本語](../../ja/modules/background.md)
 
-# `background` — Fondo generativo
+# `background` — Motor matemático WebGL2 de fondo
 
-Sirve el campo neuronal procedimental en Canvas 2D (`web/static/js/background.js`) con límite adaptativo de FPS, soporte `prefers-reduced-motion` y respaldo estático.
+Sirve el motor matemático WebGL2 con carga diferida (`web/static/js/background.js` + `web/static/js/bg/core.js` + 4 escenas), respaldo Canvas 2D, fondo estático CSS, panel HUD, exportación PNG y guardado en `/me/background` (`v2.0.0`).
 
-## 1. Qué hace el módulo
+## 1. Qué hace
 
-- Sirve el campo neuronal procedimental en Canvas 2D (`web/static/js/background.js`) con límite adaptativo de FPS, soporte `prefers-reduced-motion` y respaldo estático.
-- Implementa el contrato `module.Module` en `internal/modules/background` sin importar otros módulos.
+- Sirve `web/static/js/background.js` (`<= 4 KB`) y los módulos bajo `web/static/js/bg/` (`core.js <= 10 KB`, `scenes/*.js <= 6 KB`, `scenes.json`, `input.js`, `math.js`, `post.js`, `panel.js`) solo cuando el modo `scene` o `rotate` está activo.
+- Renderiza 4 escenas procedurales (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`) adaptadas a los 5 temas con cadena de respaldo `webgl2 -> canvas2d -> static -> off`.
+- Incluye el panel HUD `[BG]` (`panel.js`), enlaces compartibles `#bg=<scene>:<seed>[:<preset>]`, exportación PNG `1080p`/`1440p`/`4K` y persistencia en `POST /me/background` cuando `accounts` está activo.
 
-## 2. Para quién está pensado
+## 2. Para quién es
 
-- Administradores y autores que configuran la plataforma mediante perfiles o `/_sysadmin/modules`.
+- Administradores y visitantes que personalizan la estética en `[BG]` o `/_sysadmin/settings`, y desarrolladores que añaden escenas WebGL2/Canvas 2D personalizadas.
 
 ## 3. Activación y desactivación
 
-- Se activa o desactiva desde `/setup`, `/_sysadmin/modules`, `SIMPLECMS_PRESET` o `SIMPLECMS_MODULES` (`core` permanece siempre activo).
+- Configurable en `/setup`, `/_sysadmin/modules`, `SIMPLECMS_PRESET` o `SIMPLECMS_MODULES`. `minimal` omite `background`; `blog` y `community` usan `static`; `full` usa `scene`.
 
 ```bash
 curl -I http://127.0.0.1:8080/static/js/background.js
+curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 ```
 
-## 4. Configuración
+## 4. Ajustes
 
-| Clave | Valores | Defecto | Descripción |
+| Clave | Valores permitidos | Predeterminado | Descripción |
 | :--- | :--- | :--- | :--- |
-| `default_background` | `generative`, `static`, `off` | `static` (`generative` in `full`) | Background rendering mode |
+| `default_background` | `scene`, `rotate`, `static`, `off` | `static` (`scene` en `full`) | Modo del motor de fondo |
+| `background_default_scene` | `calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field` | `calabi-yau` | Escena matemática inicial |
+| `background_allowed_scenes` | IDs separados por coma o `*` | `calabi-yau,clifford-attractor,lorenz,flow-field` | Escenas permitidas en HUD y rotación |
+| `background_rotate_interval_sec` | `10`–`3600` | `120` | Intervalo de rotación en segundos (`rotate`) |
 
 ## 5. Variables de entorno
 
-| Variable | Defecto | Requerida | Descripción |
+| Variable | Predeterminado | Requerida | Descripción |
 | :--- | :--- | :--- | :--- |
-| — | — | — | None |
+| — | — | — | Controlado por ajustes en BD, CLI `bg`, HUD y `/me/background` |
 
 ## 6. Permisos
 
 | Permiso | Roles | Alcance |
 | :--- | :--- | :--- |
-| `background.manage` | Admin | Configure default background rendering mode |
+| `background.manage` | Admin | Configurar modo por defecto, escena inicial, lista permitida e intervalo de rotación |
 
 ## 7. Rutas
 
-| Método | Ruta | Acceso | Si está desactivado |
+| Método | Ruta | Auth / Permiso | Comportamiento al desactivar |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/static/js/background.js` | Public static asset | Plain `404 Not Found` |
+| `GET` | `/static/js/background.js` | Recurso estático público | `404 Not Found` uniforme |
+| `GET` | `/static/js/bg/*` | Módulos estáticos (carga diferida en `scene`/`rotate`) | `404 Not Found` uniforme |
+| `POST` | `/me/background` | Usuario autenticado (`accounts`) + CSRF | `404 Not Found` uniforme |
 
 ## 8. Privacidad e IP
 
-- Cero cookies en tráfico público.
-- No almacena direcciones IP reales.
-- Peticiones salientes con timeouts estrictos, sin redirecciones y `User-Agent` neutro.
+- Cero cookies de seguimiento en tráfico público; las preferencias quedan en `localStorage` o en `/me/background` para usuarios autenticados.
+- Sin CDN externos, shaders remotos ni peticiones salientes; cumple la CSP estricta `script-src 'self'` sin `eval` ni scripts inline.
+- El acelerómetro móvil permanece desactivado hasta que el usuario lo activa en el HUD.
 
 ## 9. Escenarios comunes
 
-1. Selecciona un perfil (`minimal`, `blog`, `community`, `full`) en `/_sysadmin/modules`.
-2. Verifica que al desactivar se devuelva `404 Not Found` uniforme.
+1. Verifique en la pestaña `Network` con el preset `blog` (`static`) que `bg/core.js` no se descarga hasta activar el modo `scene`.
+2. Cambie escena, preset, semilla, bloom o modo de fusión desde `[BG]` (`#bg-toggle`) o comparta `#bg=lorenz:node42:classical`.
 
 ## 10. Solución de problemas
 
-- **La ruta devuelve `404 Not Found`:** comprueba que `background` esté habilitado en `/_sysadmin/modules`.
+- **`/static/js/background.js` o `/static/js/bg/*` devuelve `404 Not Found`:** active `background` en `/_sysadmin/modules` o `SIMPLECMS_MODULES`.
+- **El motor vuelve solo a `static`:** `prefers-reduced-motion: reduce`, `saveData`, `hardwareConcurrency <= 2` o la falta de WebGL2/Canvas 2D activó la protección automática.
 
-## 11. Ciclo de vida de los datos al desactivar o eliminar
+## 11. Ciclo de vida de datos al desactivar
 
-Desactivar `background` detiene sus trabajos y rutas preservando íntegras todas las tablas de SQLite y configuraciones.
+Al desactivar `background`, `/static/js/background.js`, `/static/js/bg/*` y `/me/background` devuelven `404 Not Found` manteniendo intactas las filas de `user_bg_prefs` y `settings`.
 
 ## 12. Módulos relacionados
 
-Módulos relacionados:
+Consulte la guía completa del motor y el tutorial de escenas personalizadas en [`BACKGROUNDS.md`](../BACKGROUNDS.md):
 
 - [`core`](core.md)
-- [`datalogs`](datalogs.md)
-- [`constructs`](constructs.md)
-- [MODULES.md](../MODULES.md) | [CONFIGURATION.md](../CONFIGURATION.md)
+- [`accounts`](accounts.md)
+- [`i18n`](i18n.md)
+- [BACKGROUNDS.md](../BACKGROUNDS.md) | [MODULES.md](../MODULES.md) | [CONFIGURATION.md](../CONFIGURATION.md)

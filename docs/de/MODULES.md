@@ -40,7 +40,7 @@ Wähle ein Preset beim Setup (`/setup` oder `./install.sh --preset=...`), per `S
 | `minimal` | `core`, `datalogs`, `seo` | `static` | Schlankes Blog mit Feeds und Sitemap |
 | `blog` (Standard) | `core`, `datalogs`, `seo`, `constructs`, `analytics`, `i18n`, `background` | `static` | Vollständiger Publikationsknoten ohne Cloudflare-API/Origin-Lock |
 | `community` | `blog`-Preset + künftige Community-Module (`accounts`, `rbac`, `moderation`, `comments`, `reactions`, `notifications`) | `static` | Zukunftssicheres Profil (nicht registrierte Module werden übersprungen) |
-| `full` | `community`-Preset + `cloudflare` | `generative` | Komplettpaket inkl. Cloudflare Origin Lock und Turnstile |
+| `full` | `community`-Preset + `cloudflare` | `scene` | Komplettpaket inkl. Cloudflare Origin Lock und Turnstile |
 
 ```env
 SIMPLECMS_PRESET=blog
@@ -105,7 +105,7 @@ type Module interface {
 - [seo](modules/seo.md) — Meta-Tags, JSON-LD, 1200x630-OG-Karten, Sitemaps, Feeds, Weiterleitungen, 404-Monitor, IndexNow
 - [cloudflare](modules/cloudflare.md) — Cloudflare-API Plan/Apply-Assistent, Turnstile, Cache-Purge und CIDR-Abgleich
 - [i18n](modules/i18n.md) — 7-Sprachen-System, Sprachwechsler und `/{lang}/...`-Routen
-- [background](modules/background.md) — Prozeduraler Canvas-2D-Hintergrund und statischer SVG-Fallback
+- [background](modules/background.md) — Modularer WebGL2-Mathe-Hintergrund per Lazy Loading (4 Szenen, Canvas-2D/Static-Fallback, PNG-Export) | [BACKGROUNDS.md](BACKGROUNDS.md)
 - [rbac](modules/rbac.md) — Multi-Rollen-RBAC (`can`) und Schutz vor Selbst-Aussperrung
 - [accounts](modules/accounts.md) — Registrierung, getrennte Sitzungen, `/me`-Portal, Recovery-Codes und SMTP-Relay
 - [moderation](modules/moderation.md) — Moderations-Warteschlange, `/me`-Autorenbereich, Auto-Checks, Meldungen & Rollbacks

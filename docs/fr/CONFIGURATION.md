@@ -47,7 +47,7 @@ Définis dans `/setup` et modifiables en direct dans `<ADMIN_PATH>/settings` :
 
 - **Identité du nœud :** titre du site, sous-titre, domaine, langue par défaut (`en`, `ru`, `fr`, `es`, `de`, `uk`, `ja`).
 - **Profil propriétaire :** nom/pseudo, stack, bio, avatar (avec option tramage 1-bit Floyd-Steinberg) et bannière.
-- **Apparence par défaut :** thème (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), mode de fond Canvas 2D (`generative`, `static`, `off`) et animations.
+- **Apparence par défaut :** thème (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), moteur d'arrière-plan WebGL2 (`default_background` : `scene`, `rotate`, `static`, `off` ; `background_default_scene` ; `background_allowed_scenes` ; `background_rotate_interval_sec`) et animations.
 - **Modules :** activation indépendante de `DATALOGS`, `CONSTRUCTS`, terminal `CLI`, `TELEMETRY` HUD et `ANALYTICS` sans cookie.
 - **SEO et OPSEC :** affichage de `meta generator`, modèle de titre, méta-description/OG par défaut, codes de vérification, `index_site`, `llms_txt_enabled`, `security_contact` et clé `indexnow_key`.
 

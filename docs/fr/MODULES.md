@@ -40,7 +40,7 @@ Choisissez un profil lors de l'installation (`/setup` ou `./install.sh --preset=
 | `minimal` | `core`, `datalogs`, `seo` | `static` | Blog minimal avec flux RSS/Atom et Sitemap |
 | `blog` (par défaut) | `core`, `datalogs`, `seo`, `constructs`, `analytics`, `i18n`, `background` | `static` | Nœud complet sans verrou Cloudflare Proxy/API |
 | `community` | Profil `blog` + futurs modules communautaires (`accounts`, `rbac`, `moderation`, `comments`, `reactions`, `notifications`) | `static` | Profil évolutif (les modules non enregistrés sont ignorés) |
-| `full` | Profil `community` + `cloudflare` | `generative` | Suite complète incluant Origin Lock Cloudflare et Turnstile |
+| `full` | Profil `community` + `cloudflare` | `scene` | Suite complète incluant Origin Lock Cloudflare et Turnstile |
 
 ```env
 SIMPLECMS_PRESET=blog
@@ -105,7 +105,7 @@ type Module interface {
 - [seo](modules/seo.md) — Balises meta, JSON-LD, cartes OG 1200x630, sitemaps, flux, redirections, moniteur 404, IndexNow
 - [cloudflare](modules/cloudflare.md) — Assistant API Plan/Apply Cloudflare, Turnstile, purge de cache, synchronisation CIDR
 - [i18n](modules/i18n.md) — Moteur 7 langues, sélecteur de locale et routes `/{lang}/...`
-- [background](modules/background.md) — Fond génératif Canvas 2D et repli SVG statique
+- [background](modules/background.md) — Moteur mathématique WebGL2 à chargement paresseux (4 scènes, repli Canvas 2D/statique, export PNG) | [BACKGROUNDS.md](BACKGROUNDS.md)
 - [rbac](modules/rbac.md) — Permissions multi-rôles (`can`) et protection anti-verrouillage
 - [accounts](modules/accounts.md) — Inscription, sessions séparées, portail `/me`, récupération et relais SMTP
 - [moderation](modules/moderation.md) — File de modération, espace `/me`, contrôles automatiques, signalements et annulations

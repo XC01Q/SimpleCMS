@@ -8,7 +8,7 @@
 
 ## 主な機能
 
-- **Cyber-GNOME デスクトップ UI：** 4 つのモジュラーウィンドウ（`00 // IDENT_NODE`、`01 // DATALOGS`、`02 // CONSTRUCTS`、`03 // SYS_ADMIN`）、5 つのテーマ（`gnome-dark`、`blueprint-cyan`、`gits-phosphor`、`dedsec-crimson`、`night-city`）、Canvas 2D 生成ニューロフィールド背景（`generative`、`static`、`off`）、対話型ターミナル CLI（`/api/cli`）を搭載しています。
+- **Cyber-GNOME デスクトップ UI：** 4 つのモジュラーウィンドウ（`00 // IDENT_NODE`、`01 // DATALOGS`、`02 // CONSTRUCTS`、`03 // SYS_ADMIN`）、5 つのテーマ（`gnome-dark`、`blueprint-cyan`、`gits-phosphor`、`dedsec-crimson`、`night-city`）、遅延読み込み WebGL2 数理バックグラウンドエンジン（`scene`、`rotate`、`static`、`off`）、対話型ターミナル CLI（`/api/cli`）を搭載しています。
 - **7 言語対応（i18n）：** 公開 UI、管理コンソール、CLI、SEO URL（`/{lang}/...`）が `en`・`ru`・`fr`・`es`・`de`・`uk`・`ja` に対応し、記事・プロジェクトの翻訳リンク（`translation_group`）もサポートします。
 - **セキュリティと OPSEC：** Argon2id パスワードハッシュ、HMAC 署名付き `HttpOnly` Cookie、CSRF 保護、IP 単位のレート制限、マジックバイト検証とオプションのディザ（Floyd-Steinberg）、`bluemonday` HTML サニタイズ、厳格な CSP（`script-src 'self'`）、管理パス変更（`SIMPLECMS_ADMIN_PATH`）、Cloudflare Origin Lock（`X-Origin-Auth` + Tunnel + Turnstile）を備えます。
 - **Cookie 不要の解析とテレメトリ：** 日次ローテーションソルトによる SHA-256 ビジター識別、非同期チャネル経由の SQLite バッチ書き込み、SSE ライブストリーム、Bearer 認証付き Prometheus `/metrics` を提供します。
@@ -24,8 +24,9 @@
 6. [トラブルシューティング](TROUBLESHOOTING.md) — Setup/CSRF、Docker、521/522/525/526 エラー、SSE、ローカル CI 検証の対処法
 7. [モジュールシステムとプリセット](MODULES.md) — モジュール構成、プリセット（`minimal`/`blog`/`community`/`full`）、開発ガイド
 8. [型付き EventBus リファレンス](EVENTS.md) — ドメインイベント一覧、ペイロード、発行元と購読者
-セキュリティとプライバシー](SECURITY.md) — 二重セッション分離、RBAC `Can(...)`、Vault、外部 SMTP OPSEC
+9. [セキュリティとプライバシー](SECURITY.md) — 二重セッション分離、RBAC `Can(...)`、Vault、外部 SMTP OPSEC
 10. [アカウントとモデレーション](ACCOUNTS.md) — ロール、投稿者になる方法、審査キュー、通報と復元
+11. [バックグラウンドエンジンとシーン](BACKGROUNDS.md) — 遅延読み込み WebGL2 コア、4 シーン、PNG 出力と独自シーン作成ガイド
 
 ## リポジトリ構成とローカル検証
 

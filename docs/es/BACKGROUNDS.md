@@ -1,0 +1,162 @@
+[English](../en/BACKGROUNDS.md) | [Русский](../ru/BACKGROUNDS.md) | [Français](../fr/BACKGROUNDS.md) | [Español](../es/BACKGROUNDS.md) | [Deutsch](../de/BACKGROUNDS.md) | [Українська](../uk/BACKGROUNDS.md) | [日本語](../ja/BACKGROUNDS.md)
+
+# Motor de fondos y escenas matemáticas
+
+SimpleCMS v2.0.0 incorpora un motor matemático WebGL2 modular escrito en módulos ES nativos sin dependencias bajo `web/static/js/bg/`.
+
+## 1. Arquitectura y carga diferida
+
+El diseño HTML carga únicamente `web/static/js/background.js` (`<= 4 KB`) cuando el módulo `background` está activo. En modo `static` u `off`, el núcleo y las escenas **nunca se descargan**.
+
+| Componente | Ruta | Presupuesto | Función |
+| :--- | :--- | :--- | :--- |
+| Cargador | `web/static/js/background.js` | `<= 4 KB` | Resuelve `localStorage`, `#bg=`, ajustes y protecciones; carga `core.js` solo en `scene`/`rotate` |
+| Núcleo WebGL2 | `web/static/js/bg/core.js` | `<= 10 KB` | Contexto WebGL2, seguimiento de recursos GPU, transición de paletas, `dispose()` sin fugas |
+| Postproceso y exportación | `web/static/js/bg/post.js` | Incluido en `bg/` | Bloom FBO opcional a media resolución y exportación PNG `1080p`/`1440p`/`4K` |
+| Entrada y matemáticas | `web/static/js/bg/input.js`, `math.js` | Incluido en `bg/` | Puntero/táctil, desplazamiento, pulsos de teclado, acelerómetro opcional, PRNG |
+| Panel HUD | `web/static/js/bg/panel.js` | `<= 8 KB` | Popover `[BG]` cargado bajo demanda y copia de enlaces |
+| Manifiesto y escenas | `web/static/js/bg/scenes.json`, `scenes/*.js` | `<= 6 KB` c/u | Registro de escenas y shaders WebGL2 + Canvas 2D |
+
+Todos los scripts cumplen la CSP estricta `script-src 'self'` sin `eval`, sin scripts inline y sin texto dibujado dentro de `<canvas>`.
+
+## 2. Modos, respaldos y control de rendimiento
+
+Modos disponibles según el perfil (`minimal` omite `background`; `blog`/`community` usan `static`; `full` usa `scene`):
+
+- `scene`: renderiza una escena matemática fija.
+- `rotate`: rota entre `background_allowed_scenes` cada `background_rotate_interval_sec` segundos.
+- `static`: muestra el fondo CSS ligero sin descargar WebGL2.
+- `off`: desactiva por completo la capa de fondo.
+
+Respaldo y límites adaptativos:
+
+1. Activa `static` automáticamente con `prefers-reduced-motion: reduce`, `navigator.connection.saveData === true` o `navigator.hardwareConcurrency <= 2`.
+2. Cadena de degradación `webgl2 -> canvas2d -> static -> off` con manejo seguro de `webglcontextlost`/`webglcontextrestored`.
+3. Límite de 60 FPS en escritorio (`30 FPS` en móvil), DPR limitado (`<= 1.5` o `<= 1.0`), pausa con `document.hidden`/`blur`/`IntersectionObserver`, y reducción de densidad ante caídas de FPS.
+4. En la administración la clase `.bg-quiet` atenúa el fondo para mantener contraste `WCAG AA`.
+
+## 3. Escenas matemáticas integradas
+
+Cada escena en `web/static/js/bg/scenes/` ofrece 3 preajustes en `scenes.json`:
+
+| ID de escena | Matemáticas | Preajustes (`scenes.json`) |
+| :--- | :--- | :--- |
+| `calabi-yau` | Proyección de variedad compleja $(z_1^n + z_2^n = 1)$ sobre hojas de Riemann | `quintic`, `cubic-wire`, `sextic-lattice` |
+| `clifford-attractor` | Atractor extraño trigonométrico 2D proyectado en cinta 3D | `filament`, `nebula`, `crest` |
+| `lorenz` | Integración 3D RK2 de las ecuaciones convectivas de Lorenz | `classical`, `tight-orbit`, `drift-points` |
+| `flow-field` | Líneas de corriente rotacionales sobre potenciales de onda multifrecuencia | `currents`, `vortex`, `telemetry` |
+
+## 4. Controles HUD, entrada en vivo y enlaces compartibles
+
+- **Popover HUD (`#bg-toggle`):** modo (`scene`, `rotate`, `static`, `off`), escena, preajuste, semilla aleatoria, estilo (`surface+wireframe`, `surface`, `wireframe`, `points`), fusión (`normal`, `screen`, `add`, `overlay`, `difference`), bloom, acelerómetro y exportación PNG (`1080p`, `1440p`, `4K`).
+- **Enlaces compartibles:** añada `#bg=<scene>:<seed>[:<preset>]` a la URL:
+
+```text
+#bg=lorenz:node42:classical
+```
+
+- **Entrada interactiva:** reacciona al puntero, scroll, clics e impulsos de teclado fuera de `<input>`/`<textarea>`/`[contenteditable]`.
+- **CLI y perfil:** ejecute `bg status`, `bg scene <id>`, `bg mode <mode>`, `bg preset <id>` o `bg seed <seed>`, y guarde en `POST /me/background` cuando `accounts` esté activo.
+
+## 5. Cómo añadir una escena personalizada
+
+### 5.1 Implementar el módulo de escena
+
+Cree `web/static/js/bg/scenes/torus-knot.js` exportando (`init`, `resize`, `update`, `render`, `render2D`, `dispose`). Registre los recursos GPU con `ctx` y libérelos en `dispose()` para evitar fugas:
+
+```js
+const VS = `#version 300 es
+in vec3 p;
+uniform mat4 uMVP;
+void main() {
+  gl_Position = uMVP * vec4(p, 1.0);
+  gl_PointSize = 2.0;
+}`;
+
+const FS = `#version 300 es
+precision mediump float;
+uniform vec3 uC[4];
+uniform float uA;
+out vec4 o;
+void main() {
+  o = vec4(uC[1], uA);
+}`;
+
+export default {
+  id: "torus-knot",
+  name: "bg.scene.torus_knot",
+  params: { p: 3, q: 5 },
+  _res: null,
+
+  init(gl, ctx, st) {
+    this.dispose(gl, ctx);
+    if (!gl) return;
+    const prog = ctx.prog(VS, FS);
+    const steps = ctx.quality >= 3 ? 1200 : 600;
+    const pts = new Float32Array(steps * 3);
+    const pK = Number(st.params?.p ?? 3);
+    const qK = Number(st.params?.q ?? 5);
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const r = 0.72 + 0.28 * Math.cos(qK * a);
+      pts[i * 3] = r * Math.cos(pK * a);
+      pts[i * 3 + 1] = r * Math.sin(pK * a);
+      pts[i * 3 + 2] = 0.28 * Math.sin(qK * a);
+    }
+    const pBuf = ctx.buf(pts);
+    const vao = ctx.vao(prog, [{ name: "p", buf: pBuf, size: 3 }]);
+    this._res = { prog, pBuf, vao, steps };
+  },
+
+  resize(_w, _h, _ctx) {},
+  update(_t, _dt, _inp, _st, _ctx) {},
+
+  render(gl, st, ctx) {
+    const r = this._res;
+    if (!r) return;
+    gl.useProgram(r.prog);
+    gl.bindVertexArray(r.vao);
+    gl.uniformMatrix4fv(gl.getUniformLocation(r.prog, "uMVP"), false, ctx.mvp(st.phase, 0.4, 0.25));
+    gl.uniform3fv(gl.getUniformLocation(r.prog, "uC"), new Float32Array(ctx.palette.stops.flat()));
+    gl.uniform1f(gl.getUniformLocation(r.prog, "uA"), st.opacity);
+    gl.drawArrays(st.renderMode === "points" ? gl.POINTS : gl.LINE_LOOP, 0, r.steps);
+    gl.bindVertexArray(null);
+  },
+
+  render2D(c, w, h, t, _inp, st, ctx) {
+    const col = ctx.palette.stops[1].map((v) => Math.round(v * 255));
+    c.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},0.55)`;
+    c.beginPath();
+    for (let i = 0; i <= 240; i++) {
+      const a = (i / 240) * Math.PI * 2 + t * 0.2;
+      const x = w * 0.5 + Math.cos(a * 3) * (w * 0.22);
+      const y = h * 0.5 + Math.sin(a * 5) * (h * 0.22);
+      if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+    }
+    c.stroke();
+  },
+
+  dispose(_gl, ctx) {
+    if (!this._res) return;
+    for (const k of ["prog", "vao", "pBuf"]) ctx?.del?.(this._res[k]);
+    this._res = null;
+  },
+};
+```
+
+### 5.2 Registrar en `scenes.json` y locales
+
+Añada la entrada en `web/static/js/bg/scenes.json`, agregue las claves `bg.scene.*` y `bg.preset.*` en los 7 archivos `web/locales/<lang>.json`, inclúyala en `background_allowed_scenes` y verifique con `make ci` que no supera `6144` bytes:
+
+```json
+{
+  "id": "torus-knot",
+  "nameKey": "bg.scene.torus_knot",
+  "file": "torus-knot.js",
+  "presets": [
+    { "id": "trefoil", "labelKey": "bg.preset.trefoil", "params": { "p": 2, "q": 3 } },
+    { "id": "cinquefoil", "labelKey": "bg.preset.cinquefoil", "params": { "p": 3, "q": 5 } },
+    { "id": "orbital", "labelKey": "bg.preset.orbital", "params": { "p": 5, "q": 7 } }
+  ]
+}
+```

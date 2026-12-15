@@ -40,7 +40,7 @@ Select a bundle at install time (`/setup` or `./install.sh --preset=...`), via `
 | `minimal` | `core`, `datalogs`, `seo` | `static` | Lightweight personal blog with feeds & sitemaps |
 | `blog` (default) | `core`, `datalogs`, `seo`, `constructs`, `analytics`, `i18n`, `background` | `static` | Full publishing node without Cloudflare API/Proxy lock |
 | `community` | `blog` preset + future community modules (`accounts`, `rbac`, `moderation`, `comments`, `reactions`, `notifications`) | `static` | Forward-compatible bundle (unregistered modules skipped cleanly) |
-| `full` | `community` preset + `cloudflare` | `generative` | Complete feature set including Tunnel/Proxy Origin Lock & Turnstile |
+| `full` | `community` preset + `cloudflare` | `scene` | Complete feature set including Tunnel/Proxy Origin Lock & Turnstile |
 
 ```env
 SIMPLECMS_PRESET=blog
@@ -105,7 +105,7 @@ type Module interface {
 - [seo](modules/seo.md) — Meta tags, JSON-LD, 1200x630 OG cards, sitemaps, feeds, redirects, 404 monitor, IndexNow
 - [cloudflare](modules/cloudflare.md) — Cloudflare API Plan/Apply wizard, Turnstile CAPTCHA, edge cache purge, CIDR sync
 - [i18n](modules/i18n.md) — 7-language locale engine, switchers, and localized `/{lang}/...` routes
-- [background](modules/background.md) — Canvas 2D procedural neuro-field animation and static SVG fallback
+- [background](modules/background.md) — Lazy-loaded WebGL2 mathematical background engine (4 scenes, Canvas 2D/static fallback, PNG export) | [BACKGROUNDS.md](BACKGROUNDS.md)
 - [rbac](modules/rbac.md) — Multi-role RBAC permissions (`can`) and self-lockout guard
 - [accounts](modules/accounts.md) — User registration, separate sessions, `/me` portal, recovery codes, SMTP relay
 - [moderation](modules/moderation.md) — Pre-publish review queue, `/me` author portal, auto-checks, complaints, reversible actions

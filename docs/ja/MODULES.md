@@ -40,7 +40,7 @@ flowchart TD
 | `minimal` | `core`, `datalogs`, `seo` | `static` | フィードとサイトマップを備えた軽量ブログ |
 | `blog`（既定） | `core`, `datalogs`, `seo`, `constructs`, `analytics`, `i18n`, `background` | `static` | Cloudflare API / Origin Lock なしの標準構成 |
 | `community` | `blog` + 将来のコミュニティモジュール（`accounts`, `rbac`, `moderation`, `comments`, `reactions`, `notifications`） | `static` | 拡張互換プリセット（未登録モジュールは安全にスキップ） |
-| `full` | `community` + `cloudflare` | `generative` | Tunnel/Proxy Origin Lock と Turnstile を含む全機能構成 |
+| `full` | `community` + `cloudflare` | `scene` | Tunnel/Proxy Origin Lock と Turnstile を含む全機能構成 |
 
 ```env
 SIMPLECMS_PRESET=blog
@@ -105,7 +105,7 @@ type Module interface {
 - [seo](modules/seo.md) — メタタグ、JSON-LD、1200x630 OG カード、サイトマップ、フィード、リダイレクト、404 監視、IndexNow
 - [cloudflare](modules/cloudflare.md) — Cloudflare API Plan/Apply ウィザード、Turnstile、キャッシュパージ、CIDR 更新
 - [i18n](modules/i18n.md) — 7 言語ローカライズ、言語切替、`/{lang}/...` ルート
-- [background](modules/background.md) — Canvas 2D 生成ニューロフィールド背景と静的 SVG フォールバック
+- [background](modules/background.md) — 遅延読み込み WebGL2 数理バックグラウンドエンジン（4 シーン・Canvas 2D/静的フォールバック・PNG 書き出し） | [BACKGROUNDS.md](BACKGROUNDS.md)
 - [rbac](modules/rbac.md) — 複数ロール RBAC（`can`）と自己ロックアウト防止
 - [accounts](modules/accounts.md) — 登録、分離セッション、`/me` ポータル、回復コード、外部 SMTP リレー
 - [moderation](modules/moderation.md) — 事前審査キュー、`/me` 投稿者ポータル、自動チェック、通報とロールバック

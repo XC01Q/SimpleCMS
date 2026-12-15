@@ -8,7 +8,7 @@
 
 ## Fonctionnalités principales
 
-- **Interface Cyber-GNOME :** disposition modulaire à 4 fenêtres (`00 // IDENT_NODE`, `01 // DATALOGS`, `02 // CONSTRUCTS`, `03 // SYS_ADMIN`) avec 5 thèmes (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), fond génératif Canvas 2D (`generative`, `static`, `off`) et terminal CLI interactif (`/api/cli`).
+- **Interface Cyber-GNOME :** disposition modulaire à 4 fenêtres (`00 // IDENT_NODE`, `01 // DATALOGS`, `02 // CONSTRUCTS`, `03 // SYS_ADMIN`) avec 5 thèmes (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), moteur d'arrière-plan mathématique WebGL2 à chargement paresseux (`scene`, `rotate`, `static`, `off`) et terminal CLI interactif (`/api/cli`).
 - **Multilingue (7 langues) :** interface publique, console d'administration, CLI et URL SEO (`/{lang}/...`) en `en`, `ru`, `fr`, `es`, `de`, `uk` et `ja`, avec traductions liées (`translation_group`).
 - **Sécurité et OPSEC :** hachage Argon2id, cookies `HttpOnly` signés HMAC, jetons CSRF, limitation de débit par IP, validation des magic bytes avec tramage Floyd-Steinberg optionnel, assainissement HTML `bluemonday`, CSP strict (`script-src 'self'`), préfixe admin personnalisable (`SIMPLECMS_ADMIN_PATH`) et Cloudflare Origin Lock (`X-Origin-Auth` + Tunnel + Turnstile).
 - **Analytique sans cookie et télémétrie :** hachage quotidien SHA-256 des visiteurs, insertions groupées asynchrones en SQLite, flux SSE en direct et métriques Prometheus `/metrics` protégées par jeton Bearer.
@@ -24,8 +24,9 @@
 6. [Dépannage](TROUBLESHOOTING.md) — résolution des erreurs CSRF/setup, Docker, 521/522/525/526, SSE et vérifications locales
 7. [Système modulaire et préréglages](MODULES.md) — architecture modulaire, préréglages (`minimal`/`blog`/`community`/`full`) et guide développeur
 8. [Référence EventBus typé](EVENTS.md) — catalogue des événements, payloads, émetteurs et abonnés
-Modèle de sécurité](SECURITY.md) — double isolation des sessions, RBAC `Can(...)`, coffre et OPSEC SMTP
+9. [Modèle de sécurité](SECURITY.md) — double isolation des sessions, RBAC `Can(...)`, coffre et OPSEC SMTP
 10. [Comptes et modération](ACCOUNTS.md) — rôles, devenir auteur, file d'attente, signalements et annulations
+11. [Moteur d'arrière-plan & scènes](BACKGROUNDS.md) — cœur WebGL2 paresseux, 4 scènes, export PNG et création de scène
 
 ## Architecture du dépôt et vérifications locales
 

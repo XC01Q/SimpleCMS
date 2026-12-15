@@ -40,7 +40,7 @@ flowchart TD
 | `minimal` | `core`, `datalogs`, `seo` | `static` | Минималистичный блог с RSS/Atom и Sitemap |
 | `blog` (по умолчанию) | `core`, `datalogs`, `seo`, `constructs`, `analytics`, `i18n`, `background` | `static` | Полный узел публикаций без Cloudflare API и Origin Lock |
 | `community` | Пресет `blog` + будущие модули сообщества (`accounts`, `rbac`, `moderation`, `comments`, `reactions`, `notifications`) | `static` | Совместимый с будущим расширением профиль (незарегистрированные модули пропускаются) |
-| `full` | Пресет `community` + `cloudflare` | `generative` | Полный стек, включая Cloudflare Tunnel/Proxy Origin Lock и Turnstile |
+| `full` | Пресет `community` + `cloudflare` | `scene` | Полный стек, включая Cloudflare Tunnel/Proxy Origin Lock и Turnstile |
 
 ```env
 SIMPLECMS_PRESET=blog
@@ -105,7 +105,7 @@ type Module interface {
 - [seo](modules/seo.md) — Метатеги, JSON-LD, OG-карточки 1200x630, Sitemap, фиды, редиректы, 404, IndexNow
 - [cloudflare](modules/cloudflare.md) — Мастер Plan/Apply Cloudflare API, Turnstile, сброс кэша и обновление CIDR
 - [i18n](modules/i18n.md) — Движок 7 языков, переключатель локали и SEO-маршруты `/{lang}/...`
-- [background](modules/background.md) — Процедурный нейро-фон Canvas 2D и статичный SVG-фоллбэк
+- [background](modules/background.md) — Ленивый WebGL2-движок математического фона (4 сцены, Canvas 2D/статичный фоллбэк, экспорт PNG) | [BACKGROUNDS.md](BACKGROUNDS.md)
 - [rbac](modules/rbac.md) — Многоролевой RBAC (`can`) и защита от самоблокировки
 - [accounts](modules/accounts.md) — Регистрация, изолированные сессии, кабинет `/me`, recovery-коды и SMTP-релей
 - [moderation](modules/moderation.md) — Очередь модерации, кабинет автора `/me`, автопроверки, жалобы и откаты

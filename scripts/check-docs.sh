@@ -8,7 +8,7 @@ use File::Basename qw(dirname);
 use File::Spec;
 
 my @LANGS = qw(en ru fr es de uk ja);
-my @DOCS  = qw(README.md QUICKSTART.md MODULES.md EVENTS.md ACCOUNTS.md SECURITY.md CLOUDFLARE.md HIDE-ORIGIN-IP.md SEO.md CONFIGURATION.md TROUBLESHOOTING.md);
+my @DOCS  = qw(README.md QUICKSTART.md MODULES.md BACKGROUNDS.md EVENTS.md ACCOUNTS.md SECURITY.md CLOUDFLARE.md HIDE-ORIGIN-IP.md SEO.md CONFIGURATION.md TROUBLESHOOTING.md);
 my @MODULE_IDS = ();
 if (opendir(my $dh, "internal/modules")) {
   @MODULE_IDS = sort grep { $_ !~ /^\./ && -d "internal/modules/$_" } readdir($dh);

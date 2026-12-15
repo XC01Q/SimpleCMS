@@ -8,7 +8,7 @@
 
 ## Kernfunktionen
 
-- **Cyber-GNOME-Oberfläche:** modulares 4-Fenster-Layout (`00 // IDENT_NODE`, `01 // DATALOGS`, `02 // CONSTRUCTS`, `03 // SYS_ADMIN`) mit 5 Themes (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), generativem Canvas-2D-Hintergrund (`generative`, `static`, `off`) und interaktiver CLI (`/api/cli`).
+- **Cyber-GNOME-Oberfläche:** modulares 4-Fenster-Layout (`00 // IDENT_NODE`, `01 // DATALOGS`, `02 // CONSTRUCTS`, `03 // SYS_ADMIN`) mit 5 Themes (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), per Lazy Loading geladener WebGL2-Mathe-Engine (`scene`, `rotate`, `static`, `off`) und interaktiver CLI (`/api/cli`).
 - **7-Sprachen-i18n:** lokalisierte Benutzeroberfläche, Admin-Konsole, CLI und SEO-URLs (`/{lang}/...`) für `en`, `ru`, `fr`, `es`, `de`, `uk` und `ja` inklusive verknüpfter Übersetzungen (`translation_group`).
 - **Sicherheit und OPSEC:** Argon2id-Passworthashing, HMAC-signierte `HttpOnly`-Cookies, CSRF-Schutz, IP-basiertes Rate-Limiting, Magic-Byte-Uploadprüfung mit optionaler Floyd-Steinberg-Rasterung, HTML-Bereinigung via `bluemonday`, strikte CSP (`script-src 'self'`), anpassbarer Admin-Pfad (`SIMPLECMS_ADMIN_PATH`) und Cloudflare Origin Lock (`X-Origin-Auth` + Tunnel + Turnstile).
 - **Cookiefreie Analyse und Telemetrie:** täglich rotierender SHA-256-Besucher-Hash, asynchrone Batch-Inserts in SQLite, Live-SSE-Streams und Bearer-geschützte Prometheus-Metriken unter `/metrics`.
@@ -24,8 +24,9 @@
 6. [Fehlerbehebung](TROUBLESHOOTING.md) — Lösungen für Setup/CSRF, Docker-Profile, 521/522/525/526-Fehler, SSE und lokale CI-Prüfungen
 7. [Modulsystem und Presets](MODULES.md) — modulare Architektur, Presets (`minimal`/`blog`/`community`/`full`) und Entwicklerleitfaden
 8. [Typisierter EventBus](EVENTS.md) — Event-Katalog, Payloads, Sender und Subscriber
-Sicherheitsmodell](SECURITY.md) — Sitzungstrennung, RBAC `Can(...)`, Vault und externes SMTP-OPSEC
+9. [Sicherheitsmodell](SECURITY.md) — Sitzungstrennung, RBAC `Can(...)`, Vault und externes SMTP-OPSEC
 10. [Konten und Moderation](ACCOUNTS.md) — Rollen, Autor werden, Warteschlange, Meldungen & Rücknahmen
+11. [Hintergrund-Engine & Szenen](BACKGROUNDS.md) — Lazy-WebGL2-Kern, 4 Szenen, PNG-Export und eigene Szenen
 
 ## Repository-Struktur und lokale Prüfungen
 

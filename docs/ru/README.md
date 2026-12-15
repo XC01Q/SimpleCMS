@@ -8,7 +8,7 @@
 
 ## Основные возможности
 
-- **Интерфейс Cyber-GNOME:** 4 модульных окна (`00 // IDENT_NODE`, `01 // DATALOGS`, `02 // CONSTRUCTS`, `03 // SYS_ADMIN`), 5 цветовых тем (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), генеративный Canvas 2D нейро-фон (`generative`, `static`, `off`) и интерактивный терминал CLI (`/api/cli`).
+- **Интерфейс Cyber-GNOME:** 4 модульных окна (`00 // IDENT_NODE`, `01 // DATALOGS`, `02 // CONSTRUCTS`, `03 // SYS_ADMIN`), 5 цветовых тем (`gnome-dark`, `blueprint-cyan`, `gits-phosphor`, `dedsec-crimson`, `night-city`), ленивый WebGL2-движок математического фона (`scene`, `rotate`, `static`, `off`) и интерактивный терминал CLI (`/api/cli`).
 - **Мультиязычность (7 языков):** локализованный интерфейс, админ-панель, CLI и SEO-маршруты (`/{lang}/...`) для `en`, `ru`, `fr`, `es`, `de`, `uk`, `ja`, а также связанные переводы записей и проектов (`translation_group`).
 - **Защита и OPSEC:** хеширование паролей Argon2id, подписанные HMAC `HttpOnly`-cookie, CSRF-токены, rate limiter по IP, проверка magic bytes загрузок с опциональным алгоритмом Floyd-Steinberg Dither, очистка HTML через `bluemonday`, строгий CSP (`script-src 'self'`), переименование админки (`SIMPLECMS_ADMIN_PATH`) и Cloudflare Origin Lock (`X-Origin-Auth` + Tunnel + Turnstile).
 - **Аналитика без cookie и телеметрия:** суточное хеширование SHA-256 посетителей, асинхронная пакетная запись в SQLite, живой SSE-поток событий и метрики Prometheus `/metrics` под Bearer-токеном.
@@ -24,8 +24,9 @@
 6. [Диагностика и решение проблем](TROUBLESHOOTING.md) — CSRF/сетап, Docker-профили, ошибки Cloudflare 521/522/525/526, SSE и локальные проверки
 7. [Модульная система и пресеты](MODULES.md) — архитектура модулей, пресеты (`minimal`/`blog`/`community`/`full`) и гайд разработчика
 8. [Справочник EventBus](EVENTS.md) — каталог типизированных событий, структуры, источники и подписчики
-Безопасность и приватность](SECURITY.md) — разделение сессий, RBAC `Can(...)`, лимитеры, Vault и внешний SMTP OPSEC
+9. [Безопасность и приватность](SECURITY.md) — разделение сессий, RBAC `Can(...)`, лимитеры, Vault и внешний SMTP OPSEC
 10. [Аккаунты и модерация](ACCOUNTS.md) — роли, как стать автором, проверка заявок, жалобы и откаты
+11. [Движок фона и сцены](BACKGROUNDS.md) — ядро WebGL2 с ленивой загрузкой, 4 сцены, экспорт PNG и добавление своей сцены
 
 ## Структура репозитория и локальные проверки
 

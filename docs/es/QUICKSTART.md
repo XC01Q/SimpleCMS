@@ -132,6 +132,17 @@ git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
 
 El instalador interactivo pedirá dominio, modo (`caddy` para Let's Encrypt automático), ruta de administración y arrancará `docker compose --profile caddy up --build -d`.
 
+## Elegir un perfil de módulos
+
+SimpleCMS incluye 4 perfiles seleccionables en `/setup`, `./install.sh --preset=...` o `SIMPLECMS_PRESET` (y editables luego en `<ADMIN_PATH>/modules`):
+
+| Perfil | Módulos activos | Fondo por defecto | Ideal para |
+| :--- | :--- | :--- | :--- |
+| `minimal` | `core`, `datalogs`, `seo` | `static` (solo CSS) | Blog personal ultraligero |
+| `blog` (predeterminado) | `minimal` + `constructs`, `analytics`, `i18n`, `background` | `static` | Publicación + portfolio y analítica sin registros |
+| `community` | `blog` + `rbac`, `accounts`, `moderation`, `comments`, `reactions`, `notifications` | `static` | Comunidad multiautor con comentarios y roles |
+| `full` | `community` + `cloudflare` | `scene` (WebGL2) | Producción completa con Cloudflare y WebGL2 |
+
 ## Asistente inicial y primer Datalog
 
 1. Accede a `/setup` (todas las peticiones redirigen allí mientras `settings.is_installed != "true"`).
@@ -154,8 +165,9 @@ Más soluciones: [Solución de problemas](TROUBLESHOOTING.md).
 ## Próximos pasos
 
 - Ajusta metadatos, IndexNow, redirecciones y auditoría en la [Guía de SEO y multilingüismo](SEO.md).
-- Explora los 5 temas Cyber-GNOME, el fondo generativo Canvas 2D (`generative` / `static` / `off`) y la terminal CLI en [Resumen](README.md).
-- Configura copias completas `.zip` (`VACUUM INTO`) y exportaciones `.md` desde `/_sysadmin/settings`.
+- Explora los 5 temas Cyber-GNOME, el motor WebGL2 de 14 escenas (`scene` / `rotate` / `static` / `off`) y la CLI en la [Guía de fondos](BACKGROUNDS.md).
+- Administra roles, registros, moderación y notificaciones en [Cuentas y moderación](ACCOUNTS.md).
+- Configura copias `.zip` (`VACUUM INTO`), exportaciones `.md` y actualizaciones desde [Resumen](README.md) y `<ADMIN_PATH>/settings`.
 - Valida cambios localmente antes de contribuir con `make scripts-check` y `make ci`.
 
 ## Activar el registro y RBAC

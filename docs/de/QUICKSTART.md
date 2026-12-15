@@ -132,6 +132,17 @@ git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
 
 Das Setup-Skript fragt Domain, Modus (`caddy` für automatisches Let's Encrypt) und Admin-Pfad ab und startet `docker compose --profile caddy up --build -d`.
 
+## Modul-Preset auswählen
+
+SimpleCMS bündelt Funktionen in 4 Presets für `/setup`, `./install.sh --preset=...` oder `SIMPLECMS_PRESET` (jederzeit anpassbar unter `<ADMIN_PATH>/modules`):
+
+| Preset | Aktivierte Module | Standard-Hintergrund | Geeignet für |
+| :--- | :--- | :--- | :--- |
+| `minimal` | `core`, `datalogs`, `seo` | `static` (nur CSS) | Schlankes persönliches Blog |
+| `blog` (Standard) | `minimal` + `constructs`, `analytics`, `i18n`, `background` | `static` | Portfolio & Analytik ohne Benutzerkonten |
+| `community` | `blog` + `rbac`, `accounts`, `moderation`, `comments`, `reactions`, `notifications` | `static` | Redaktions-Community mit Kommentaren & Rollen |
+| `full` | `community` + `cloudflare` | `scene` (WebGL2) | Volles Setup mit Cloudflare und WebGL2-Engine |
+
 ## Setup-Assistent und erster Datalog-Beitrag
 
 1. Rufe `/setup` auf (solange `settings.is_installed != "true"`, leiten alle Anfragen dorthin um).
@@ -154,8 +165,9 @@ Weitere Lösungen: [Fehlerbehebung](TROUBLESHOOTING.md).
 ## Nächste Schritte
 
 - Metadaten, IndexNow, Weiterleitungen und Audit konfigurierst du im [SEO- und Mehrsprachigkeits-Guide](SEO.md).
-- Details zu den 5 Cyber-GNOME-Themes, dem Canvas-2D-Hintergrund (`generative` / `static` / `off`) und dem CLI-Terminal findest du in der [Übersicht](README.md).
-- Richte vollständige `.zip`-Backups (`VACUUM INTO`) und `.md`-Exporte unter `/_sysadmin/settings` ein.
+- Die 5 Cyber-GNOME-Themes, die 14-Szenen-WebGL2-Engine (`scene` / `rotate` / `static` / `off`) und Event-Effekte beschreibt der [Hintergrund-Guide](BACKGROUNDS.md).
+- Rollen, Registrierung, Moderation und Benachrichtigungen verwaltest du unter [Konten und Moderation](ACCOUNTS.md).
+- Vollständige `.zip`-Backups (`VACUUM INTO`), `.md`-Exporte und Updates findest du in der [Übersicht](README.md) und `<ADMIN_PATH>/settings`.
 - Prüfe Änderungen vor Beiträgen lokal mit `make scripts-check` und `make ci`.
 
 ## Registrierung und RBAC aktivieren

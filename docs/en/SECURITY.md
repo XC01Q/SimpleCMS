@@ -26,6 +26,15 @@ SimpleCMS isolates public account sessions from operator administration, enforce
 - Outbound mail requires an external SMTP relay (`SIMPLECMS_SMTP_HOST`) and blocks loopback/private hosts (`127.0.0.1`, `localhost`, `10.0.0.0/8`) so `Received:` headers never reveal the origin VPS IP.
 - `/me/export` delivers a JSON archive with zero password hashes or secrets; `/me/delete` cascades sessions, recovery codes, and roles while letting users keep or purge authored posts.
 
+## 5. Threat Model and Operator Responsibilities
+
+| Threat / Asset | Protected by SimpleCMS | Remaining Operator Responsibility |
+| :--- | :--- | :--- |
+| Brute-force & account takeover | Argon2id hashes, denylist, dual rate limiters, Turnstile fail-closed, `HttpOnly` signed cookies | Choose strong passwords (`>= 10` chars), keep HTTPS & `SIMPLECMS_SECURE_COOKIES=true` |
+| XSS, CSRF, SQLi, IDOR, open redirect | Parameterized SQLite queries, `bluemonday` sanitization, strict `script-src 'self'` CSP, session-bound CSRF, RBAC `Can(...)` ownership checks | Avoid disabling core middleware; audit custom modules/scenes against `AGENTS.md` |
+| Origin VPS IP discovery | `X-Origin-Auth` constant-time Origin Lock, Tunnel-compatible loopback mode, stripped server banners, zero raw IP logs, external SMTP relay rule | Move DNS to Cloudflare before first VPS boot, restrict `:80/:443` via `DOCKER-USER`/cloud firewall, run [Hide Origin IP](HIDE-ORIGIN-IP.md) checks |
+| Secret leakage & backups | Encrypted vault (`SIMPLECMS_SECRET`), redacted `/me/export` and SSE streams, secret-free telemetry | Store strong `SIMPLECMS_SECRET` safely, encrypt off-site backups, report vulnerabilities per [SECURITY.md](../../SECURITY.md) |
+
 ```bash
 go test -v ./internal/rbac ./internal/accounts
 go test -v ./internal/server -run TestAccountsRBACFullLifecycleE2E

@@ -132,6 +132,17 @@ git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
 
 Інтерактивний інсталятор запитає домен, режим (`caddy` для автоматичного Let's Encrypt), шлях адмінки та сам підніме `docker compose --profile caddy up --build -d`.
 
+## Вибір пресету модулів
+
+SimpleCMS пропонує 4 готові пресети через `/setup`, `./install.sh --preset=...` або `SIMPLECMS_PRESET` (їх можна змінити будь-коли в `<ADMIN_PATH>/modules`):
+
+| Пресет | Увімкнені модулі | Типовий фон | Для чого підходить |
+| :--- | :--- | :--- | :--- |
+| `minimal` | `core`, `datalogs`, `seo` | `static` (лише CSS) | Легкий персональний блог |
+| `blog` (типовий) | `minimal` + `constructs`, `analytics`, `i18n`, `background` | `static` | Блог + портфоліо та аналітика без реєстрації |
+| `community` | `blog` + `rbac`, `accounts`, `moderation`, `comments`, `reactions`, `notifications` | `static` | Спільнота з авторами, коментарями та ролями |
+| `full` | `community` + `cloudflare` | `scene` (WebGL2) | Повна продакшен-збірка з Cloudflare і WebGL2 |
+
 ## Майстер встановлення та перша публікація Datalog
 
 1. Перейдіть на `/setup` (поки `settings.is_installed != "true"`, увесь трафік перенаправляється туди).
@@ -154,8 +165,9 @@ git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
 ## Що далі
 
 - Налаштуйте SEO-метадані, IndexNow, редиректи та аудит у [Посібнику із SEO](SEO.md).
-- Налаштуйте 5 тем Cyber-GNOME, генеративний Canvas 2D фон (`generative` / `static` / `off`) та CLI-термінал — див. [Огляд](README.md).
-- Заплануйте регулярні бекапи `.zip` (`VACUUM INTO`) та експорт `.md` у `/_sysadmin/settings`.
+- Налаштуйте 5 тем Cyber-GNOME, WebGL2-рушій фону на 14 сцен (`scene` / `rotate` / `static` / `off`) з ефектами подій та CLI у [Посібнику з фону](BACKGROUNDS.md).
+- Керуйте реєстрацією, ролями, модерацією та сповіщеннями через [Акаунти та модерацію](ACCOUNTS.md).
+- Виконуйте `.zip` бекапи (`VACUUM INTO`), експорт `.md` та оновлення через [Огляд](README.md) і `<ADMIN_PATH>/settings`.
 - Перед публікацією змін запускайте `make scripts-check` та `make ci`.
 
 ## Як увімкнути реєстрацію та RBAC

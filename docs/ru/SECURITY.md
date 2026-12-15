@@ -26,6 +26,15 @@ SimpleCMS полностью изолирует пользовательские
 - Отправка почты возможна только через внешний SMTP-релей (`SIMPLECMS_SMTP_HOST`); локальные хосты блокируются для защиты IP сервера.
 - `/me/export` выгружает JSON без хешей паролей и секретов; `/me/delete` каскадно удаляет аккаунт с выбором сохранения или удаления статей.
 
+## 5. Модель угроз и зона ответственности оператора
+
+| Угроза / ресурс | Что защищает SimpleCMS | Что остаётся на операторе |
+| :--- | :--- | :--- |
+| Перебор паролей и захват аккаунта | Argon2id, словарь слабых паролей, двойные лимитеры, Turnstile fail-closed, подписанные `HttpOnly`-куки | Использовать надёжные пароли (`>= 10` симв.), HTTPS и `SIMPLECMS_SECURE_COOKIES=true` |
+| XSS, CSRF, SQLi, IDOR, открытый редирект | Параметризованные запросы SQLite, очистка `bluemonday`, строгий CSP `script-src 'self'`, CSRF-токены, RBAC `Can(...)` | Не отключать базовые middleware; проверять свои модули и сцены по `AGENTS.md` |
+| Раскрытие IP-адреса origin-сервера | `X-Origin-Auth` Origin Lock, поддержка Tunnel без портов, скрытие заголовков сервера, отсутствие сырых IP, внешний SMTP | Перенести DNS в Cloudflare до первого старта, закрыть `:80/:443` через `DOCKER-USER`, проверять по [Hide Origin IP](HIDE-ORIGIN-IP.md) |
+| Утечка секретов и бэкапы | Шифрование в Vault (`SIMPLECMS_SECRET`), очистка `/me/export` и SSE, обезличенная телеметрия | Хранить стойкий `SIMPLECMS_SECRET`, шифровать внешние бэкапы, сообщать об уязвимостях по [SECURITY.md](../../SECURITY.md) |
+
 ```bash
 go test -v ./internal/rbac ./internal/accounts
 go test -v ./internal/server -run TestAccountsRBACFullLifecycleE2E

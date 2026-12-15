@@ -26,6 +26,15 @@ SimpleCMS aísla las sesiones públicas de la consola administrativa, aplica per
 - Relé SMTP externo obligatorio (se rechazan servidores locales para ocultar la IP).
 - `/me/export` exporta en JSON sin secretos y `/me/delete` ejecuta borrado en cascada.
 
+## 5. Modelo de amenazas y responsabilidades del operador
+
+| Amenaza / activo | Protegido por SimpleCMS | Responsabilidad del operador |
+| :--- | :--- | :--- |
+| Fuerza bruta y robo de cuentas | Argon2id, lista de contraseñas débiles, límites duales, Turnstile fail-closed, cookies `HttpOnly` firmadas | Usar contraseñas robustas (`>= 10` car.), HTTPS y `SIMPLECMS_SECURE_COOKIES=true` |
+| XSS, CSRF, SQLi, IDOR, redirecciones | Consultas SQLite parametrizadas, `bluemonday`, CSP `script-src 'self'`, CSRF, RBAC `Can(...)` | Mantener los middlewares activos y validar módulos propios frente a `AGENTS.md` |
+| Exposición de la IP de origen | Origin Lock `X-Origin-Auth`, modo Tunnel sin puertos, sin cabeceras de servidor, cero IP en crudo, SMTP externo | Migrar DNS a Cloudflare antes de arrancar el VPS, restringir `:80/:443` con `DOCKER-USER` ([Hide Origin IP](HIDE-ORIGIN-IP.md)) |
+| Fuga de secretos y copias | Bóveda cifrada (`SIMPLECMS_SECRET`), `/me/export` y SSE sin secretos, telemetría anónima | Resguardar `SIMPLECMS_SECRET`, cifrar copias externas y reportar fallos según [SECURITY.md](../../SECURITY.md) |
+
 ```bash
 go test -v ./internal/rbac ./internal/accounts
 go test -v ./internal/server -run TestAccountsRBACFullLifecycleE2E

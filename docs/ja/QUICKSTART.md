@@ -132,6 +132,17 @@ git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
 
 対話インストーラーがドメイン・モード（Let's Encrypt 用の `caddy`）・管理パスを確認し、`docker compose --profile caddy up --build -d` を実行します。
 
+## モジュールプリセットの選択
+
+SimpleCMS には `/setup`、`./install.sh --preset=...`、`SIMPLECMS_PRESET` で選べる 4 つのプリセットが用意されています（後から `<ADMIN_PATH>/modules` で個別変更可能です）：
+
+| プリセット | 有効になるモジュール | 既定の背景 | 推奨用途 |
+| :--- | :--- | :--- | :--- |
+| `minimal` | `core`, `datalogs`, `seo` | `static`（CSS のみ） | 軽量な個人ブログ |
+| `blog`（既定） | `minimal` + `constructs`, `analytics`, `i18n`, `background` | `static` | 会員登録不要のブログ＋作品集・解析 |
+| `community` | `blog` + `rbac`, `accounts`, `moderation`, `comments`, `reactions`, `notifications` | `static` | 複数著者・コメント・権限管理コミュニティ |
+| `full` | `community` + `cloudflare` | `scene`（WebGL2） | Cloudflare 連携と WebGL2 全機能本番構成 |
+
 ## セットアップウィザードと最初の Datalog 投稿
 
 1. `/setup` にアクセスします（`settings.is_installed != "true"` の間はすべてのアクセスがリダイレクトされます）。
@@ -154,8 +165,9 @@ git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
 ## 次のステップ
 
 - メタデータ・IndexNow・リダイレクト・監査は [SEO と多言語ガイド](SEO.md) をご覧ください。
-- 5 つの Cyber-GNOME テーマ、Canvas 2D 生成背景（`generative` / `static` / `off`）、CLI 端末の詳細は [概要](README.md) に記載しています。
-- `/_sysadmin/settings` から定期的な `.zip` バックアップ（`VACUUM INTO`）と `.md` エクスポートを実施できます。
+- 5 つの Cyber-GNOME テーマ、イベント連動付き 14 シーン WebGL2 背景エンジン（`scene` / `rotate` / `static` / `off`）、CLI は [背景エンジンガイド](BACKGROUNDS.md) で解説しています。
+- ユーザー登録・RBAC ロール・モデレーション・通知は [アカウントとモデレーション](ACCOUNTS.md) を参照してください。
+- 定期的な `.zip` バックアップ（`VACUUM INTO`）、`.md` エクスポート、更新手順は [概要](README.md) と `<ADMIN_PATH>/settings` にあります。
 - 変更のコントリビュート前には `make scripts-check` と `make ci` を実行してください。
 
 ## ユーザー登録と RBAC の有効化

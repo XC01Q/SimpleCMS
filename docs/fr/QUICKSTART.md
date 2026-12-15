@@ -132,6 +132,17 @@ git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
 
 Le script interactif demande votre domaine, le mode (`caddy` pour Let's Encrypt automatique), le chemin d'administration et démarre `docker compose --profile caddy up --build -d`.
 
+## Choisir un préréglage de modules
+
+SimpleCMS propose 4 profils prêts à l'emploi via `/setup`, `./install.sh --preset=...` ou `SIMPLECMS_PRESET` (modifiables ensuite dans `<ADMIN_PATH>/modules`) :
+
+| Préréglage | Modules activés | Fond par défaut | Usage principal |
+| :--- | :--- | :--- | :--- |
+| `minimal` | `core`, `datalogs`, `seo` | `static` (CSS seul) | Blog personnel minimaliste |
+| `blog` (par défaut) | `minimal` + `constructs`, `analytics`, `i18n`, `background` | `static` | Blog + portfolio et analytique sans comptes |
+| `community` | `blog` + `rbac`, `accounts`, `moderation`, `comments`, `reactions`, `notifications` | `static` | Communauté multi-auteurs avec commentaires |
+| `full` | `community` + `cloudflare` | `scene` (WebGL2) | Production complète avec Cloudflare et WebGL2 |
+
 ## Assistant d'installation et premier article Datalog
 
 1. Ouvrez `/setup` (toutes les requêtes y redirigent tant que `settings.is_installed != "true"`).
@@ -154,8 +165,9 @@ Autres solutions : [Dépannage](TROUBLESHOOTING.md).
 ## Et ensuite
 
 - Configurez les métadonnées, IndexNow, redirections et l'audit dans le [Guide SEO et multilingue](SEO.md).
-- Ajustez les 5 thèmes Cyber-GNOME, le fond génératif Canvas 2D (`generative` / `static` / `off`) et le terminal CLI dans [Vue d'ensemble](README.md).
-- Planifiez des sauvegardes complètes `.zip` (`VACUUM INTO`) et exports `.md` depuis `/_sysadmin/settings`.
+- Personnalisez les 5 thèmes Cyber-GNOME, le moteur WebGL2 à 14 scènes (`scene` / `rotate` / `static` / `off`) et le CLI dans le [Guide des arrière-plans](BACKGROUNDS.md).
+- Gérez inscriptions, rôles, modération et notifications dans [Comptes et modération](ACCOUNTS.md).
+- Planifiez sauvegardes `.zip` (`VACUUM INTO`), exports `.md` et mises à jour via [Vue d'ensemble](README.md) et `<ADMIN_PATH>/settings`.
 - Avant de contribuer, lancez `make scripts-check` et `make ci`.
 
 ## Activer l'inscription et le RBAC

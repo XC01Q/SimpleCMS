@@ -132,6 +132,17 @@ git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
 
 Expected setup mode prompts for domain, mode (`caddy` for direct Let's Encrypt), admin path, and generates `.env` before running `docker compose --profile caddy up --build -d`.
 
+## Choose a Module Preset
+
+SimpleCMS groups optional features into 4 curated presets selectable in `/setup`, `./install.sh --preset=...`, or `SIMPLECMS_PRESET` (and editable individually anytime at `<ADMIN_PATH>/modules`):
+
+| Preset | Enabled Modules | Default Background | Best For |
+| :--- | :--- | :--- | :--- |
+| `minimal` | `core`, `datalogs`, `seo` | `static` (CSS only) | Lean personal notebook/blog |
+| `blog` (default) | `minimal` + `constructs`, `analytics`, `i18n`, `background` | `static` | Full portfolio + analytics without community logins |
+| `community` | `blog` + `rbac`, `accounts`, `moderation`, `comments`, `reactions`, `notifications` | `static` | Multi-author editorial & reader community |
+| `full` | `community` + `cloudflare` | `scene` (WebGL2) | Public production node behind Cloudflare + WebGL2 engine |
+
 ## Setup Wizard and First Datalog Post
 
 1. Navigate to `/setup` (all requests redirect there while `settings.is_installed != "true"`).
@@ -154,8 +165,9 @@ More fixes: [Troubleshooting Guide](TROUBLESHOOTING.md).
 ## What Is Next
 
 - Configure metadata, IndexNow, redirects, and inspect SEO issues in [SEO and Multilingual Guide](SEO.md).
-- Tune the 5 Cyber-GNOME themes, Canvas 2D generative neuro-field background (`generative` / `static` / `off`), and CLI terminal in [Overview](README.md).
-- Schedule full `.zip` SQLite `VACUUM INTO` backups and `.md` exports from `/_sysadmin/settings`.
+- Tune the 5 Cyber-GNOME themes, 14-scene WebGL2 mathematical background (`scene` / `rotate` / `static` / `off`) with event FX, and CLI in [Background Engine Guide](BACKGROUNDS.md).
+- Manage user registration, roles, moderation workflows, and notifications in [Accounts & Moderation Guide](ACCOUNTS.md).
+- Run `.zip` SQLite `VACUUM INTO` backups, `.md` exports, and version upgrades via [Overview](README.md) and `<ADMIN_PATH>/settings`.
 - Validate local changes before contributing: run `make scripts-check` and `make ci`.
 
 ## Enabling Registration and RBAC

@@ -132,6 +132,17 @@ git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
 
 Интерактивный установщик запросит домен, режим (`caddy` для автоматического Let's Encrypt), путь админки и сам поднимет `docker compose --profile caddy up --build -d`.
 
+## Выбор пресета модулей
+
+В SimpleCMS предусмотрены 4 готовых пресета — их можно выбрать в `/setup`, `./install.sh --preset=...`, через `SIMPLECMS_PRESET` или изменить по отдельности в `<ADMIN_PATH>/modules`:
+
+| Пресет | Включённые модули | Фон по умолчанию | Для кого подходит |
+| :--- | :--- | :--- | :--- |
+| `minimal` | `core`, `datalogs`, `seo` | `static` (только CSS) | Минималистичный личный блог |
+| `blog` (по умолчанию) | `minimal` + `constructs`, `analytics`, `i18n`, `background` | `static` | Блог + портфолио и аналитика без регистрации |
+| `community` | `blog` + `rbac`, `accounts`, `moderation`, `comments`, `reactions`, `notifications` | `static` | Мультиавторский портал с комментариями и ролями |
+| `full` | `community` + `cloudflare` | `scene` (WebGL2) | Полная продакшен-конфигурация с Cloudflare и WebGL2 |
+
 ## Мастер установки и первая публикация Datalog
 
 1. Перейдите на `/setup` (пока `settings.is_installed != "true"`, весь трафик перенаправляется туда).
@@ -154,8 +165,9 @@ git clone https://github.com/XC01Q/SimpleCMS.git && cd SimpleCMS
 ## Что дальше
 
 - Настройте SEO-метаданные, IndexNow, редиректы и аудит в [Руководстве по SEO](SEO.md).
-- Настройте 5 тем Cyber-GNOME, генеративный Canvas 2D фон (`generative` / `static` / `off`) и CLI-терминал — см. [Обзор](README.md).
-- Настройте регулярные бэкапы `.zip` (`VACUUM INTO`) и экспорт `.md` в `/_sysadmin/settings`.
+- Настройте 5 тем Cyber-GNOME, WebGL2-движок фона на 14 сцен (`scene` / `rotate` / `static` / `off`) с реакцией на события и CLI в [Руководстве по фону](BACKGROUNDS.md).
+- Управляйте регистрацией, ролями, модерацией и уведомлениями через [Аккаунты и модерацию](ACCOUNTS.md).
+- Делайте `.zip` бэкапы (`VACUUM INTO`), экспорт `.md` и обновления — см. [Обзор](README.md) и `<ADMIN_PATH>/settings`.
 - Перед публикацией правок запускайте `make scripts-check` и `make ci`.
 
 ## Как включить регистрацию и RBAC

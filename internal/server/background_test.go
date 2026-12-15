@@ -105,8 +105,8 @@ func TestBackgroundV2EngineManifestBudgetsPresetsCLIAndProfilePrefs(t *testing.T
 	if err := json.Unmarshal(manRaw, &man); err != nil {
 		t.Fatalf("parse scenes.json: %v", err)
 	}
-	if len(man.Scenes) != 10 {
-		t.Fatalf("expected 10 scenes in manifest, got %d", len(man.Scenes))
+	if len(man.Scenes) != 14 {
+		t.Fatalf("expected 14 scenes in manifest, got %d", len(man.Scenes))
 	}
 	for _, sc := range man.Scenes {
 		sb, err := fs.ReadFile(web.FS, "static/js/bg/scenes/"+sc.File)
@@ -184,6 +184,7 @@ func TestBackgroundV2EngineManifestBudgetsPresetsCLIAndProfilePrefs(t *testing.T
 		{cmd: "bg scene lorenz", wantBG: "scene", wantScene: "lorenz"},
 		{cmd: "bg scene torus-knot", wantBG: "scene", wantScene: "torus-knot"},
 		{cmd: "bg scene domain-coloring", wantBG: "scene", wantScene: "domain-coloring"},
+		{cmd: "bg scene pcb-growth", wantBG: "scene", wantScene: "pcb-growth"},
 	} {
 		cliReq := httptest.NewRequest(http.MethodPost, "/api/cli", bytes.NewBufferString(`{"command":`+strconv.Quote(tc.cmd)+`}`))
 		cliReq.Header.Set("Content-Type", "application/json")

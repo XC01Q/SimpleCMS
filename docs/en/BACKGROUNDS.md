@@ -51,6 +51,10 @@ Each built-in scene lives in `web/static/js/bg/scenes/` and ships 3 selectable p
 | `domain-coloring` | Complex function coloring by phase argument and modulus contour rings | `quintic-roots`, `mobius-poles`, `essential-wave` |
 | `mandelbrot-julia` | Smooth escape-time Julia set orbiting cardioid + cursor perturbation | `dendrite-orbit`, `seahorse-julia`, `douady-rabbit` |
 | `wave-interference` | Multi-source circular wave interference; click spawns new ripples | `ripple-tank`, `standing-lattice`, `sonar-pulse` |
+| `rose-spirograph` | Hypotrochoids and rhodonea roses drawn with fading glowing phase trails | `maurer-rose`, `epicycloid-bloom`, `lissajous-spiro` |
+| `de-jong` | Peter de Jong trigonometric chaotic attractor with velocity tinting | `silk-caustic`, `crystal-fold`, `aurora-web` |
+| `aizawa` | 3D Aizawa strange attractor integrated via RK2 into a toroidal plume | `torus-plume`, `polar-vortex`, `halo-drift` |
+| `pcb-growth` | Procedural orthogonal/45-degree PCB traces, pads, and data packets | `bus-matrix`, `signal-pulse`, `trace-minimal` |
 
 ## 4. HUD Controls, Live Input & Sharing
 

@@ -51,6 +51,10 @@ HTML-шаблон підключає лише легкий завантажув�
 | `domain-coloring` | Забарвлення комплексної функції за аргументом та ізолініями модуля | `quintic-roots`, `mobius-poles`, `essential-wave` |
 | `mandelbrot-julia` | Множина Жюліа з дрейфом параметра `c` по кривій та реакцією на курсор | `dendrite-orbit`, `seahorse-julia`, `douady-rabbit` |
 | `wave-interference` | Інтерференція кругових хвиль; кліки народжують нові джерела | `ripple-tank`, `standing-lattice`, `sonar-pulse` |
+| `rose-spirograph` | Гіпотрохоїди й троянди зі згасним світним слідом уздовж фази | `maurer-rose`, `epicycloid-bloom`, `lissajous-spiro` |
+| `de-jong` | Хаотичний атрактор Пітера де Йонга із забарвленням за швидкістю | `silk-caustic`, `crystal-fold`, `aurora-web` |
+| `aizawa` | 3D дивний атрактор Айзави (інтегрування RK2 у тороїдальний шлейф) | `torus-plume`, `polar-vortex`, `halo-drift` |
+| `pcb-growth` | Проростаючі PCB-траси під 0°/45°/90°, контактні майданчики й пакети | `bus-matrix`, `signal-pulse`, `trace-minimal` |
 
 ## 4. Керування HUD, живе введення та поширення
 

@@ -51,6 +51,10 @@ Jede Szene liegt in `web/static/js/bg/scenes/` und liefert 3 Presets in `scenes.
 | `domain-coloring` | Gebietsfärbung komplexer Funktionen nach Argument und Betragslinien | `quintic-roots`, `mobius-poles`, `essential-wave` |
 | `mandelbrot-julia` | Glattes Julia-Fraktal mit kreisendem Parameter `c` und Mausreaktion | `dendrite-orbit`, `seahorse-julia`, `douady-rabbit` |
 | `wave-interference` | Kreiswellen-Interferenz; Klicks erzeugen neue Wellenquellen | `ripple-tank`, `standing-lattice`, `sonar-pulse` |
+| `rose-spirograph` | Hypotrochoiden und Rosenkurven mit leuchtender, abklingender Spur | `maurer-rose`, `epicycloid-bloom`, `lissajous-spiro` |
+| `de-jong` | Chaotischer Peter-de-Jong-Attraktor mit geschwindigkeitsabhängiger Färbung | `silk-caustic`, `crystal-fold`, `aurora-web` |
+| `aizawa` | 3D-Aizawa-Attraktor per RK2-Integration als toroidale Schleife | `torus-plume`, `polar-vortex`, `halo-drift` |
+| `pcb-growth` | Prozedurale Leiterbahnen im 45°/90°-Raster samt Pads und Datenpaketen | `bus-matrix`, `signal-pulse`, `trace-minimal` |
 
 ## 4. HUD-Steuerung, Live-Eingabe & Teilen
 

@@ -100,6 +100,46 @@
         { "id": "standing-lattice", "labelKey": "bg.preset.standing_lattice", "params": { "freq": 22, "emitters": 4, "renderMode": "wireframe" } },
         { "id": "sonar-pulse", "labelKey": "bg.preset.sonar_pulse", "params": { "freq": 10, "emitters": 2, "renderMode": "points" } }
       ]
+    },
+    {
+      "id": "rose-spirograph",
+      "nameKey": "bg.scene.rose-spirograph",
+      "file": "rose-spirograph.js",
+      "presets": [
+        { "id": "maurer-rose", "labelKey": "bg.preset.maurer_rose", "params": { "R": 5, "r": 3, "d": 0.5, "kind": 0, "renderMode": "wireframe" } },
+        { "id": "epicycloid-bloom", "labelKey": "bg.preset.epicycloid_bloom", "params": { "R": 4, "r": 1.4, "d": 1.1, "kind": 1, "renderMode": "wireframe" } },
+        { "id": "lissajous-spiro", "labelKey": "bg.preset.lissajous_spiro", "params": { "R": 7, "r": 5, "d": 0.7, "kind": 2, "renderMode": "points" } }
+      ]
+    },
+    {
+      "id": "de-jong",
+      "nameKey": "bg.scene.de-jong",
+      "file": "de-jong.js",
+      "presets": [
+        { "id": "silk-caustic", "labelKey": "bg.preset.silk_caustic", "params": { "a": -2.24, "b": 0.43, "c": -0.65, "d": -2.43, "renderMode": "points" } },
+        { "id": "crystal-fold", "labelKey": "bg.preset.crystal_fold", "params": { "a": 1.4, "b": -2.3, "c": 2.4, "d": -2.1, "renderMode": "points" } },
+        { "id": "aurora-web", "labelKey": "bg.preset.aurora_web", "params": { "a": -2.0, "b": -2.0, "c": -1.2, "d": 2.0, "renderMode": "points" } }
+      ]
+    },
+    {
+      "id": "aizawa",
+      "nameKey": "bg.scene.aizawa",
+      "file": "aizawa.js",
+      "presets": [
+        { "id": "torus-plume", "labelKey": "bg.preset.torus_plume", "params": { "a": 0.95, "b": 0.7, "c": 0.6, "d": 3.5, "e": 0.25, "f": 0.1, "renderMode": "wireframe" } },
+        { "id": "polar-vortex", "labelKey": "bg.preset.polar_vortex", "params": { "a": 0.88, "b": 0.65, "c": 0.6, "d": 3.2, "e": 0.28, "f": 0.12, "renderMode": "wireframe" } },
+        { "id": "halo-drift", "labelKey": "bg.preset.halo_drift", "params": { "a": 0.95, "b": 0.72, "c": 0.58, "d": 3.8, "e": 0.22, "f": 0.08, "renderMode": "points" } }
+      ]
+    },
+    {
+      "id": "pcb-growth",
+      "nameKey": "bg.scene.pcb-growth",
+      "file": "pcb-growth.js",
+      "presets": [
+        { "id": "bus-matrix", "labelKey": "bg.preset.bus_matrix", "params": { "traces": 44, "density": 1.0, "renderMode": "surface+wireframe" } },
+        { "id": "signal-pulse", "labelKey": "bg.preset.signal_pulse", "params": { "traces": 56, "density": 1.2, "renderMode": "wireframe" } },
+        { "id": "trace-minimal", "labelKey": "bg.preset.trace_minimal", "params": { "traces": 22, "density": 0.6, "renderMode": "points" } }
+      ]
     }
   ]
 }

@@ -51,6 +51,10 @@ SimpleCMS v2.0.0 は、`web/static/js/bg/` 配下の依存関係ゼロのバニ�
 | `domain-coloring` | 偏角の配色と絶対値の等高線による複素関数可視化 | `quintic-roots`, `mobius-poles`, `essential-wave` |
 | `mandelbrot-julia` | 軌道移動とカーソル追従を伴う滑らかなジュリア集合 | `dendrite-orbit`, `seahorse-julia`, `douady-rabbit` |
 | `wave-interference` | クリックで波源が増える多点円形波の干渉パターン | `ripple-tank`, `standing-lattice`, `sonar-pulse` |
+| `rose-spirograph` | 位相に沿って減衰発光する内トロコイド・バラ曲線トレイル | `maurer-rose`, `epicycloid-bloom`, `lissajous-spiro` |
+| `de-jong` | 速度着色を施したピーター・デ・ヨングのカオス・アトラクタ | `silk-caustic`, `crystal-fold`, `aurora-web` |
+| `aizawa` | RK2 積分で描く 3D 相澤ストレンジ・アトラクタのトーラス噴流 | `torus-plume`, `polar-vortex`, `halo-drift` |
+| `pcb-growth` | 45°/90° 格子上に成長するプロシージャル PCB 配線と信号パケット | `bus-matrix`, `signal-pulse`, `trace-minimal` |
 
 ## 4. HUD 操作・ライブ入力・URL 共有
 

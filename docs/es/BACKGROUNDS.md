@@ -51,6 +51,10 @@ Cada escena en `web/static/js/bg/scenes/` ofrece 3 preajustes en `scenes.json`:
 | `domain-coloring` | Coloración de función compleja por argumento y contornos de módulo | `quintic-roots`, `mobius-poles`, `essential-wave` |
 | `mandelbrot-julia` | Conjunto de Julia suave con `c` en órbita y respuesta al cursor | `dendrite-orbit`, `seahorse-julia`, `douady-rabbit` |
 | `wave-interference` | Interferencia de ondas circulares; los clics generan nuevas fuentes | `ripple-tank`, `standing-lattice`, `sonar-pulse` |
+| `rose-spirograph` | Hipotrocoides y rosas con estela luminosa que se desvanece | `maurer-rose`, `epicycloid-bloom`, `lissajous-spiro` |
+| `de-jong` | Atractor caótico de Peter de Jong coloreado según la velocidad | `silk-caustic`, `crystal-fold`, `aurora-web` |
+| `aizawa` | Atractor extraño 3D de Aizawa integrado por RK2 en estela toroidal | `torus-plume`, `polar-vortex`, `halo-drift` |
+| `pcb-growth` | Pistas PCB procedurales a 0°/45°/90°, nodos y paquetes de datos | `bus-matrix`, `signal-pulse`, `trace-minimal` |
 
 ## 4. Controles HUD, entrada en vivo y enlaces compartibles
 

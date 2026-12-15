@@ -257,6 +257,7 @@ func (h *AccountsPublicHandler) HandleLoginPost(w http.ResponseWriter, r *http.R
 		h.renderer.RenderPage(w, status, "account_login.html", data)
 		return
 	}
+	// #nosec G710 -- nextPath is sanitized as a same-origin relative path by safeAccountRedirect
 	http.Redirect(w, r, nextPath, http.StatusSeeOther)
 }
 
@@ -568,8 +569,12 @@ func safeAccountRedirect(raw, adminPath string) string {
 	if strings.ContainsAny(raw, "\r\n\\") {
 		return "/me"
 	}
-	if adminPath != "" && strings.HasPrefix(raw, adminPath) {
+	u, err := url.Parse(raw)
+	if err != nil || u.IsAbs() || u.Host != "" || u.Scheme != "" || !strings.HasPrefix(u.Path, "/") {
 		return "/me"
 	}
-	return raw
+	if adminPath != "" && strings.HasPrefix(u.Path, adminPath) {
+		return "/me"
+	}
+	return u.Path
 }

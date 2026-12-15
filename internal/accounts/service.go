@@ -33,7 +33,7 @@ const (
 	SettingSMTPHost         = "smtp_host"
 	SettingSMTPPort         = "smtp_port"
 	SettingSMTPUser         = "smtp_user"
-	SettingSMTPPassEnc      = "smtp_pass_enc"
+	SettingSMTPPassEnc      = "smtp_pass_enc" // #nosec G101 -- database setting key name, not a secret
 	SettingSMTPFrom         = "smtp_from"
 )
 

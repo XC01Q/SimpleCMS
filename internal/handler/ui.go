@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"math"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,12 @@ import (
 	"github.com/simplecms/simplecms/web"
 )
 
+type slotEntry struct {
+	moduleID string
+	order    int
+	render   func(data any) template.HTML
+}
+
 // TemplateRenderer parses and renders embedded Go html/template pages and partials.
 type TemplateRenderer struct {
 	mu       sync.RWMutex
@@ -31,10 +38,16 @@ type TemplateRenderer struct {
 	funcs    template.FuncMap
 	pages    map[string]*template.Template
 	partials *template.Template
+	authz    domain.Authorizer
+	modCheck func(string) bool
+	slots    map[string][]slotEntry
 }
 
 // NewTemplateRenderer loads all embedded templates from web.FS.
 func NewTemplateRenderer() (*TemplateRenderer, error) {
+	tr := &TemplateRenderer{
+		slots: make(map[string][]slotEntry),
+	}
 	funcs := template.FuncMap{
 		"join": strings.Join,
 		"formatDate": func(t *time.Time) string {
@@ -75,6 +88,8 @@ func NewTemplateRenderer() (*TemplateRenderer, error) {
 		"strLen": func(s string) int {
 			return len([]rune(strings.TrimSpace(s)))
 		},
+		"can":  tr.evalCan,
+		"slot": tr.renderSlot,
 	}
 
 	base, err := template.New("base").Funcs(funcs).ParseFS(web.FS,
@@ -111,12 +126,87 @@ func NewTemplateRenderer() (*TemplateRenderer, error) {
 		pages[e.Name()] = parsed
 	}
 
-	return &TemplateRenderer{
-		base:     base,
-		funcs:    funcs,
-		pages:    pages,
-		partials: partialTmpl,
-	}, nil
+	tr.base = base
+	tr.funcs = funcs
+	tr.pages = pages
+	tr.partials = partialTmpl
+	return tr, nil
+}
+
+// SetAuthorizer installs the RBAC authorizer used by {{ if can ... }} in templates.
+func (tr *TemplateRenderer) SetAuthorizer(authz domain.Authorizer) {
+	if tr == nil {
+		return
+	}
+	tr.mu.Lock()
+	tr.authz = authz
+	tr.mu.Unlock()
+}
+
+// SetModuleChecker attaches the module enablement predicate used to gate template slots.
+func (tr *TemplateRenderer) SetModuleChecker(fn func(string) bool) {
+	if tr == nil {
+		return
+	}
+	tr.mu.Lock()
+	tr.modCheck = fn
+	tr.mu.Unlock()
+}
+
+// RegisterSlot registers a render callback for an extensible template slot (e.g. "me.dashboard", "profile.content").
+func (tr *TemplateRenderer) RegisterSlot(slotName, moduleID string, order int, fn func(data any) template.HTML) {
+	if tr == nil || slotName == "" || fn == nil {
+		return
+	}
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	tr.slots[slotName] = append(tr.slots[slotName], slotEntry{
+		moduleID: moduleID,
+		order:    order,
+		render:   fn,
+	})
+	sort.SliceStable(tr.slots[slotName], func(i, j int) bool {
+		return tr.slots[slotName][i].order < tr.slots[slotName][j].order
+	})
+}
+
+func (tr *TemplateRenderer) evalCan(user *domain.User, perm string, res ...*domain.Resource) bool {
+	if tr == nil || user == nil || strings.TrimSpace(perm) == "" {
+		return false
+	}
+	tr.mu.RLock()
+	authz := tr.authz
+	tr.mu.RUnlock()
+	if authz == nil {
+		return false
+	}
+	var target *domain.Resource
+	if len(res) > 0 {
+		target = res[0]
+	}
+	return authz.Can(context.Background(), user, perm, target)
+}
+
+func (tr *TemplateRenderer) renderSlot(slotName string, data any) template.HTML {
+	if tr == nil || slotName == "" {
+		return ""
+	}
+	tr.mu.RLock()
+	entries := append([]slotEntry(nil), tr.slots[slotName]...)
+	modCheck := tr.modCheck
+	tr.mu.RUnlock()
+	if len(entries) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, e := range entries {
+		if e.moduleID != "" && modCheck != nil && !modCheck(e.moduleID) {
+			continue
+		}
+		b.WriteString(string(e.render(data)))
+	}
+	// #nosec G203 -- slot callbacks return safe pre-escaped template.HTML
+	return template.HTML(b.String())
 }
 
 // RegisterModuleTemplates loads optional HTML templates and template functions provided by a module.
@@ -250,6 +340,10 @@ type SiteContext struct {
 	ModCloudflare       bool
 	ModI18n             bool
 	ModBackground       bool
+	ModRBAC             bool
+	ModAccounts         bool
+	CurrentUser         *domain.User
+	CurrentUserRoles    []string
 	AdminPath           string
 
 	TurnstileAnyEnabled bool
@@ -452,6 +546,8 @@ func ApplyModuleChecker(sc *SiteContext, check func(string) bool) {
 	sc.ModCloudflare = check("cloudflare")
 	sc.ModI18n = check("i18n")
 	sc.ModBackground = check("background")
+	sc.ModRBAC = check("rbac")
+	sc.ModAccounts = check("accounts")
 	if !sc.ModBackground {
 		sc.DefaultBackground = "off"
 	}

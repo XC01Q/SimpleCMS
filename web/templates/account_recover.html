@@ -1,0 +1,35 @@
+{{define "content"}}
+<section class="window" style="max-width:500px; margin:2rem auto;">
+  <div class="window-header">
+    <div class="window-title mono">{{T .Lang "acct.recover.title"}}</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+  <div class="window-body">
+    <p class="kv-key" style="margin-top:0;">{{T .Lang "acct.recover.intro"}}</p>
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+
+    <form method="POST" action="/recover" class="form-grid" style="grid-template-columns:1fr;">
+      <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+      <div class="field">
+        <label for="rec_username" class="mono">{{T .Lang "acct.login.username"}}</label>
+        <input type="text" id="rec_username" name="username" required autocomplete="username">
+      </div>
+      <div class="field">
+        <label for="rec_code" class="mono">{{T .Lang "acct.recover.code"}}</label>
+        <input type="text" id="rec_code" name="recovery_code" required placeholder="XXXX-XXXX" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="rec_new_pass" class="mono">{{T .Lang "acct.me.new_password"}}</label>
+        <input type="password" id="rec_new_pass" name="new_password" minlength="10" required autocomplete="new-password">
+      </div>
+      <div>
+        <button type="submit" class="btn btn-success mono" style="width:100%;">{{T .Lang "acct.recover.submit"}}</button>
+      </div>
+    </form>
+  </div>
+</section>
+{{end}}

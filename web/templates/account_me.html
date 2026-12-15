@@ -1,0 +1,172 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">{{T .Lang "acct.me.title"}}</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  <div class="window-body">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem; margin-bottom:1rem;">
+      <div class="mono">
+        <strong>@{{.AccountUser.Username}}</strong>
+        {{range .AccountRoles}}<span class="badge mono">{{.}}</span> {{end}}
+      </div>
+      <div style="display:flex; gap:0.5rem; align-items:center;">
+        {{if .AccountUser.PublicProfile}}<a class="btn btn-secondary mono" href="/u/{{.AccountUser.Username}}">{{T .Lang "acct.me.view_profile"}}</a>{{end}}
+        <form method="POST" action="/logout" style="margin:0;">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <button type="submit" class="btn btn-secondary mono">{{T .Lang "admin.nav.logout"}}</button>
+        </form>
+      </div>
+    </div>
+
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
+
+    {{if .RecoveryCodes}}
+    <div class="alert success mono" style="margin-bottom:1rem;">
+      <div><strong>{{T .Lang "acct.me.recovery_once_warning"}}</strong></div>
+      <div style="display:flex; flex-wrap:wrap; gap:0.5rem; margin-top:0.5rem;">
+        {{range .RecoveryCodes}}<code>{{.}}</code>{{end}}
+      </div>
+    </div>
+    {{end}}
+
+    <div class="subpanel" style="margin-bottom:1rem;">
+      <div class="subpanel-header mono">{{T .Lang "acct.me.profile_heading"}}</div>
+      <div class="subpanel-body">
+        <form method="POST" action="/me/profile" class="form-grid">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <div class="field">
+            <label for="me_display">{{T .Lang "acct.register.display_name"}}</label>
+            <input type="text" id="me_display" name="display_name" value="{{.AccountUser.DisplayName}}" maxlength="64">
+          </div>
+          <div class="field">
+            <label for="me_lang">{{T .Lang "setup.site_lang"}}</label>
+            <select id="me_lang" name="lang">
+              {{range .SupportedLanguages}}
+              <option value="{{.Code}}" {{if eq $.AccountUser.Lang .Code}}selected{{end}}>{{.NativeName}}</option>
+              {{end}}
+            </select>
+          </div>
+          <div class="field">
+            <label for="me_theme">{{T .Lang "setup.default_theme"}}</label>
+            <select id="me_theme" name="theme">
+              <option value="">—</option>
+              {{range .AllowedThemes}}
+              <option value="{{.}}" {{if eq $.AccountUser.Theme .}}selected{{end}}>{{.}}</option>
+              {{end}}
+            </select>
+          </div>
+          <div class="field full">
+            <label for="me_bio">{{T .Lang "setup.owner_bio"}}</label>
+            <textarea id="me_bio" name="bio" rows="3" maxlength="500">{{.AccountUser.Bio}}</textarea>
+          </div>
+          <div class="field full" style="display:flex; justify-content:flex-end;">
+            <button type="submit" class="btn btn-success mono">{{T .Lang "acct.me.save_profile_btn"}}</button>
+          </div>
+        </form>
+
+        <hr style="border-color:var(--border); margin:1rem 0;">
+        <form method="POST" action="/me/avatar" enctype="multipart/form-data" style="display:flex; gap:0.75rem; align-items:center; flex-wrap:wrap;">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          {{if .AccountAvatarURL}}<img src="{{.AccountAvatarURL}}" alt="" style="width:48px; height:48px; object-fit:cover; border:1px solid var(--border);">{{end}}
+          <input type="file" name="avatar_file" accept="image/png,image/jpeg,image/gif" required>
+          <label class="check-pill"><input type="checkbox" name="dither" value="true" checked><span>{{T .Lang "setup.dither"}}</span></label>
+          <button type="submit" class="btn btn-secondary mono">{{T .Lang "acct.me.upload_avatar_btn"}}</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="subpanel" style="margin-bottom:1rem;">
+      <div class="subpanel-header mono">{{T .Lang "acct.me.security_heading"}}</div>
+      <div class="subpanel-body">
+        <form method="POST" action="/me/password" class="form-grid" style="margin-bottom:1rem;">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <div class="field">
+            <label for="cur_pw">{{T .Lang "acct.me.current_password"}}</label>
+            <input type="password" id="cur_pw" name="current_password" required autocomplete="current-password">
+          </div>
+          <div class="field">
+            <label for="new_pw">{{T .Lang "acct.me.new_password"}}</label>
+            <input type="password" id="new_pw" name="new_password" minlength="10" required autocomplete="new-password">
+          </div>
+          <div class="field full" style="display:flex; justify-content:flex-end;">
+            <button type="submit" class="btn mono">{{T .Lang "acct.me.change_pass_btn"}}</button>
+          </div>
+        </form>
+
+        <div style="margin-bottom:1rem;">
+          <div class="mono" style="margin-bottom:0.45rem;">{{Tn .Lang "acct.me.recovery_left" .RecoveryLeft}}</div>
+          <form method="POST" action="/me/recovery/regenerate" style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
+            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+            <input type="password" name="password" required placeholder="{{T .Lang "acct.me.current_password"}}" autocomplete="current-password">
+            <button type="submit" class="btn btn-secondary mono">{{T .Lang "acct.me.regen_codes_btn"}}</button>
+          </form>
+        </div>
+
+        <div class="mono" style="margin-bottom:0.45rem;">{{Tn .Lang "acct.me.active_sessions" (len .Sessions)}}</div>
+        {{if .Sessions}}
+        <div style="overflow-x:auto; margin-bottom:0.65rem;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>{{T .Lang "acct.me.session_device"}}</th>
+                <th>{{T .Lang "acct.me.session_created"}}</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .Sessions}}
+              <tr>
+                <td class="mono">{{.DeviceLabel}} {{if eq .ID $.CurrentSessionID}}<span class="badge mono">{{T $.Lang "acct.me.session_current"}}</span>{{end}}</td>
+                <td class="mono">{{formatDateTime .CreatedAt}}</td>
+                <td>
+                  <form method="POST" action="/me/sessions/{{.ID}}/revoke" style="margin:0;">
+                    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                    <button type="submit" class="btn btn-secondary mono">{{T $.Lang "admin.users.revoke_btn"}}</button>
+                  </form>
+                </td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{end}}
+        <form method="POST" action="/me/sessions/revoke-all" style="margin:0;">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <button type="submit" class="btn btn-danger mono">{{T .Lang "acct.me.revoke_all_btn"}}</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="subpanel" style="margin-bottom:1rem;">
+      <div class="subpanel-header mono">{{T .Lang "acct.me.privacy_heading"}}</div>
+      <div class="subpanel-body">
+        <form method="POST" action="/me/privacy" style="display:flex; gap:0.75rem; align-items:center; flex-wrap:wrap; margin-bottom:0.85rem;">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <label class="check-pill"><input type="checkbox" name="public_profile" value="true" {{if .AccountUser.PublicProfile}}checked{{end}}><span>{{T .Lang "acct.me.public_profile_opt"}}</span></label>
+          <button type="submit" class="btn btn-secondary mono">{{T .Lang "acct.me.save_privacy_btn"}}</button>
+        </form>
+
+        <div style="display:flex; gap:0.75rem; flex-wrap:wrap; align-items:center; margin-bottom:0.85rem;">
+          <a class="btn btn-secondary mono" href="/me/export">{{T .Lang "acct.me.export_json_btn"}}</a>
+        </div>
+
+        <form method="POST" action="/me/delete" style="display:flex; gap:0.55rem; flex-wrap:wrap; align-items:center;">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <input type="password" name="password" required placeholder="{{T .Lang "acct.me.current_password"}}" autocomplete="current-password">
+          <label class="check-pill"><input type="checkbox" name="keep_posts" value="true" checked><span>{{T .Lang "acct.me.keep_posts_opt"}}</span></label>
+          <button type="submit" class="btn btn-danger mono">{{T .Lang "acct.me.delete_account_btn"}}</button>
+        </form>
+      </div>
+    </div>
+
+    {{slot "me.dashboard" .}}
+  </div>
+</section>
+{{end}}

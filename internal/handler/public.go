@@ -31,8 +31,14 @@ type PublicHandler struct {
 	ogGen      *seo.OGGenerator
 	notFound   *seo.NotFoundTracker
 	seoH       *SEOHandler
+	userFn     func(*http.Request) *domain.User
 	adminPath  string
 	modCheck   func(string) bool
+}
+
+// SetCurrentUserResolver attaches a callback to resolve the active end-user account for HUD navigation.
+func (h *PublicHandler) SetCurrentUserResolver(fn func(*http.Request) *domain.User) {
+	h.userFn = fn
 }
 
 // NewPublicHandler creates a PublicHandler.
@@ -90,6 +96,9 @@ func (h *PublicHandler) siteContextWithSettings(r *http.Request) (SiteContext, s
 	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, forcedLang, false)
 	sc.AdminPath = h.adminBase()
 	ApplyModuleChecker(&sc, h.modCheck)
+	if h.userFn != nil && sc.ModAccounts {
+		sc.CurrentUser = h.userFn(r)
+	}
 	if h.turnstile != nil {
 		cliTS := h.turnstile.PublicConfig(r.Context(), "cli")
 		sc.TurnstileAnyEnabled = h.turnstile.IsAnyEnabled(r.Context())

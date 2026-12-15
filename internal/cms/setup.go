@@ -58,14 +58,21 @@ type SetupInput struct {
 	FeatureCLI        bool
 	FeatureTelemetry  bool
 	FeatureAnalytics  bool
+	RegistrationMode  string
 }
 
 // SetupService manages first-run installation and permanent lock of /setup*.
 type SetupService struct {
-	settings  domain.SettingsRepository
-	users     domain.UserRepository
-	mu        sync.Mutex
-	installed atomic.Bool
+	settings   domain.SettingsRepository
+	users      domain.UserRepository
+	mu         sync.Mutex
+	installed  atomic.Bool
+	onComplete func(context.Context)
+}
+
+// SetOnComplete installs an optional callback invoked after initial setup commits the admin user.
+func (s *SetupService) SetOnComplete(fn func(context.Context)) {
+	s.onComplete = fn
 }
 
 // NewSetupService creates a SetupService and loads initial install state if available.
@@ -175,6 +182,13 @@ func (s *SetupService) CompleteSetup(ctx context.Context, input SetupInput) erro
 		}
 	}
 
+	regMode := strings.ToLower(strings.TrimSpace(input.RegistrationMode))
+	switch regMode {
+	case domain.RegModeInvite, domain.RegModeOpen:
+	default:
+		regMode = domain.RegModeClosed
+	}
+
 	settingsMap := map[string]string{
 		"site_name":          input.SiteName,
 		"site_domain":        input.SiteDomain,
@@ -192,6 +206,7 @@ func (s *SetupService) CompleteSetup(ctx context.Context, input SetupInput) erro
 		"feature_cli":        strconv.FormatBool(input.FeatureCLI),
 		"feature_telemetry":  strconv.FormatBool(input.FeatureTelemetry),
 		"feature_analytics":  strconv.FormatBool(input.FeatureAnalytics),
+		"registration_mode":  regMode,
 		"is_installed":       "true",
 	}
 	if input.Preset != "" {
@@ -200,6 +215,10 @@ func (s *SetupService) CompleteSetup(ctx context.Context, input SetupInput) erro
 
 	if err := s.settings.SetMany(ctx, settingsMap); err != nil {
 		return err
+	}
+
+	if s.onComplete != nil {
+		s.onComplete(ctx)
 	}
 
 	s.installed.Store(true)

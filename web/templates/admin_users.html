@@ -1,0 +1,167 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">{{T .Lang "admin.users.title"}}</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  {{template "admin_nav" .}}
+
+  <div class="window-body">
+    <p class="kv-key" style="margin-top:0;">{{T .Lang "admin.users.intro"}}</p>
+
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
+
+    {{if .NewInviteCode}}
+    <div class="alert success mono" style="margin-bottom:1rem;">
+      <div><strong>{{T .Lang "admin.users.invite_once_hint"}}</strong></div>
+      <div style="margin-top:0.45rem; font-size:1.05rem;"><code>{{.NewInviteCode}}</code></div>
+    </div>
+    {{end}}
+
+    <div class="subpanel" style="margin-bottom:1.1rem;">
+      <div class="subpanel-header mono">{{T .Lang "admin.users.policy_heading"}}</div>
+      <div class="subpanel-body">
+        <div class="alert mono" style="margin-bottom:0.85rem;">{{T .Lang "admin.users.smtp_opsec_warning"}}</div>
+        <form method="POST" action="{{.AdminPath}}/users/settings" class="form-grid">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <div class="field">
+            <label for="registration_mode">{{T .Lang "admin.users.reg_mode"}}</label>
+            <select id="registration_mode" name="registration_mode">
+              <option value="closed" {{if eq .RegistrationMode "closed"}}selected{{end}}>{{T .Lang "admin.users.reg_closed"}}</option>
+              <option value="invite" {{if eq .RegistrationMode "invite"}}selected{{end}}>{{T .Lang "admin.users.reg_invite"}}</option>
+              <option value="open" {{if eq .RegistrationMode "open"}}selected{{end}}>{{T .Lang "admin.users.reg_open"}}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="check-pill" style="margin-top:1.45rem;">
+              <input type="checkbox" name="smtp_enabled" value="true" {{if .SMTPEnabled}}checked{{end}}>
+              <span>{{T .Lang "admin.users.smtp_enabled"}}</span>
+            </label>
+          </div>
+          <div class="field">
+            <label for="smtp_host">{{T .Lang "admin.users.smtp_host"}}</label>
+            <input type="text" id="smtp_host" name="smtp_host" value="{{.SMTPHost}}" placeholder="smtp.example.com">
+          </div>
+          <div class="field">
+            <label for="smtp_port">{{T .Lang "admin.users.smtp_port"}}</label>
+            <input type="number" id="smtp_port" name="smtp_port" value="{{.SMTPPort}}" min="1" max="65535">
+          </div>
+          <div class="field">
+            <label for="smtp_user">{{T .Lang "admin.users.smtp_user"}}</label>
+            <input type="text" id="smtp_user" name="smtp_user" value="{{.SMTPUser}}" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="smtp_pass">{{T .Lang "admin.users.smtp_pass"}} {{if .SMTPPassSaved}}<span class="kv-key">({{T .Lang "admin.cf.token.saved"}})</span>{{end}}</label>
+            <input type="password" id="smtp_pass" name="smtp_pass" autocomplete="new-password">
+          </div>
+          <div class="field full">
+            <label for="smtp_from">{{T .Lang "admin.users.smtp_from"}}</label>
+            <input type="email" id="smtp_from" name="smtp_from" value="{{.SMTPFrom}}" placeholder="noreply@example.com">
+          </div>
+          <div class="field full" style="display:flex; justify-content:flex-end;">
+            <button type="submit" class="btn btn-success mono">{{T .Lang "admin.users.save_policy_btn"}}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="subpanel" style="margin-bottom:1.1rem;">
+      <div class="subpanel-header mono">{{T .Lang "admin.users.invites_heading"}}</div>
+      <div class="subpanel-body">
+        <form method="POST" action="{{.AdminPath}}/invites/create" style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:flex-end; margin-bottom:0.85rem;">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <div class="field">
+            <label for="inv_role">{{T .Lang "admin.users.invite_role"}}</label>
+            <select id="inv_role" name="role" class="mono">
+              {{range .Roles}}<option value="{{.Name}}" {{if eq .Name "author"}}selected{{end}}>{{.Name}}</option>{{end}}
+            </select>
+          </div>
+          <div class="field">
+            <label for="inv_ttl">{{T .Lang "admin.users.invite_ttl"}}</label>
+            <input type="number" id="inv_ttl" name="ttl_hours" value="72" min="1" max="720">
+          </div>
+          <button type="submit" class="btn btn-success mono">{{T .Lang "admin.users.invite_create_btn"}}</button>
+        </form>
+
+        {{if .Invites}}
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>{{T .Lang "admin.users.invite_prefix"}}</th>
+                <th>{{T .Lang "admin.users.invite_role"}}</th>
+                <th>{{T .Lang "admin.users.col_status"}}</th>
+                <th>{{T .Lang "admin.users.invite_expires"}}</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .Invites}}
+              <tr>
+                <td class="mono"><code>{{.CodePrefix}}••••</code></td>
+                <td class="mono">{{.RoleName}}</td>
+                <td class="mono">{{if .UsedAt}}{{T $.Lang "admin.users.invite_used"}}{{else}}{{T $.Lang "admin.users.invite_active"}}{{end}}</td>
+                <td class="mono">{{formatDateTime .ExpiresAt}}</td>
+                <td>
+                  <form method="POST" action="{{$.AdminPath}}/invites/{{.ID}}/revoke" style="margin:0;">
+                    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                    <button type="submit" class="btn btn-danger mono">{{T $.Lang "admin.users.revoke_btn"}}</button>
+                  </form>
+                </td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{else}}
+        <p class="kv-key">{{T .Lang "admin.users.invites_empty"}}</p>
+        {{end}}
+      </div>
+    </div>
+
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "admin.users.accounts_heading"}}</div>
+      <div class="subpanel-body" style="overflow-x:auto;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>{{T .Lang "admin.users.col_username"}}</th>
+              <th>{{T .Lang "admin.users.col_roles"}}</th>
+              <th>{{T .Lang "admin.users.col_status"}}</th>
+              <th>{{T .Lang "admin.users.col_actions"}}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .Users}}
+            {{$u := .}}
+            <tr>
+              <td class="mono"><strong>{{$u.Username}}</strong></td>
+              <td class="mono">{{range index $.UserRolesMap $u.ID}}<span class="badge mono">{{.}}</span> {{end}}</td>
+              <td class="mono">{{$u.Status}}</td>
+              <td>
+                <form method="POST" action="{{$.AdminPath}}/users/{{$u.ID}}/status" style="margin:0; display:flex; gap:0.35rem; align-items:center;">
+                  <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                  <select name="status" class="mono">
+                    <option value="active" {{if eq $u.Status "active"}}selected{{end}}>active</option>
+                    <option value="pending" {{if eq $u.Status "pending"}}selected{{end}}>pending</option>
+                    <option value="suspended" {{if eq $u.Status "suspended"}}selected{{end}}>suspended</option>
+                    <option value="banned" {{if eq $u.Status "banned"}}selected{{end}}>banned</option>
+                  </select>
+                  <button type="submit" class="btn btn-secondary mono">{{T $.Lang "admin.users.status_btn"}}</button>
+                </form>
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+{{end}}

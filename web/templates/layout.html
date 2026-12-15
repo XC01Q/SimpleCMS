@@ -96,7 +96,16 @@
         {{if .FeatureConstructs}}
         <a class="nav-pill {{if eq .ActiveNav "constructs"}}active{{end}}" href="{{langPath .Lang .SiteLang "/constructs"}}">{{T .Lang "nav.constructs"}}</a>
         {{end}}
+        {{if .ModAccounts}}
+        {{if .CurrentUser}}
+        <a class="nav-pill {{if eq .ActiveNav "account"}}active{{end}}" href="/me">{{T .Lang "nav.account"}}</a>
+        {{else}}
+        <a class="nav-pill {{if eq .ActiveNav "account"}}active{{end}}" href="/login">{{T .Lang "nav.login"}}</a>
+        {{end}}
+        {{end}}
+        {{if ne .ActiveNav "account"}}
         <a class="nav-pill {{if eq .ActiveNav "admin"}}active{{end}}" href="{{.AdminPath}}">{{T .Lang "nav.admin"}}</a>
+        {{end}}
       </nav>
       <div class="hud-controls">
         {{if .ModI18n}}

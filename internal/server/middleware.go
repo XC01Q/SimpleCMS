@@ -195,7 +195,9 @@ func XRobotsMiddlewareWithAdminPath(settings domain.SettingsRepository, adminPat
 			isServicePath := strings.HasPrefix(p, adminPath) ||
 				strings.HasPrefix(p, "/setup") ||
 				strings.HasPrefix(p, "/api/") ||
-				p == "/metrics"
+				p == "/metrics" ||
+				p == "/me" || strings.HasPrefix(p, "/me/") ||
+				p == "/login" || p == "/register" || p == "/recover"
 
 			globalNoIndex := false
 			if !isServicePath && settings != nil {

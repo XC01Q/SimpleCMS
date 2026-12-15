@@ -1,0 +1,40 @@
+{{define "content"}}
+<section class="window" style="max-width:500px; margin:2rem auto;">
+  <div class="window-header">
+    <div class="window-title mono">{{T .Lang "acct.login.title"}}</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+  <div class="window-body">
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
+
+    <form method="POST" action="/login" class="form-grid" style="grid-template-columns:1fr;">
+      <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+      <input type="hidden" name="next" value="{{.Next}}">
+      <div class="field">
+        <label for="acct_username" class="mono">{{T .Lang "acct.login.username"}}</label>
+        <input type="text" id="acct_username" name="username" autocomplete="username" required>
+      </div>
+      <div class="field">
+        <label for="acct_password" class="mono">{{T .Lang "acct.login.password"}}</label>
+        <input type="password" id="acct_password" name="password" autocomplete="current-password" required>
+      </div>
+      {{if .TurnstileEnabled}}
+      <div class="js-cf-turnstile" data-sitekey="{{.TurnstileSiteKey}}" data-mode="{{.TurnstileWidgetMode}}" data-action="login"></div>
+      {{end}}
+      <div>
+        <button type="submit" class="btn mono" style="width:100%;">{{T .Lang "acct.login.submit"}}</button>
+      </div>
+    </form>
+
+    <div style="display:flex; justify-content:space-between; margin-top:0.9rem; font-size:0.85rem;" class="mono">
+      {{if ne .RegistrationMode "closed"}}<a href="/register">{{T .Lang "acct.login.register_link"}}</a>{{else}}<span></span>{{end}}
+      <a href="/recover">{{T .Lang "acct.login.recover_link"}}</a>
+    </div>
+  </div>
+</section>
+{{end}}

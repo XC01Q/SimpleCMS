@@ -119,6 +119,14 @@
             </select>
             <div class="kv-key" style="font-size:0.82rem; margin-top:0.35rem;">{{T .Lang "setup.preset_hint"}}</div>
           </div>
+          <div class="field full">
+            <label for="setup_reg_mode">{{T .Lang "admin.users.reg_mode"}}</label>
+            <select id="setup_reg_mode" name="registration_mode">
+              <option value="closed" {{if or (eq .Form.RegistrationMode "") (eq .Form.RegistrationMode "closed")}}selected{{end}}>{{T .Lang "admin.users.reg_closed"}}</option>
+              <option value="invite" {{if eq .Form.RegistrationMode "invite"}}selected{{end}}>{{T .Lang "admin.users.reg_invite"}}</option>
+              <option value="open" {{if eq .Form.RegistrationMode "open"}}selected{{end}}>{{T .Lang "admin.users.reg_open"}}</option>
+            </select>
+          </div>
         </div>
       </div>
 

@@ -1,0 +1,32 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">{{.ProfileUser.DisplayName}} // @{{.ProfileUser.Username}}</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+  <div class="window-body">
+    <div style="display:flex; gap:1rem; align-items:center; flex-wrap:wrap; margin-bottom:1rem;">
+      {{if .ProfileAvatarURL}}
+      <img src="{{.ProfileAvatarURL}}" alt="@{{.ProfileUser.Username}}" style="width:72px; height:72px; object-fit:cover; border:1px solid var(--border);">
+      {{end}}
+      <div>
+        <h1 style="margin:0;">{{.ProfileUser.DisplayName}}</h1>
+        <div class="kv-key mono">@{{.ProfileUser.Username}}</div>
+        <div style="display:flex; gap:0.35rem; flex-wrap:wrap; margin-top:0.35rem;">
+          {{range .ProfileRoles}}<span class="badge mono">{{.}}</span>{{end}}
+        </div>
+      </div>
+    </div>
+
+    {{if .ProfileUser.Bio}}
+    <p>{{.ProfileUser.Bio}}</p>
+    {{end}}
+
+    {{slot "profile.content" .}}
+  </div>
+</section>
+{{end}}

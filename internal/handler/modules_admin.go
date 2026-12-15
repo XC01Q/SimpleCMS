@@ -19,7 +19,13 @@ type ModulesAdminHandler struct {
 	registry  *module.Registry
 	settings  domain.SettingsRepository
 	audit     domain.AuditRepository
+	onSync    func(context.Context)
 	adminPath string
+}
+
+// SetOnSync registers a callback executed after module toggles or preset changes.
+func (h *ModulesAdminHandler) SetOnSync(fn func(context.Context)) {
+	h.onSync = fn
 }
 
 // NewModulesAdminHandler constructs a ModulesAdminHandler.
@@ -61,6 +67,7 @@ func (h *ModulesAdminHandler) buildViewData(r *http.Request) AdminViewData {
 		ApplyModuleChecker(&sc, h.registry.IsEnabled)
 	}
 	sess, user := currentSession(r)
+	sc.CurrentUser = user
 	var csrfTok, username string
 	if sess != nil {
 		csrfTok = sess.CSRFToken
@@ -189,6 +196,9 @@ func (h *ModulesAdminHandler) syncFeatureMirrors(ctx context.Context) {
 		"feature_constructs": strconv.FormatBool(h.registry.IsEnabled("constructs")),
 		"feature_analytics":  strconv.FormatBool(h.registry.IsEnabled("analytics")),
 	})
+	if h.onSync != nil {
+		h.onSync(ctx)
+	}
 }
 
 func (h *ModulesAdminHandler) recordAudit(ctx context.Context, actor, action, target, status, detail string) {

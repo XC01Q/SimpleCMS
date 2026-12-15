@@ -967,3 +967,17 @@ func (r *Registry) Statuses(ctx context.Context) []ModuleStatus {
 	}
 	return statuses
 }
+
+// AllPermissions collects all RBAC permission declarations across registered modules in topological order.
+func (r *Registry) AllPermissions() []Permission {
+	r.mu.RLock()
+	resolved := make([]Module, len(r.resolved))
+	copy(resolved, r.resolved)
+	r.mu.RUnlock()
+
+	var perms []Permission
+	for _, m := range resolved {
+		perms = append(perms, m.Permissions()...)
+	}
+	return perms
+}

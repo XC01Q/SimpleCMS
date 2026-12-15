@@ -161,9 +161,9 @@ func (m *Module) AdminRoutes(r module.Router) {
 
 	if modH := m.deps.ModulesH; modH != nil {
 		modLimiter := auth.NewRateLimiter(2.0, 20)
-		r.Handle("GET /modules", adm.RequireAuth(http.HandlerFunc(modH.HandlePage)))
-		r.Handle("POST /modules/toggle", modLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(modH.HandleToggle)))))
-		r.Handle("POST /modules/preset", modLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(modH.HandlePreset)))))
+		r.Handle("GET /modules", adm.RequireAuth(adm.RequirePermission("module.manage", http.HandlerFunc(modH.HandlePage))))
+		r.Handle("POST /modules/toggle", modLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("module.manage", http.HandlerFunc(modH.HandleToggle))))))
+		r.Handle("POST /modules/preset", modLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("module.manage", http.HandlerFunc(modH.HandlePreset))))))
 	}
 
 	r.Handle("GET /backup.zip", adm.RequireAuth(http.HandlerFunc(adm.HandleBackupZip)))

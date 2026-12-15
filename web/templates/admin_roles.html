@@ -1,0 +1,136 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">{{T .Lang "admin.roles.title"}}</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  {{template "admin_nav" .}}
+
+  <div class="window-body">
+    <p class="kv-key" style="margin-top:0;">{{T .Lang "admin.roles.intro"}}</p>
+
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
+
+    <div class="subpanel" style="margin-bottom:1.1rem;">
+      <div class="subpanel-header mono">{{T .Lang "admin.roles.create_heading"}}</div>
+      <div class="subpanel-body">
+        <form method="POST" action="{{.AdminPath}}/roles/create" class="form-grid">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <div class="field">
+            <label for="role_name">{{T .Lang "admin.roles.name_label"}}</label>
+            <input type="text" id="role_name" name="name" pattern="[a-z][a-z0-9_-]{1,31}" required placeholder="reviewer">
+          </div>
+          <div class="field">
+            <label for="role_desc">{{T .Lang "admin.roles.desc_label"}}</label>
+            <input type="text" id="role_desc" name="description" maxlength="160">
+          </div>
+          <div class="field full">
+            <label>{{T .Lang "admin.roles.perms_label"}}</label>
+            <div class="checkbox-row">
+              {{range .Permissions}}
+              <label class="check-pill"><input type="checkbox" name="permissions" value="{{.Key}}"><span><code>{{.Key}}</code></span></label>
+              {{end}}
+            </div>
+          </div>
+          <div class="field full" style="display:flex; justify-content:flex-end;">
+            <button type="submit" class="btn btn-success mono">{{T .Lang "admin.roles.create_btn"}}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="subpanel" style="margin-bottom:1.1rem;">
+      <div class="subpanel-header mono">{{T .Lang "admin.roles.list_heading"}}</div>
+      <div class="subpanel-body" style="display:flex; flex-direction:column; gap:0.85rem;">
+        {{range .Roles}}
+        {{$role := .}}
+        <div class="card" style="padding:0.85rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.5rem;">
+            <div>
+              <strong class="mono">{{$role.Name}}</strong>
+              {{if $role.IsSystem}}<span class="badge mono">{{T $.Lang "admin.roles.system_badge"}}</span>{{else}}<span class="badge mono">{{T $.Lang "admin.roles.custom_badge"}}</span>{{end}}
+              {{if $role.Description}}<div class="kv-key" style="font-size:0.84rem;">{{$role.Description}}</div>{{end}}
+            </div>
+            {{if not $role.IsSystem}}
+            <form method="POST" action="{{$.AdminPath}}/roles/{{$role.Name}}/delete" style="margin:0;">
+              <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+              <button type="submit" class="btn btn-danger mono">{{T $.Lang "admin.roles.delete_btn"}}</button>
+            </form>
+            {{end}}
+          </div>
+          <form method="POST" action="{{$.AdminPath}}/roles/{{$role.Name}}/update">
+            <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+            <div class="checkbox-row" style="margin-bottom:0.65rem;">
+              {{range $.Permissions}}
+              {{$permKey := .Key}}
+              {{$checked := false}}
+              {{range $role.Permissions}}{{if eq . $permKey}}{{$checked = true}}{{end}}{{end}}
+              <label class="check-pill">
+                <input type="checkbox" name="permissions" value="{{$permKey}}" {{if $checked}}checked{{end}}>
+                <span><code>{{$permKey}}</code></span>
+              </label>
+              {{end}}
+            </div>
+            <button type="submit" class="btn mono">{{T $.Lang "admin.roles.save_perms_btn"}}</button>
+          </form>
+        </div>
+        {{end}}
+      </div>
+    </div>
+
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "admin.roles.assign_heading"}}</div>
+      <div class="subpanel-body" style="overflow-x:auto;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>{{T .Lang "admin.users.col_username"}}</th>
+              <th>{{T .Lang "admin.users.col_status"}}</th>
+              <th>{{T .Lang "admin.roles.col_roles"}}</th>
+              <th>{{T .Lang "admin.roles.col_actions"}}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .UsersWithRoles}}
+            {{$u := .}}
+            <tr>
+              <td class="mono"><strong>{{$u.Username}}</strong></td>
+              <td class="mono">{{$u.Status}}</td>
+              <td>
+                <div style="display:flex; flex-wrap:wrap; gap:0.35rem;">
+                  {{range $u.Roles}}
+                  <form method="POST" action="{{$.AdminPath}}/roles/revoke" style="margin:0; display:inline-flex; gap:0.25rem; align-items:center;">
+                    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                    <input type="hidden" name="user_id" value="{{$u.UserID}}">
+                    <input type="hidden" name="role" value="{{.}}">
+                    <span class="badge mono">{{.}}</span>
+                    <button type="submit" class="btn btn-secondary mono" style="padding:0.12rem 0.35rem; font-size:0.74rem;" title="{{T $.Lang "admin.roles.revoke_btn"}}">x</button>
+                  </form>
+                  {{end}}
+                </div>
+              </td>
+              <td>
+                <form method="POST" action="{{$.AdminPath}}/roles/assign" style="margin:0; display:flex; gap:0.4rem; align-items:center;">
+                  <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="user_id" value="{{$u.UserID}}">
+                  <select name="role" class="mono">
+                    {{range $.Roles}}<option value="{{.Name}}">{{.Name}}</option>{{end}}
+                  </select>
+                  <button type="submit" class="btn btn-secondary mono">{{T $.Lang "admin.roles.assign_btn"}}</button>
+                </form>
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+{{end}}

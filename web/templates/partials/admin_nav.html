@@ -7,6 +7,8 @@
     <a class="nav-pill {{if eq .AdminNav "media"}}active{{end}}" href="{{.AdminPath}}/media">{{T .Lang "admin.nav.media"}}</a>
     <a class="nav-pill {{if eq .AdminNav "modules"}}active{{end}}" href="{{.AdminPath}}/modules">{{T .Lang "admin.nav.modules"}}</a>
     <a class="nav-pill {{if eq .AdminNav "settings"}}active{{end}}" href="{{.AdminPath}}/settings">{{T .Lang "admin.nav.settings"}}</a>
+    {{if .ModRBAC}}<a class="nav-pill {{if eq .AdminNav "roles"}}active{{end}}" href="{{.AdminPath}}/roles">{{T .Lang "admin.nav.roles"}}</a>{{end}}
+    {{if .ModAccounts}}<a class="nav-pill {{if eq .AdminNav "users"}}active{{end}}" href="{{.AdminPath}}/users">{{T .Lang "admin.nav.users"}}</a>{{end}}
     {{if .ModSEO}}<a class="nav-pill {{if eq .AdminNav "seo"}}active{{end}}" href="{{.AdminPath}}/seo">{{T .Lang "admin.nav.seo"}}</a>{{end}}
     {{if .ModCloudflare}}<a class="nav-pill {{if eq .AdminNav "cloudflare"}}active{{end}}" href="{{.AdminPath}}/cloudflare">{{T .Lang "admin.nav.cloudflare"}}</a>{{end}}
   </div>

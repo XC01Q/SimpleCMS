@@ -19,6 +19,7 @@ import (
 	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
 	"github.com/simplecms/simplecms/internal/module"
+	"github.com/simplecms/simplecms/internal/rbac"
 	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/internal/turnstile"
 )
@@ -49,6 +50,7 @@ type AdminHandler struct {
 	indexNow   *seo.IndexNowService
 	cfPurgeFn  func(ctx context.Context, urls []string)
 	registry   *module.Registry
+	authorizer domain.Authorizer
 	modCheck   func(string) bool
 	adminPath  string
 }
@@ -130,6 +132,23 @@ func (h *AdminHandler) RequireAuth(next http.Handler) http.Handler {
 	})
 }
 
+// SetAuthorizer installs the RBAC authorizer used by admin permission guards.
+func (h *AdminHandler) SetAuthorizer(authz domain.Authorizer) {
+	h.authorizer = authz
+}
+
+// RequirePermission enforces that the authenticated admin user holds perm via the unified Authorizer.
+func (h *AdminHandler) RequirePermission(perm string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, user := currentSession(r)
+		if h.authorizer != nil && !h.authorizer.Can(r.Context(), user, perm, nil) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // RequireCSRF validates the session-bound CSRF token on non-safe HTTP methods.
 func (h *AdminHandler) RequireCSRF(next http.Handler) http.Handler {
 	return auth.RequireSessionCSRF(next, func(r *http.Request) (*domain.Session, bool) {
@@ -149,6 +168,7 @@ func (h *AdminHandler) baseData(r *http.Request, adminNav, pageTitle string) Adm
 	sc.AdminPath = h.adminBase()
 	ApplyModuleChecker(&sc, h.modCheck)
 	sess, user := currentSession(r)
+	sc.CurrentUser = user
 	var csrfTok, username string
 	if sess != nil {
 		csrfTok = sess.CSRFToken
@@ -327,6 +347,17 @@ func (h *AdminHandler) HandlePosts(w http.ResponseWriter, r *http.Request) {
 
 // HandlePostSave creates or updates a datalog post.
 func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
+	_, user := currentSession(r)
+	if h.authorizer != nil && !h.authorizer.Can(r.Context(), user, rbac.PermPostSubmit, nil) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	reqStatus := domain.PostStatus(r.FormValue("status"))
+	if (reqStatus == domain.PostStatusPublished || reqStatus == domain.PostStatusScheduled) &&
+		h.authorizer != nil && !h.authorizer.Can(r.Context(), user, rbac.PermPostPublishDirect, nil) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
 	idStr := strings.TrimSpace(r.FormValue("id"))
 	var tags []string
 	for _, t := range strings.Split(r.FormValue("tags"), ",") {
@@ -489,6 +520,11 @@ func (h *AdminHandler) HandleConstructs(w http.ResponseWriter, r *http.Request) 
 
 // HandleConstructSave creates or updates a construct.
 func (h *AdminHandler) HandleConstructSave(w http.ResponseWriter, r *http.Request) {
+	_, user := currentSession(r)
+	if h.authorizer != nil && !h.authorizer.Can(r.Context(), user, rbac.PermProjectSubmit, nil) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
 	idStr := strings.TrimSpace(r.FormValue("id"))
 	var stack []string
 	for _, t := range strings.Split(r.FormValue("stack_tags"), ",") {

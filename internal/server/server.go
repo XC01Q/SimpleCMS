@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/simplecms/simplecms/internal/accounts"
 	"github.com/simplecms/simplecms/internal/analytics"
 	"github.com/simplecms/simplecms/internal/auth"
 	"github.com/simplecms/simplecms/internal/cloudflare"
@@ -22,6 +23,7 @@ import (
 	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
 	"github.com/simplecms/simplecms/internal/module"
+	"github.com/simplecms/simplecms/internal/rbac"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
 	"github.com/simplecms/simplecms/internal/security"
 	"github.com/simplecms/simplecms/internal/seo"
@@ -58,6 +60,13 @@ type Server struct {
 	ogGen         *seo.OGGenerator
 	seoAdminH     *handler.SEOAdminHandler
 	publicH       *handler.PublicHandler
+	rbacRepo      domain.RBACRepository
+	rbacSvc       *rbac.Service
+	accountsRepo  domain.AccountsRepository
+	accountsSvc   *accounts.Service
+	rbacAdminH    *handler.RBACAdminHandler
+	accountsPubH  *handler.AccountsPublicHandler
+	accountsAdmH  *handler.AccountsAdminHandler
 	authMgr       *auth.Manager
 	csrfMgr       *auth.CSRFManager
 	setupSvc      *cms.SetupService
@@ -171,7 +180,18 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		s.turnstileSvc = turnstile.NewService(cfg, settingsRepo, vault, s.auditRepo)
 		s.authMgr = auth.NewManager(sessionRepo, userRepo, settingsRepo, cfg.SecureCookies)
 		s.csrfMgr = auth.NewCSRFManager(settingsRepo, cfg.SecureCookies)
+		s.rbacRepo = sqlite.NewRBACRepo(db)
+		s.rbacSvc = rbac.NewService(s.rbacRepo, s.auditRepo, bus, func() bool {
+			return s.registry != nil && s.registry.IsEnabled("rbac")
+		})
+		s.accountsRepo = sqlite.NewAccountsRepo(db)
+		s.accountsSvc = accounts.NewService(s.accountsRepo, s.rbacSvc, settingsRepo, vault, s.auditRepo, bus, nil, cfg.SecureCookies, func() bool {
+			return s.registry != nil && s.registry.IsEnabled("accounts")
+		})
 		s.setupSvc = cms.NewSetupService(context.Background(), settingsRepo, userRepo)
+		s.setupSvc.SetOnComplete(func(setupCtx context.Context) {
+			s.syncRBACPermissions(setupCtx)
+		})
 		s.postSvc = cms.NewPostService(postRepo, cms.NewMarkdownRenderer())
 		s.postSvc.SetSlugChangeHook(func(ctx context.Context, oldSlug, newSlug string) {
 			if s.redirectSvc == nil {
@@ -273,6 +293,8 @@ func (s *Server) CloudflareHandler() *handler.CloudflareHandler { return s.cfHan
 func (s *Server) RedirectService() *seo.RedirectService        { return s.redirectSvc }
 func (s *Server) IndexNowService() *seo.IndexNowService        { return s.indexNowSvc }
 func (s *Server) Registry() *module.Registry                   { return s.registry }
+func (s *Server) RBACService() *rbac.Service                   { return s.rbacSvc }
+func (s *Server) AccountsService() *accounts.Service           { return s.accountsSvc }
 
 func (s *Server) registerRoutes() {
 	if s.db == nil || s.renderer == nil {
@@ -292,7 +314,20 @@ func (s *Server) registerRoutes() {
 	publicH := handler.NewPublicHandler(s.renderer, s.settingsRepo, s.postSvc, s.constructSvc, s.mediaSvc, s.collector, s.turnstileSvc)
 	publicH.SetSEO(s.ogGen, s.notFoundTrack, s.seoH)
 	publicH.SetAdminPath(adminPath)
+	if s.accountsSvc != nil {
+		publicH.SetCurrentUserResolver(func(req *http.Request) *domain.User {
+			_, u, err := s.accountsSvc.Authenticate(req)
+			if err != nil {
+				return nil
+			}
+			return u
+		})
+	}
 	s.publicH = publicH
+
+	if s.renderer != nil {
+		s.renderer.SetAuthorizer(s.rbacSvc)
+	}
 
 	s.cliH = handler.NewCLIHandler(s.settingsRepo, s.postSvc, s.constructSvc, s.collector)
 	s.sseH = handler.NewSSEHandler(s.settingsRepo, s.bus, s.collector)
@@ -315,7 +350,18 @@ func (s *Server) registerRoutes() {
 		s.turnstileSvc,
 	)
 	adminH.SetAdminPath(adminPath)
+	adminH.SetAuthorizer(s.rbacSvc)
 	s.adminH = adminH
+
+	s.rbacAdminH = handler.NewRBACAdminHandler(s.renderer, s.settingsRepo, s.rbacSvc)
+	s.rbacAdminH.SetAdminPath(adminPath)
+
+	s.accountsPubH = handler.NewAccountsPublicHandler(s.renderer, s.settingsRepo, s.accountsSvc, s.rbacSvc, s.mediaSvc, s.csrfMgr, s.turnstileSvc)
+	s.accountsPubH.SetAdminPath(adminPath)
+	s.accountsPubH.SetNotFound(publicH.RenderNotFound)
+
+	s.accountsAdmH = handler.NewAccountsAdminHandler(s.renderer, s.settingsRepo, s.accountsSvc, s.rbacSvc, s.vault)
+	s.accountsAdmH.SetAdminPath(adminPath)
 
 	// Cloudflare & Turnstile Control Center
 	s.cfHandler = handler.NewCloudflareHandler(

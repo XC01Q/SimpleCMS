@@ -10,6 +10,7 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/handler"
 	"github.com/simplecms/simplecms/internal/module"
+	accountsmod "github.com/simplecms/simplecms/internal/modules/accounts"
 	analyticsmod "github.com/simplecms/simplecms/internal/modules/analytics"
 	backgroundmod "github.com/simplecms/simplecms/internal/modules/background"
 	cloudflaremod "github.com/simplecms/simplecms/internal/modules/cloudflare"
@@ -17,6 +18,7 @@ import (
 	coremod "github.com/simplecms/simplecms/internal/modules/core"
 	datalogsmod "github.com/simplecms/simplecms/internal/modules/datalogs"
 	i18nmod "github.com/simplecms/simplecms/internal/modules/i18n"
+	rbacmod "github.com/simplecms/simplecms/internal/modules/rbac"
 	seomod "github.com/simplecms/simplecms/internal/modules/seo"
 )
 
@@ -44,6 +46,9 @@ func (s *Server) setupModuleRegistry() {
 	if s.db != nil && s.renderer != nil {
 		modulesAdminH = handler.NewModulesAdminHandler(s.renderer, reg, s.settingsRepo, s.auditRepo)
 		modulesAdminH.SetAdminPath(adminPath)
+		modulesAdminH.SetOnSync(func(syncCtx context.Context) {
+			s.syncRBACPermissions(syncCtx)
+		})
 	}
 
 	if err := reg.Register(coremod.New(coremod.Deps{
@@ -123,6 +128,21 @@ func (s *Server) setupModuleRegistry() {
 	if err := reg.Register(backgroundmod.New()); err != nil {
 		s.logger.Error("failed to register background module", "error", err)
 	}
+	if err := reg.Register(rbacmod.New(rbacmod.Deps{
+		Guard: s.adminH,
+		Roles: s.rbacAdminH,
+	})); err != nil {
+		s.logger.Error("failed to register rbac module", "error", err)
+	}
+	if err := reg.Register(accountsmod.New(accountsmod.Deps{
+		Service:   s.accountsSvc,
+		Guard:     s.adminH,
+		PublicH:   s.accountsPubH,
+		AdminH:    s.accountsAdmH,
+		Turnstile: s.turnstileSvc,
+	})); err != nil {
+		s.logger.Error("failed to register accounts module", "error", err)
+	}
 
 	tsConfigured := strings.TrimSpace(s.cfg.TurnstileSiteKey) != "" && strings.TrimSpace(s.cfg.TurnstileSecret) != ""
 	ctx := context.Background()
@@ -142,6 +162,9 @@ func (s *Server) setupModuleRegistry() {
 	if s.setupH != nil {
 		s.setupH.SetRegistry(reg)
 	}
+	if s.renderer != nil {
+		s.renderer.SetModuleChecker(reg.IsEnabled)
+	}
 	if s.publicH != nil {
 		s.publicH.SetModuleChecker(reg.IsEnabled)
 	}
@@ -154,10 +177,28 @@ func (s *Server) setupModuleRegistry() {
 	if s.cfHandler != nil {
 		s.cfHandler.SetModuleChecker(reg.IsEnabled)
 	}
+	if s.rbacAdminH != nil {
+		s.rbacAdminH.SetModuleChecker(reg.IsEnabled)
+	}
+	if s.accountsPubH != nil {
+		s.accountsPubH.SetModuleChecker(reg.IsEnabled)
+	}
+	if s.accountsAdmH != nil {
+		s.accountsAdmH.SetModuleChecker(reg.IsEnabled)
+	}
 
 	if err := reg.MountRoutes(s.mux, adminPath, notFoundFn); err != nil {
 		s.logger.Error("failed to mount module routes", "error", err)
 	}
 
 	s.registry = reg
+	s.syncRBACPermissions(ctx)
+}
+
+func (s *Server) syncRBACPermissions(ctx context.Context) {
+	if s.rbacSvc == nil || s.registry == nil || !s.registry.IsEnabled("rbac") {
+		return
+	}
+	_ = s.rbacSvc.EnsureBootstrapAdminRoles(ctx)
+	_ = s.rbacSvc.SyncModulePermissions(ctx, s.registry.AllPermissions())
 }

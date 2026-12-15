@@ -261,13 +261,33 @@ func (h *AdminHandler) HandleLoginPost(w http.ResponseWriter, r *http.Request) {
 		h.renderLoginError(w, r, "Invalid username or password")
 		return
 	}
+	if user.Status != "" && user.Status != domain.UserStatusActive {
+		h.renderLoginError(w, r, "Invalid username or password")
+		return
+	}
+	if h.authorizer != nil {
+		canPanel := h.authorizer.Can(r.Context(), user, "core.admin", nil) ||
+			h.authorizer.Can(r.Context(), user, rbac.PermModerationReview, nil) ||
+			h.authorizer.Can(r.Context(), user, rbac.PermRoleManage, nil) ||
+			h.authorizer.Can(r.Context(), user, rbac.PermUserManage, nil) ||
+			h.authorizer.Can(r.Context(), user, rbac.PermModuleManage, nil)
+		if !canPanel {
+			h.renderLoginError(w, r, "Invalid username or password")
+			return
+		}
+	}
 
 	if _, err := h.authMgr.CreateSession(r.Context(), w, user.ID); err != nil {
 		http.Error(w, "Failed to create session", http.StatusInternalServerError)
 		return
 	}
 
-	http.Redirect(w, r, h.adminBase(), http.StatusSeeOther)
+	dest := h.adminBase()
+	if h.authorizer != nil && !h.authorizer.Can(r.Context(), user, "core.admin", nil) && h.authorizer.Can(r.Context(), user, rbac.PermModerationReview, nil) {
+		dest = h.adminBase() + "/moderation"
+	}
+	// #nosec G710 -- fixed internal admin route prefix
+	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
 
 func (h *AdminHandler) renderLoginError(w http.ResponseWriter, r *http.Request, msg string) {
@@ -301,6 +321,15 @@ func (h *AdminHandler) HandleLogout(w http.ResponseWriter, r *http.Request) {
 
 // HandleDashboard renders /_sysadmin with analytics SVG chart, telemetry, and SSE log stream.
 func (h *AdminHandler) HandleDashboard(w http.ResponseWriter, r *http.Request) {
+	_, user := currentSession(r)
+	if h.authorizer != nil && !h.authorizer.Can(r.Context(), user, "core.admin", nil) {
+		if h.authorizer.Can(r.Context(), user, rbac.PermModerationReview, nil) {
+			http.Redirect(w, r, h.adminBase()+"/moderation", http.StatusSeeOther)
+			return
+		}
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
 	data := h.baseData(r, "dashboard", "03 // SYS_ADMIN")
 	if h.collector != nil {
 		snap := h.collector.Snapshot(r.Context())
@@ -411,10 +440,26 @@ func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 			if pErr != nil || id <= 0 {
 				err = domain.ErrValidation
 			} else {
-				post.ID = id
-				err = h.posts.Update(r.Context(), post)
+				existingPost, gErr := h.posts.GetByID(r.Context(), id)
+				if gErr != nil {
+					err = gErr
+				} else {
+					post.ID = id
+					post.AuthorID = existingPost.AuthorID
+					post.ModerationStatus = existingPost.ModerationStatus
+					post.ModeratorVerified = existingPost.ModeratorVerified
+					if user != nil && h.authorizer != nil && existingPost.AuthorID > 0 && existingPost.AuthorID != user.ID &&
+						!h.authorizer.Can(r.Context(), user, rbac.PermPostPublishDirect, nil) {
+						http.Error(w, "Forbidden", http.StatusForbidden)
+						return
+					}
+					err = h.posts.Update(r.Context(), post)
+				}
 			}
 		} else {
+			if user != nil {
+				post.AuthorID = user.ID
+			}
 			err = h.posts.Create(r.Context(), post)
 		}
 	}
@@ -564,10 +609,21 @@ func (h *AdminHandler) HandleConstructSave(w http.ResponseWriter, r *http.Reques
 				c.LastLatencyMS = existing.LastLatencyMS
 				c.LastCheckedAt = existing.LastCheckedAt
 				c.IconMediaID = existing.IconMediaID
+				c.AuthorID = existing.AuthorID
+				c.PublishStatus = existing.PublishStatus
+				c.ModeratorVerified = existing.ModeratorVerified
 				err = h.constructs.Update(r.Context(), c)
 			}
 		}
 	} else {
+		if user != nil {
+			c.AuthorID = user.ID
+		}
+		if h.authorizer == nil || h.authorizer.Can(r.Context(), user, rbac.PermProjectPublishDirect, nil) {
+			c.PublishStatus = domain.PublishStatusPublished
+		} else {
+			c.PublishStatus = domain.PublishStatusDraft
+		}
 		err = h.constructs.Create(r.Context(), c)
 	}
 

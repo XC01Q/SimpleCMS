@@ -18,6 +18,7 @@ import (
 	coremod "github.com/simplecms/simplecms/internal/modules/core"
 	datalogsmod "github.com/simplecms/simplecms/internal/modules/datalogs"
 	i18nmod "github.com/simplecms/simplecms/internal/modules/i18n"
+	moderationmod "github.com/simplecms/simplecms/internal/modules/moderation"
 	rbacmod "github.com/simplecms/simplecms/internal/modules/rbac"
 	seomod "github.com/simplecms/simplecms/internal/modules/seo"
 )
@@ -143,6 +144,16 @@ func (s *Server) setupModuleRegistry() {
 	})); err != nil {
 		s.logger.Error("failed to register accounts module", "error", err)
 	}
+	if err := reg.Register(moderationmod.New(moderationmod.Deps{
+		Service:   s.moderationSvc,
+		Guard:     s.adminH,
+		UserGuard: s.accountsPubH,
+		AdminH:    s.moderationAdmH,
+		AuthorH:   s.moderationAuthH,
+		Bus:       s.bus,
+	})); err != nil {
+		s.logger.Error("failed to register moderation module", "error", err)
+	}
 
 	tsConfigured := strings.TrimSpace(s.cfg.TurnstileSiteKey) != "" && strings.TrimSpace(s.cfg.TurnstileSecret) != ""
 	ctx := context.Background()
@@ -185,6 +196,12 @@ func (s *Server) setupModuleRegistry() {
 	}
 	if s.accountsAdmH != nil {
 		s.accountsAdmH.SetModuleChecker(reg.IsEnabled)
+	}
+	if s.moderationAdmH != nil {
+		s.moderationAdmH.SetModuleChecker(reg.IsEnabled)
+	}
+	if s.moderationAuthH != nil {
+		s.moderationAuthH.SetModuleChecker(reg.IsEnabled)
 	}
 
 	if err := reg.MountRoutes(s.mux, adminPath, notFoundFn); err != nil {

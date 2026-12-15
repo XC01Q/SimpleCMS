@@ -610,7 +610,7 @@ func (h *SEOHandler) HandleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 	}
 	if sc.FeatureConstructs && h.constructs != nil {
 		b.WriteString("## Constructs\n\n")
-		list, _ := h.constructs.List(r.Context())
+		list, _ := h.constructs.ListPublic(r.Context())
 		for _, c := range list {
 			if c.NoIndex {
 				continue

@@ -23,8 +23,11 @@
     {{end}}
   </div>
   {{end}}
+  {{if .IsPreview}}
+  <div class="alert mono" style="margin-bottom:0.75rem;">{{T .Lang "mod.preview.notice"}}</div>
+  {{end}}
   <div class="kv-key mono" style="margin-bottom:0.4rem;">
-    // {{.ActivePost.Slug}}.md · {{formatDateLang .Lang .ActivePost.PublishedAt}} · {{Tn .Lang "datalogs.read_time" .ActivePost.ReadingTimeMin}} · rev:{{.ActivePost.RevisionSHA}}
+    // {{.ActivePost.Slug}}.md · {{formatDateLang .Lang .ActivePost.PublishedAt}} · {{Tn .Lang "datalogs.read_time" .ActivePost.ReadingTimeMin}} · rev:{{.ActivePost.RevisionSHA}}{{if and .ShowVerifiedBadge .ActivePost.ModeratorVerified}} · <span class="verified-badge">[✓ {{T .Lang "mod.verified_badge"}}]</span>{{end}}
   </div>
   <h1 style="margin-top:0.2rem;">{{.ActivePost.Title}}</h1>
   {{if .ActivePost.Tags}}
@@ -36,6 +39,35 @@
   <div class="markdown-content">
     {{safeHTML .ActivePost.BodyHTML}}
   </div>
+  {{if and .ModModeration .CurrentUser .UserCSRFToken (not .IsPreview)}}
+  <details class="seo-panel" style="margin-top:1rem;">
+    <summary class="mono">{{T .Lang "mod.report.open_btn"}}</summary>
+    <form method="POST" action="/reports" class="form-grid" style="margin-top:0.65rem;">
+      <input type="hidden" name="_csrf" value="{{.UserCSRFToken}}">
+      <input type="hidden" name="target_type" value="post">
+      <input type="hidden" name="target_id" value="{{.ActivePost.ID}}">
+      <input type="hidden" name="return_to" value="{{langPath .Lang .SiteLang (printf "/datalogs/%s" .ActivePost.Slug)}}">
+      <div class="field">
+        <label for="rep_reason_post">{{T .Lang "mod.report.reason_label"}}</label>
+        <select id="rep_reason_post" name="reason_code">
+          <option value="spam">spam</option>
+          <option value="abuse">abuse</option>
+          <option value="illegal">illegal</option>
+          <option value="copyright">copyright</option>
+          <option value="misinfo">misinfo</option>
+          <option value="other">other</option>
+        </select>
+      </div>
+      <div class="field full">
+        <label for="rep_details_post">{{T .Lang "mod.report.details_label"}}</label>
+        <input type="text" id="rep_details_post" name="details" maxlength="500">
+      </div>
+      <div class="field full" style="display:flex; justify-content:flex-end;">
+        <button type="submit" class="btn btn-danger mono">{{T .Lang "mod.report.submit_btn"}}</button>
+      </div>
+    </form>
+  </details>
+  {{end}}
 </div>
 {{else}}
 <div class="article-body mono kv-key">{{T .Lang "home.no_posts"}}</div>

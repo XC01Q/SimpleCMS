@@ -1,0 +1,32 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">{{T .Lang "mod.preview.banner"}}</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+  <div class="window-body">
+    <div class="alert mono" style="margin-bottom:1rem;">{{T .Lang "mod.preview.notice"}}</div>
+    <article class="article-body">
+      <div class="kv-key mono" style="margin-bottom:0.4rem;">{{.PreviewMeta}}{{if .PreviewVerified}} · <span class="verified-badge">[✓ {{T .Lang "mod.verified_badge"}}]</span>{{end}}</div>
+      <h1 style="margin-top:0.2rem;">{{.PreviewTitle}}</h1>
+      {{if .PreviewTags}}
+      <div class="tag-cloud mono">
+        {{range .PreviewTags}}<span class="tag-chip">#{{.}}</span>{{end}}
+      </div>
+      {{end}}
+      <hr style="border:none; border-top:1px solid var(--border); margin:0.9rem 0;">
+      <div class="markdown-content">{{.PreviewBodyHTML}}</div>
+      {{if or .PreviewRepoURL .PreviewLiveURL}}
+      <div class="mono" style="margin-top:1rem; display:flex; gap:0.85rem;">
+        {{if .PreviewRepoURL}}<a href="{{.PreviewRepoURL}}" target="_blank" rel="noopener noreferrer">{{T .Lang "constructs.src"}}</a>{{end}}
+        {{if .PreviewLiveURL}}<a href="{{.PreviewLiveURL}}" target="_blank" rel="noopener noreferrer">{{T .Lang "constructs.live"}}</a>{{end}}
+      </div>
+      {{end}}
+    </article>
+  </div>
+</section>
+{{end}}

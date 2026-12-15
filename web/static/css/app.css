@@ -992,4 +992,66 @@ html[data-bg="generative"]:not([data-bg-effective="generative"]):not([data-bg-ef
   margin-left: 0.4rem;
 }
 
+.verified-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.08rem 0.42rem;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  border: 1px solid var(--success);
+  color: var(--success);
+  background: var(--bg);
+}
+
+.mod-flag {
+  padding: 0.35rem 0.6rem;
+  border-radius: 5px;
+  font-size: 0.78rem;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.mod-flag-warn {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.mod-flag-info {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.diff-view {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  max-height: 360px;
+  overflow: auto;
+  font-size: 0.76rem;
+}
+
+.diff-line {
+  display: grid;
+  grid-template-columns: 36px 36px 18px minmax(0, 1fr);
+  padding: 0.1rem 0.45rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.diff-ln {
+  color: var(--text-muted);
+  opacity: 0.65;
+  user-select: none;
+}
+
+.diff-add {
+  background: rgba(46, 194, 126, 0.14);
+}
+
+.diff-del {
+  background: rgba(224, 27, 36, 0.14);
+}
+
+
 

@@ -1,0 +1,313 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">{{T .Lang "mod.admin.title"}}</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  {{template "admin_nav" .}}
+
+  <div class="window-body">
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
+
+    <div class="hud-nav mono" style="margin-bottom:1rem;">
+      <a class="nav-pill {{if eq .Tab "queue"}}active{{end}}" href="{{.AdminPath}}/moderation?tab=queue">{{T .Lang "mod.admin.tab_queue"}} ({{.PendingCount}})</a>
+      <a class="nav-pill {{if eq .Tab "reports"}}active{{end}}" href="{{.AdminPath}}/moderation?tab=reports">{{T .Lang "mod.admin.tab_reports"}} ({{.OpenReportsCount}})</a>
+      {{if can .CurrentUser "core.settings"}}
+      <a class="nav-pill {{if eq .Tab "settings"}}active{{end}}" href="{{.AdminPath}}/moderation?tab=settings">{{T .Lang "mod.admin.tab_settings"}}</a>
+      {{end}}
+      <button type="button" id="mod-shortcut-toggle" class="btn btn-secondary mono" style="margin-left:auto; padding:0.25rem 0.6rem; font-size:0.76rem;">? {{T .Lang "mod.admin.shortcuts_btn"}}</button>
+    </div>
+
+    <div id="mod-shortcut-help" class="subpanel mono" style="display:none; margin-bottom:1rem;">
+      <div class="subpanel-body" style="font-size:0.8rem;">{{T .Lang "mod.admin.shortcuts_help"}}</div>
+    </div>
+
+    {{if eq .Tab "queue"}}
+    <form method="GET" action="{{.AdminPath}}/moderation" class="form-grid" style="margin-bottom:1rem;">
+      <input type="hidden" name="tab" value="queue">
+      <div class="field">
+        <label for="f_type">{{T .Lang "mod.admin.filter_type"}}</label>
+        <select id="f_type" name="type">
+          <option value="">{{T .Lang "mod.admin.filter_all"}}</option>
+          <option value="post" {{if eq .FilterType "post"}}selected{{end}}>{{T .Lang "mod.type.post"}}</option>
+          <option value="project" {{if eq .FilterType "project"}}selected{{end}}>{{T .Lang "mod.type.project"}}</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f_status">{{T .Lang "mod.admin.filter_status"}}</label>
+        <select id="f_status" name="status">
+          <option value="">{{T .Lang "mod.admin.filter_all"}}</option>
+          <option value="pending" {{if eq .FilterStatus "pending"}}selected{{end}}>pending</option>
+          <option value="changes_requested" {{if eq .FilterStatus "changes_requested"}}selected{{end}}>changes_requested</option>
+          <option value="rejected" {{if eq .FilterStatus "rejected"}}selected{{end}}>rejected</option>
+          <option value="approved" {{if eq .FilterStatus "approved"}}selected{{end}}>approved</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f_author">{{T .Lang "mod.admin.filter_author"}}</label>
+        <input type="text" id="f_author" name="author" value="{{.FilterAuthor}}" placeholder="@username">
+      </div>
+      <div class="field" style="justify-content:flex-end;">
+        <button type="submit" class="btn btn-secondary mono">{{T .Lang "mod.admin.filter_apply"}}</button>
+      </div>
+    </form>
+
+    <div class="grid-2" style="grid-template-columns: 360px minmax(0, 1fr);">
+      <!-- Left: Queue list + Bulk actions -->
+      <aside class="subpanel">
+        <div class="subpanel-header mono">
+          <span>{{T .Lang "mod.admin.queue_count" "count" (len .Submissions)}}</span>
+          <label class="check-pill" style="font-size:0.74rem;"><input type="checkbox" id="mod-select-all"><span>{{T .Lang "mod.admin.select_all"}}</span></label>
+        </div>
+        <div class="subpanel-body">
+          <form method="POST" action="{{.AdminPath}}/moderation/bulk" id="mod-bulk-form" style="margin-bottom:0.85rem;">
+            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+            <div class="datalog-list" style="margin-bottom:0.75rem;">
+              {{range .Submissions}}
+              <div class="datalog-item mod-queue-row {{if and $.SelectedSub (eq $.SelectedSub.ID .ID)}}active{{end}}" data-href="{{$.AdminPath}}/moderation?tab=queue&id={{.ID}}">
+                <div style="display:flex; align-items:flex-start; gap:0.45rem;">
+                  <input type="checkbox" name="ids" value="{{.ID}}" class="mod-bulk-cb" style="margin-top:0.2rem;">
+                  <a href="{{$.AdminPath}}/moderation?tab=queue&id={{.ID}}" style="display:block; color:inherit; flex:1;">
+                    <div class="datalog-item-title mono">{{.ProposedTitle}}</div>
+                    <div class="datalog-item-meta mono">[{{.TargetType}} · {{.Status}}{{if .IsRevision}} · rev{{end}}] @{{.AuthorUsername}}{{if .Flags}} · ⚑{{len .Flags}}{{end}}</div>
+                  </a>
+                </div>
+              </div>
+              {{else}}
+              <div class="kv-key mono">{{T .Lang "mod.admin.queue_empty"}}</div>
+              {{end}}
+            </div>
+
+            {{if .Submissions}}
+            <div class="field" style="margin-bottom:0.5rem;">
+              <input type="text" name="comment" placeholder="{{T .Lang "mod.admin.bulk_comment_ph"}}">
+            </div>
+            <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+              <button type="submit" name="decision" value="approve" class="btn btn-success mono" style="font-size:0.76rem;">{{T .Lang "mod.admin.bulk_approve"}}</button>
+              <button type="submit" name="decision" value="reject" class="btn btn-danger mono" style="font-size:0.76rem;">{{T .Lang "mod.admin.bulk_reject"}}</button>
+            </div>
+            {{end}}
+          </form>
+        </div>
+      </aside>
+
+      <!-- Right: Selected submission preview + flags + diff + decision actions -->
+      <div class="subpanel">
+        {{if .SelectedSub}}
+        <div class="subpanel-header mono">
+          <span>#{{.SelectedSub.ID}} · {{.SelectedSub.TargetType}} · {{.SelectedSub.Status}}</span>
+          <span>@{{.SelectedSub.AuthorUsername}}</span>
+        </div>
+        <div class="subpanel-body">
+          <h2 style="margin-top:0;">{{.SelectedSub.ProposedTitle}}</h2>
+          <div class="kv-key mono" style="margin-bottom:0.65rem;">/{{.SelectedSub.ProposedSlug}} · {{.SelectedSub.ProposedTags}}</div>
+
+          {{if .SelectedSub.Flags}}
+          <div style="margin-bottom:0.85rem; display:flex; flex-direction:column; gap:0.35rem;">
+            <strong class="mono">{{T .Lang "mod.admin.autocheck_flags"}}</strong>
+            {{range .SelectedSub.Flags}}
+            <div class="mod-flag mod-flag-{{.Severity}} mono">[{{.Code}}] {{.Detail}}</div>
+            {{end}}
+          </div>
+          {{end}}
+
+          <div class="subpanel" style="margin-bottom:0.85rem;">
+            <div class="subpanel-header mono">{{T .Lang "mod.admin.public_preview"}}</div>
+            <div class="subpanel-body">
+              <div class="article-body markdown-content">{{.SelectedHTML}}</div>
+            </div>
+          </div>
+
+          {{if .SelectedDiff}}
+          <details class="seo-panel" style="margin-bottom:0.9rem;" {{if .SelectedSub.IsRevision}}open{{end}}>
+            <summary class="mono">{{T .Lang "mod.admin.diff_title"}}</summary>
+            <div class="diff-view mono" style="margin-top:0.5rem;">
+              {{range .SelectedDiff}}
+              <div class="diff-line diff-{{.Kind}}"><span class="diff-ln">{{if .OldNum}}{{.OldNum}}{{else}}·{{end}}</span><span class="diff-ln">{{if .NewNum}}{{.NewNum}}{{else}}·{{end}}</span><span class="diff-sign">{{if eq .Kind "add"}}+{{else if eq .Kind "del"}}-{{else}} {{end}}</span><span>{{.Text}}</span></div>
+              {{end}}
+            </div>
+          </details>
+          {{end}}
+
+          <div class="grid-2" style="gap:0.75rem;">
+            <form method="POST" action="{{.AdminPath}}/moderation/{{.SelectedSub.ID}}/approve" class="subpanel" style="padding:0.75rem;">
+              <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+              <div class="field" style="margin-bottom:0.5rem;">
+                <label for="mod-approve-note">{{T .Lang "mod.admin.approve_note"}}</label>
+                <input type="text" id="mod-approve-note" name="comment" placeholder="{{T .Lang "mod.admin.optional_note"}}">
+              </div>
+              <button type="submit" id="mod-btn-approve" class="btn btn-success mono">{{T .Lang "mod.admin.btn_approve"}}</button>
+            </form>
+
+            <form method="POST" action="{{.AdminPath}}/moderation/{{.SelectedSub.ID}}/changes" class="subpanel" style="padding:0.75rem;">
+              <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+              <div class="field" style="margin-bottom:0.5rem;">
+                <label for="mod-changes-input">{{T .Lang "mod.admin.changes_comment"}}</label>
+                <input type="text" id="mod-changes-input" name="comment" required placeholder="{{T .Lang "mod.admin.required_comment_ph"}}">
+              </div>
+              <button type="submit" class="btn mono">{{T .Lang "mod.admin.btn_request_changes"}}</button>
+            </form>
+
+            <form method="POST" action="{{.AdminPath}}/moderation/{{.SelectedSub.ID}}/reject" class="subpanel" style="padding:0.75rem; grid-column: 1 / -1;">
+              <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+              <div class="field" style="margin-bottom:0.5rem;">
+                <label for="mod-reject-input">{{T .Lang "mod.admin.reject_reason"}}</label>
+                <input type="text" id="mod-reject-input" name="reason" required placeholder="{{T .Lang "mod.admin.required_reason_ph"}}">
+              </div>
+              <button type="submit" class="btn btn-danger mono">{{T .Lang "mod.admin.btn_reject"}}</button>
+            </form>
+          </div>
+        </div>
+        {{else}}
+        <div class="subpanel-body kv-key mono">{{T .Lang "mod.admin.select_prompt"}}</div>
+        {{end}}
+      </div>
+    </div>
+
+    {{else if eq .Tab "reports"}}
+    <div class="subpanel" style="margin-bottom:1rem;">
+      <div class="subpanel-header mono">{{T .Lang "mod.admin.reports_heading"}}</div>
+      <div class="subpanel-body">
+        {{if .Reports}}
+        <div style="overflow-x:auto;">
+          <table class="data-table mono">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>{{T .Lang "mod.admin.rep_target"}}</th>
+                <th>{{T .Lang "mod.admin.rep_reason"}}</th>
+                <th>{{T .Lang "mod.admin.rep_status"}}</th>
+                <th>{{T .Lang "mod.admin.rep_actions"}}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .Reports}}
+              <tr>
+                <td>#{{.ID}}</td>
+                <td>[{{.TargetType}}:{{.TargetID}}] <strong>{{.TargetLabel}}</strong><div class="kv-key">@{{.ReporterName}}</div></td>
+                <td><span class="badge">{{.ReasonCode}}</span><div>{{.Details}}</div></td>
+                <td><span class="badge">{{.Status}}</span></td>
+                <td>
+                  {{if eq .Status "open"}}
+                  <form method="POST" action="{{$.AdminPath}}/moderation/reports/{{.ID}}/action" style="display:flex; gap:0.35rem; flex-wrap:wrap; margin-bottom:0.4rem;">
+                    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                    <select name="action_type">
+                      <option value="hide">{{T $.Lang "mod.action.hide"}}</option>
+                      <option value="delete">{{T $.Lang "mod.action.delete"}}</option>
+                      <option value="warn">{{T $.Lang "mod.action.warn"}}</option>
+                      <option value="mute">{{T $.Lang "mod.action.mute"}}</option>
+                      <option value="ban">{{T $.Lang "mod.action.ban"}}</option>
+                    </select>
+                    <input type="number" name="mute_hours" min="1" max="720" value="24" style="width:70px;" title="mute_hours">
+                    <input type="text" name="reason" required placeholder="{{T $.Lang "mod.admin.required_reason_ph"}}">
+                    <button type="submit" class="btn btn-danger mono" style="font-size:0.74rem;">{{T $.Lang "mod.admin.apply_action_btn"}}</button>
+                  </form>
+                  <form method="POST" action="{{$.AdminPath}}/moderation/reports/{{.ID}}/dismiss" style="display:flex; gap:0.35rem; margin:0;">
+                    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                    <input type="text" name="note" placeholder="{{T $.Lang "mod.admin.optional_note"}}">
+                    <button type="submit" class="btn btn-secondary mono" style="font-size:0.74rem;">{{T $.Lang "mod.admin.dismiss_btn"}}</button>
+                  </form>
+                  {{else}}
+                  <span class="kv-key">{{.ResolveNote}}</span>
+                  {{end}}
+                </td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{else}}
+        <div class="kv-key mono">{{T .Lang "mod.admin.reports_empty"}}</div>
+        {{end}}
+      </div>
+    </div>
+
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "mod.admin.actions_history"}}</div>
+      <div class="subpanel-body">
+        {{if .Actions}}
+        <div style="overflow-x:auto;">
+          <table class="data-table mono">
+            <thead><tr><th>ID</th><th>{{T .Lang "mod.admin.act_col"}}</th><th>{{T .Lang "mod.admin.rep_target"}}</th><th>{{T .Lang "mod.admin.rep_reason"}}</th><th>{{T .Lang "mod.admin.rep_actions"}}</th></tr></thead>
+            <tbody>
+              {{range .Actions}}
+              <tr>
+                <td>#{{.ID}}</td>
+                <td><span class="badge">{{.ActionType}}</span></td>
+                <td>{{.TargetType}}:{{.TargetID}}</td>
+                <td>{{.Reason}}</td>
+                <td>
+                  {{if .RevertedAt}}
+                  <span class="kv-key">{{T $.Lang "mod.admin.reverted_badge"}} ({{.RevertReason}})</span>
+                  {{else}}
+                  <form method="POST" action="{{$.AdminPath}}/moderation/actions/{{.ID}}/revert" style="display:flex; gap:0.35rem; margin:0;">
+                    <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                    <input type="text" name="reason" placeholder="{{T $.Lang "mod.admin.optional_note"}}">
+                    <button type="submit" class="btn btn-secondary mono" style="font-size:0.74rem;">{{T $.Lang "mod.admin.revert_btn"}}</button>
+                  </form>
+                  {{end}}
+                </td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{else}}
+        <div class="kv-key mono">{{T .Lang "mod.admin.actions_empty"}}</div>
+        {{end}}
+      </div>
+    </div>
+
+    {{else if eq .Tab "settings"}}
+    {{if can .CurrentUser "core.settings"}}
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "mod.admin.settings_heading"}}</div>
+      <div class="subpanel-body">
+        <form method="POST" action="{{.AdminPath}}/moderation/settings" class="form-grid">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <div class="field">
+            <label class="check-pill">
+              <input type="checkbox" name="mod_auto_trust_enabled" value="true" {{if .Config.AutoTrustEnabled}}checked{{end}}>
+              <span>{{T .Lang "mod.set.auto_trust_enabled"}}</span>
+            </label>
+          </div>
+          <div class="field">
+            <label for="s_thresh">{{T .Lang "mod.set.auto_trust_threshold"}}</label>
+            <input type="number" id="s_thresh" name="mod_auto_trust_threshold" min="1" max="1000" value="{{.Config.AutoTrustThreshold}}">
+          </div>
+          <div class="field">
+            <label for="s_links">{{T .Lang "mod.set.max_links"}}</label>
+            <input type="number" id="s_links" name="mod_max_links" min="0" max="500" value="{{.Config.MaxLinks}}">
+          </div>
+          <div class="field">
+            <label for="s_imgkb">{{T .Lang "mod.set.max_image_kb"}}</label>
+            <input type="number" id="s_imgkb" name="mod_max_image_kb" min="64" max="10240" value="{{.Config.MaxImageKB}}">
+          </div>
+          <div class="field full">
+            <label for="s_stop">{{T .Lang "mod.set.stop_words"}}</label>
+            <textarea id="s_stop" name="mod_stop_words" rows="3" placeholder="word1, word2">{{join .Config.StopWords ", "}}</textarea>
+          </div>
+          <div class="field full">
+            <label class="check-pill">
+              <input type="checkbox" name="mod_show_verified_badge" value="true" {{if .Config.ShowVerifiedBadge}}checked{{end}}>
+              <span>{{T .Lang "mod.set.show_verified_badge"}}</span>
+            </label>
+          </div>
+          <div class="field full" style="display:flex; justify-content:flex-end;">
+            <button type="submit" class="btn btn-success mono">{{T .Lang "admin.settings.save_btn"}}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    {{end}}
+    {{end}}
+  </div>
+</section>
+<script src="/static/js/moderation.js" defer></script>
+{{end}}

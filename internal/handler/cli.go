@@ -117,7 +117,7 @@ func (h *CLIHandler) Handle(w http.ResponseWriter, r *http.Request) {
 				resp.Output = i18n.T(sc.Lang, "cli.mod_constructs_off")
 				break
 			}
-			list, err := h.constructs.List(r.Context())
+			list, err := h.constructs.ListPublic(r.Context())
 			if err != nil {
 				resp.Output = "error listing constructs"
 				break

@@ -11,10 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/simplecms/simplecms/internal/auth"
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
+	"github.com/simplecms/simplecms/internal/rbac"
 	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/internal/turnstile"
 )
@@ -32,6 +34,9 @@ type PublicHandler struct {
 	notFound   *seo.NotFoundTracker
 	seoH       *SEOHandler
 	userFn     func(*http.Request) *domain.User
+	userSessFn func(*http.Request) (*domain.UserSession, *domain.User)
+	adminAuth  *auth.Manager
+	authorizer domain.Authorizer
 	adminPath  string
 	modCheck   func(string) bool
 }
@@ -39,6 +44,17 @@ type PublicHandler struct {
 // SetCurrentUserResolver attaches a callback to resolve the active end-user account for HUD navigation.
 func (h *PublicHandler) SetCurrentUserResolver(fn func(*http.Request) *domain.User) {
 	h.userFn = fn
+}
+
+// SetUserSessionResolver attaches a callback to resolve end-user session and CSRF token for public report forms.
+func (h *PublicHandler) SetUserSessionResolver(fn func(*http.Request) (*domain.UserSession, *domain.User)) {
+	h.userSessFn = fn
+}
+
+// SetModerationAuth wires admin session & RBAC authorizer for authenticated ?preview=1 checks.
+func (h *PublicHandler) SetModerationAuth(adminAuth *auth.Manager, authz domain.Authorizer) {
+	h.adminAuth = adminAuth
+	h.authorizer = authz
 }
 
 // NewPublicHandler creates a PublicHandler.
@@ -96,7 +112,14 @@ func (h *PublicHandler) siteContextWithSettings(r *http.Request) (SiteContext, s
 	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, forcedLang, false)
 	sc.AdminPath = h.adminBase()
 	ApplyModuleChecker(&sc, h.modCheck)
-	if h.userFn != nil && sc.ModAccounts {
+	if h.userSessFn != nil && sc.ModAccounts {
+		if us, u := h.userSessFn(r); u != nil {
+			sc.CurrentUser = u
+			if us != nil {
+				sc.UserCSRFToken = us.CSRFToken
+			}
+		}
+	} else if h.userFn != nil && sc.ModAccounts {
 		sc.CurrentUser = h.userFn(r)
 	}
 	if h.turnstile != nil {
@@ -407,7 +430,7 @@ func (h *PublicHandler) HandleHome(w http.ResponseWriter, r *http.Request) {
 
 	var constructs []domain.Construct
 	if sc.FeatureConstructs && h.constructs != nil {
-		constructs, _ = h.constructs.List(r.Context())
+		constructs, _ = h.constructs.ListPublic(r.Context())
 		if len(constructs) > 4 {
 			constructs = constructs[:4]
 		}
@@ -531,9 +554,13 @@ func (h *PublicHandler) HandleDatalogDetail(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "Failed to load datalog", http.StatusInternalServerError)
 		return
 	}
+	isPreview := false
 	if post.Status != domain.PostStatusPublished {
-		h.RenderErrorStatus(w, r, http.StatusNotFound, "404 // DATALOG_NOT_FOUND", "Datalog entry not found.")
-		return
+		if r.URL.Query().Get("preview") != "1" || !h.canPreviewUnpublishedPost(r, post) {
+			h.RenderErrorStatus(w, r, http.StatusNotFound, "404 // DATALOG_NOT_FOUND", "Datalog entry not found.")
+			return
+		}
+		isPreview = true
 	}
 
 	postLang := i18n.NormalizeLang(fallbackStr(post.Lang, sc.SiteLang))
@@ -543,8 +570,13 @@ func (h *PublicHandler) HandleDatalogDetail(w http.ResponseWriter, r *http.Reque
 		post.SEOTitle, post.Title,
 		LangPath(sc.Lang, sc.SiteLang, "/datalogs/"+post.Slug), post.CanonicalURL,
 		post.OGImageID, post.Slug, post.Title,
-		post.NoIndex, post,
+		post.NoIndex || isPreview, post,
 	)
+	if isPreview {
+		hs.RobotsMeta = "noindex, nofollow"
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		w.Header().Set("Cache-Control", "no-store")
+	}
 
 	var transLinks []PostTranslationLink
 	hasCurrentTranslation := postLang == sc.Lang
@@ -600,6 +632,7 @@ func (h *PublicHandler) HandleDatalogDetail(w http.ResponseWriter, r *http.Reque
 		CanonicalURL:       canonical,
 		ActiveNav:          "datalogs",
 		ActivePost:         post,
+		IsPreview:          isPreview,
 		Breadcrumbs:        crumbs,
 		TranslationLinks:   transLinks,
 		TranslationMissing: !hasCurrentTranslation,
@@ -620,7 +653,35 @@ func (h *PublicHandler) HandleDatalogDetail(w http.ResponseWriter, r *http.Reque
 	data.Posts = posts
 	data.AllTags = tags
 
+	if isPreview {
+		h.renderer.RenderPage(w, http.StatusOK, "datalogs.html", data)
+		return
+	}
 	h.renderer.RenderPageWithETag(w, r, http.StatusOK, "datalogs.html", data)
+}
+
+func (h *PublicHandler) canPreviewUnpublishedPost(r *http.Request, post *domain.Post) bool {
+	if post == nil || r == nil {
+		return false
+	}
+	if h.userSessFn != nil {
+		if _, u := h.userSessFn(r); u != nil {
+			if post.AuthorID > 0 && u.ID == post.AuthorID {
+				return true
+			}
+			if h.authorizer != nil && h.authorizer.Can(r.Context(), u, rbac.PermModerationReview, nil) {
+				return true
+			}
+		}
+	}
+	if h.adminAuth != nil {
+		if _, admUser, err := h.adminAuth.Authenticate(r); err == nil && admUser != nil {
+			if h.authorizer == nil || h.authorizer.Can(r.Context(), admUser, rbac.PermModerationReview, nil) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // HandleConstructs renders 02 // CONSTRUCTS with SVG sparklines and topology graph.
@@ -631,7 +692,7 @@ func (h *PublicHandler) HandleConstructs(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	list, err := h.constructs.List(r.Context())
+	list, err := h.constructs.ListPublic(r.Context())
 	if err != nil {
 		http.Error(w, "Failed to load constructs", http.StatusInternalServerError)
 		return

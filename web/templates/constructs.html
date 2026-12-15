@@ -19,6 +19,7 @@
             <img src="{{.IconURL}}" alt="{{.Construct.Name}}" width="40" height="40" style="border-radius:6px; border:1px solid var(--border); image-rendering:pixelated;">
             {{end}}
             <strong class="mono" style="font-size:1rem;">{{.Construct.Name}}</strong>
+            {{if and $.ShowVerifiedBadge .Construct.ModeratorVerified}}<span class="verified-badge mono">[✓ {{T $.Lang "mod.verified_badge"}}]</span>{{end}}
           </div>
           <span class="status-badge status-{{.Construct.Status}} mono">
             {{.Construct.Status}}{{if gt .Construct.LastLatencyMS 0}} // {{.Construct.LastLatencyMS}}ms{{end}}
@@ -44,6 +45,33 @@
           </span>
           <span class="kv-key">{{T $.Lang "constructs.samples" "count" (len .SparkPoints)}}</span>
         </div>
+        {{if and $.ModModeration $.CurrentUser $.UserCSRFToken}}
+        <details class="seo-panel" style="margin-top:0.35rem;">
+          <summary class="mono">{{T $.Lang "mod.report.open_btn"}}</summary>
+          <form method="POST" action="/reports" class="form-grid" style="margin-top:0.5rem;">
+            <input type="hidden" name="_csrf" value="{{$.UserCSRFToken}}">
+            <input type="hidden" name="target_type" value="project">
+            <input type="hidden" name="target_id" value="{{.Construct.ID}}">
+            <input type="hidden" name="return_to" value="/constructs">
+            <div class="field">
+              <select name="reason_code">
+                <option value="spam">spam</option>
+                <option value="abuse">abuse</option>
+                <option value="illegal">illegal</option>
+                <option value="copyright">copyright</option>
+                <option value="misinfo">misinfo</option>
+                <option value="other">other</option>
+              </select>
+            </div>
+            <div class="field full">
+              <input type="text" name="details" maxlength="500" placeholder="{{T $.Lang "mod.report.details_label"}}">
+            </div>
+            <div class="field full" style="display:flex; justify-content:flex-end;">
+              <button type="submit" class="btn btn-danger mono">{{T $.Lang "mod.report.submit_btn"}}</button>
+            </div>
+          </form>
+        </details>
+        {{end}}
       </article>
       {{end}}
     </div>

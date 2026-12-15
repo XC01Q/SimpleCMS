@@ -33,14 +33,15 @@ type slotEntry struct {
 
 // TemplateRenderer parses and renders embedded Go html/template pages and partials.
 type TemplateRenderer struct {
-	mu       sync.RWMutex
-	base     *template.Template
-	funcs    template.FuncMap
-	pages    map[string]*template.Template
-	partials *template.Template
-	authz    domain.Authorizer
-	modCheck func(string) bool
-	slots    map[string][]slotEntry
+	mu                sync.RWMutex
+	base              *template.Template
+	funcs             template.FuncMap
+	pages             map[string]*template.Template
+	partials          *template.Template
+	authz             domain.Authorizer
+	modCheck          func(string) bool
+	modPendingCounter func(context.Context) int
+	slots             map[string][]slotEntry
 }
 
 // NewTemplateRenderer loads all embedded templates from web.FS.
@@ -88,8 +89,9 @@ func NewTemplateRenderer() (*TemplateRenderer, error) {
 		"strLen": func(s string) int {
 			return len([]rune(strings.TrimSpace(s)))
 		},
-		"can":  tr.evalCan,
-		"slot": tr.renderSlot,
+		"can":             tr.evalCan,
+		"slot":            tr.renderSlot,
+		"modPendingCount": tr.evalModPendingCount,
 	}
 
 	base, err := template.New("base").Funcs(funcs).ParseFS(web.FS,
@@ -151,6 +153,30 @@ func (tr *TemplateRenderer) SetModuleChecker(fn func(string) bool) {
 	tr.mu.Lock()
 	tr.modCheck = fn
 	tr.mu.Unlock()
+}
+
+// SetModerationPendingCounter attaches a live pending queue + open report counter for admin navigation badges.
+func (tr *TemplateRenderer) SetModerationPendingCounter(fn func(context.Context) int) {
+	if tr == nil {
+		return
+	}
+	tr.mu.Lock()
+	tr.modPendingCounter = fn
+	tr.mu.Unlock()
+}
+
+func (tr *TemplateRenderer) evalModPendingCount() int {
+	if tr == nil {
+		return 0
+	}
+	tr.mu.RLock()
+	fn := tr.modPendingCounter
+	modCheck := tr.modCheck
+	tr.mu.RUnlock()
+	if fn == nil || (modCheck != nil && !modCheck("moderation")) {
+		return 0
+	}
+	return fn(context.Background())
 }
 
 // RegisterSlot registers a render callback for an extensible template slot (e.g. "me.dashboard", "profile.content").
@@ -342,8 +368,11 @@ type SiteContext struct {
 	ModBackground       bool
 	ModRBAC             bool
 	ModAccounts         bool
+	ModModeration       bool
+	ShowVerifiedBadge   bool
 	CurrentUser         *domain.User
 	CurrentUserRoles    []string
+	UserCSRFToken       string
 	AdminPath           string
 
 	TurnstileAnyEnabled bool
@@ -480,6 +509,7 @@ func LoadSiteContextForRequest(
 		ModCloudflare:       true,
 		ModI18n:             true,
 		ModBackground:       true,
+		ShowVerifiedBadge:   all["mod_show_verified_badge"] != "false",
 		AdminPath:           "/_sysadmin",
 	}
 	if !cms.IsValidTheme(sc.DefaultTheme) {
@@ -548,6 +578,8 @@ func ApplyModuleChecker(sc *SiteContext, check func(string) bool) {
 	sc.ModBackground = check("background")
 	sc.ModRBAC = check("rbac")
 	sc.ModAccounts = check("accounts")
+	sc.ModModeration = check("moderation")
+	sc.ShowVerifiedBadge = sc.ShowVerifiedBadge && sc.ModModeration
 	if !sc.ModBackground {
 		sc.DefaultBackground = "off"
 	}
@@ -607,6 +639,7 @@ type PageViewData struct {
 	// Datalogs
 	Posts              []domain.Post
 	ActivePost         *domain.Post
+	IsPreview          bool
 	AllTags            []domain.NameCount
 	ActiveTag          string
 	Query              string

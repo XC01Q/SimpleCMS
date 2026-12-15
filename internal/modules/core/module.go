@@ -152,12 +152,12 @@ func (m *Module) AdminRoutes(r module.Router) {
 	r.Handle("POST /logout", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandleLogout))))
 
 	r.Handle("GET /", adm.RequireAuth(http.HandlerFunc(adm.HandleDashboard)))
-	r.Handle("GET /media", adm.RequireAuth(http.HandlerFunc(adm.HandleMedia)))
-	r.Handle("POST /media/upload", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandleMediaUpload))))
-	r.Handle("POST /media/{id}/delete", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandleMediaDelete))))
+	r.Handle("GET /media", adm.RequireAuth(adm.RequirePermission("core.media", http.HandlerFunc(adm.HandleMedia))))
+	r.Handle("POST /media/upload", adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("core.media", http.HandlerFunc(adm.HandleMediaUpload)))))
+	r.Handle("POST /media/{id}/delete", adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("core.media", http.HandlerFunc(adm.HandleMediaDelete)))))
 
-	r.Handle("GET /settings", adm.RequireAuth(http.HandlerFunc(adm.HandleSettingsGet)))
-	r.Handle("POST /settings", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandleSettingsPost))))
+	r.Handle("GET /settings", adm.RequireAuth(adm.RequirePermission("core.settings", http.HandlerFunc(adm.HandleSettingsGet))))
+	r.Handle("POST /settings", adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("core.settings", http.HandlerFunc(adm.HandleSettingsPost)))))
 
 	if modH := m.deps.ModulesH; modH != nil {
 		modLimiter := auth.NewRateLimiter(2.0, 20)
@@ -166,9 +166,9 @@ func (m *Module) AdminRoutes(r module.Router) {
 		r.Handle("POST /modules/preset", modLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("module.manage", http.HandlerFunc(modH.HandlePreset))))))
 	}
 
-	r.Handle("GET /backup.zip", adm.RequireAuth(http.HandlerFunc(adm.HandleBackupZip)))
-	r.Handle("GET /export-md.zip", adm.RequireAuth(http.HandlerFunc(adm.HandleExportMarkdownZip)))
-	r.Handle("GET /sse/logs", adm.RequireAuth(http.HandlerFunc(adm.HandleSSELogs)))
+	r.Handle("GET /backup.zip", adm.RequireAuth(adm.RequirePermission("core.backup", http.HandlerFunc(adm.HandleBackupZip))))
+	r.Handle("GET /export-md.zip", adm.RequireAuth(adm.RequirePermission("core.backup", http.HandlerFunc(adm.HandleExportMarkdownZip))))
+	r.Handle("GET /sse/logs", adm.RequireAuth(adm.RequirePermission("core.admin", http.HandlerFunc(adm.HandleSSELogs))))
 }
 
 func (m *Module) NavItems() []module.NavItem {

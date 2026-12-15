@@ -23,6 +23,7 @@ import (
 	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
 	"github.com/simplecms/simplecms/internal/module"
+	"github.com/simplecms/simplecms/internal/moderation"
 	"github.com/simplecms/simplecms/internal/rbac"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
 	"github.com/simplecms/simplecms/internal/security"
@@ -64,10 +65,14 @@ type Server struct {
 	rbacSvc       *rbac.Service
 	accountsRepo  domain.AccountsRepository
 	accountsSvc   *accounts.Service
-	rbacAdminH    *handler.RBACAdminHandler
-	accountsPubH  *handler.AccountsPublicHandler
-	accountsAdmH  *handler.AccountsAdminHandler
-	authMgr       *auth.Manager
+	rbacAdminH       *handler.RBACAdminHandler
+	accountsPubH     *handler.AccountsPublicHandler
+	accountsAdmH     *handler.AccountsAdminHandler
+	moderationRepo   domain.ModerationRepository
+	moderationSvc    *moderation.Service
+	moderationAdmH   *handler.ModerationAdminHandler
+	moderationAuthH  *handler.ModerationAuthorHandler
+	authMgr          *auth.Manager
 	csrfMgr       *auth.CSRFManager
 	setupSvc      *cms.SetupService
 	postSvc       *cms.PostService
@@ -204,6 +209,22 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		s.constructSvc = cms.NewConstructService(constructRepo, bus)
 		s.mediaSvc = mediaSvc
 		s.backupSvc = cms.NewBackupService(db, postRepo, mediaRepo, mediaDir)
+		s.moderationRepo = sqlite.NewModerationRepo(db)
+		s.moderationSvc = moderation.NewService(
+			s.moderationRepo,
+			s.postSvc,
+			s.constructSvc,
+			s.mediaSvc,
+			s.accountsRepo,
+			s.rbacSvc,
+			s.rbacSvc,
+			settingsRepo,
+			s.auditRepo,
+			bus,
+			func() bool {
+				return s.registry != nil && s.registry.IsEnabled("moderation")
+			},
+		)
 		s.tracker = analytics.NewTracker(analyticsRepo, settingsRepo, 512)
 	s.collector = metrics.NewCollector(db, bus, s.tracker)
 	} else {
@@ -294,7 +315,8 @@ func (s *Server) RedirectService() *seo.RedirectService        { return s.redire
 func (s *Server) IndexNowService() *seo.IndexNowService        { return s.indexNowSvc }
 func (s *Server) Registry() *module.Registry                   { return s.registry }
 func (s *Server) RBACService() *rbac.Service                   { return s.rbacSvc }
-func (s *Server) AccountsService() *accounts.Service           { return s.accountsSvc }
+func (s *Server) AccountsService() *accounts.Service       { return s.accountsSvc }
+func (s *Server) ModerationService() *moderation.Service   { return s.moderationSvc }
 
 func (s *Server) registerRoutes() {
 	if s.db == nil || s.renderer == nil {
@@ -322,11 +344,22 @@ func (s *Server) registerRoutes() {
 			}
 			return u
 		})
+		publicH.SetUserSessionResolver(func(req *http.Request) (*domain.UserSession, *domain.User) {
+			sess, u, err := s.accountsSvc.Authenticate(req)
+			if err != nil {
+				return nil, nil
+			}
+			return sess, u
+		})
 	}
+	publicH.SetModerationAuth(s.authMgr, s.rbacSvc)
 	s.publicH = publicH
 
 	if s.renderer != nil {
 		s.renderer.SetAuthorizer(s.rbacSvc)
+		if s.moderationSvc != nil {
+			s.renderer.SetModerationPendingCounter(s.moderationSvc.CountPending)
+		}
 	}
 
 	s.cliH = handler.NewCLIHandler(s.settingsRepo, s.postSvc, s.constructSvc, s.collector)
@@ -362,6 +395,39 @@ func (s *Server) registerRoutes() {
 
 	s.accountsAdmH = handler.NewAccountsAdminHandler(s.renderer, s.settingsRepo, s.accountsSvc, s.rbacSvc, s.vault)
 	s.accountsAdmH.SetAdminPath(adminPath)
+
+	if s.moderationSvc != nil {
+		s.moderationSvc.SetOnPublish(func(ctx context.Context, post *domain.Post) {
+			if post == nil || post.NoIndex {
+				return
+			}
+			all, _ := s.settingsRepo.GetAll(ctx)
+			base := strings.TrimRight(strings.TrimSpace(all["site_domain"]), "/")
+			if base == "" {
+				base = strings.TrimRight(strings.TrimSpace(s.cfg.BaseURL), "/")
+			}
+			if base == "" {
+				return
+			}
+			postURL := base + "/datalogs/" + post.Slug
+			if s.indexNowSvc != nil {
+				s.indexNowSvc.Enqueue(postURL)
+			}
+			if s.cfHandler != nil && s.cfHandler.IsTokenConnected(ctx) && (s.registry == nil || s.registry.IsEnabled("cloudflare")) {
+				baseCtx := context.WithoutCancel(ctx)
+				go func(targets []string) {
+					pCtx, cancel := context.WithTimeout(baseCtx, 5*time.Second)
+					defer cancel()
+					_ = s.cfHandler.PurgeURLs(pCtx, targets)
+				}([]string{postURL, base + "/", base + "/datalogs", base + "/sitemap.xml", base + "/rss.xml", base + "/atom.xml"})
+			}
+		})
+		s.moderationAdmH = handler.NewModerationAdminHandler(s.renderer, s.settingsRepo, s.moderationSvc)
+		s.moderationAdmH.SetAdminPath(adminPath)
+		s.moderationAuthH = handler.NewModerationAuthorHandler(s.renderer, s.settingsRepo, s.moderationSvc, s.postSvc, s.constructSvc, s.mediaSvc, s.rbacSvc)
+		s.moderationAuthH.SetAdminPath(adminPath)
+		s.moderationAuthH.SetNotFound(publicH.RenderNotFound)
+	}
 
 	// Cloudflare & Turnstile Control Center
 	s.cfHandler = handler.NewCloudflareHandler(

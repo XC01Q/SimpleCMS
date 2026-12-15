@@ -1,0 +1,96 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <div class="window-title mono">{{if .EditPost}}{{T .Lang "mod.me.edit_post"}}{{else}}{{T .Lang "mod.me.new_post"}}{{end}}</div>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  <div class="window-body">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem;">
+      <a class="btn btn-secondary mono" href="/me">&larr; {{T .Lang "acct.me.title"}}</a>
+      {{if .EditPost}}<a class="btn btn-secondary mono" href="/me/posts/{{.EditPost.ID}}/preview">{{T .Lang "mod.me.btn_preview"}}</a>{{end}}
+    </div>
+
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
+
+    {{if and .ActiveSubmission .ActiveSubmission.ReviewComment}}
+    <div class="alert mono" style="margin-bottom:1rem;">
+      <strong>{{T .Lang "mod.me.col_feedback"}} ({{.ActiveSubmission.Status}}):</strong> {{.ActiveSubmission.ReviewComment}}
+    </div>
+    {{end}}
+
+    <form method="POST" action="/me/posts/save" class="form-grid">
+      <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+      <input type="hidden" name="id" value="{{if .EditPost}}{{.EditPost.ID}}{{end}}">
+
+      <div class="field">
+        <label for="ap_title">{{T .Lang "admin.posts.title_label"}}</label>
+        <input type="text" id="ap_title" name="title" value="{{if .EditPost}}{{.EditPost.Title}}{{end}}" required>
+      </div>
+      <div class="field">
+        <label for="ap_slug">{{T .Lang "admin.posts.slug"}}</label>
+        <input type="text" id="ap_slug" name="slug" value="{{if .EditPost}}{{.EditPost.Slug}}{{end}}">
+      </div>
+      <div class="field full">
+        <label for="ap_tags">{{T .Lang "admin.posts.tags"}}</label>
+        <input type="text" id="ap_tags" name="tags" value="{{if .EditPost}}{{join .EditPost.Tags ", "}}{{end}}" placeholder="go, linux">
+      </div>
+      <div class="field full">
+        <label for="ap_summary">{{T .Lang "admin.posts.summary"}}</label>
+        <input type="text" id="ap_summary" name="summary" value="{{if .EditPost}}{{.EditPost.Summary}}{{end}}">
+      </div>
+      <div class="field full">
+        <label for="ap_body">{{T .Lang "admin.posts.body_md"}}</label>
+        <textarea id="ap_body" name="body_md" rows="12" class="mono">{{if .EditPost}}{{.EditPost.BodyMD}}{{end}}</textarea>
+      </div>
+
+      <div class="field full">
+        <button type="button" class="btn btn-secondary mono"
+          hx-post="/me/posts/preview-md"
+          hx-include="closest form"
+          hx-target="#author-md-preview"
+          hx-swap="innerHTML">{{T .Lang "mod.me.live_preview_btn"}}</button>
+        <div id="author-md-preview" style="margin-top:0.65rem;"></div>
+      </div>
+
+      <div class="field full">
+        <details class="seo-panel">
+          <summary class="mono">{{T .Lang "mod.me.trimmed_seo"}}</summary>
+          <div class="form-grid" style="margin-top:0.65rem;">
+            <div class="field">
+              <label for="ap_seo_title">{{T .Lang "admin.posts.seo_title"}}</label>
+              <input type="text" id="ap_seo_title" name="seo_title" maxlength="120" value="{{if .EditPost}}{{.EditPost.SEOTitle}}{{end}}">
+            </div>
+            <div class="field">
+              <label for="ap_og_id">{{T .Lang "admin.posts.og_image" "slug" "card"}}</label>
+              <select id="ap_og_id" name="og_image_id">
+                <option value="">{{T .Lang "admin.posts.og_auto"}}</option>
+                {{range .MediaList}}
+                <option value="{{.ID}}" {{if and $.EditPost (eq $.EditPost.OGImageID .ID)}}selected{{end}}>{{.OriginalName}}</option>
+                {{end}}
+              </select>
+            </div>
+            <div class="field full">
+              <label for="ap_seo_desc">{{T .Lang "admin.posts.seo_desc"}}</label>
+              <textarea id="ap_seo_desc" name="seo_description" rows="2" maxlength="320">{{if .EditPost}}{{.EditPost.SEODescription}}{{end}}</textarea>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="field full" style="display:flex; gap:0.55rem; flex-wrap:wrap; justify-content:flex-end;">
+        <button type="submit" name="intent" value="draft" class="btn btn-secondary mono">{{T .Lang "mod.me.save_draft"}}</button>
+        <button type="submit" name="intent" value="submit" class="btn btn-success mono">{{T .Lang "mod.me.btn_submit"}}</button>
+        {{if .CanPublishDirect}}
+        <button type="submit" name="intent" value="publish" class="btn mono">{{T .Lang "mod.me.publish_direct"}}</button>
+        {{end}}
+      </div>
+    </form>
+  </div>
+</section>
+{{end}}

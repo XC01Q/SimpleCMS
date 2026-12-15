@@ -106,7 +106,7 @@ func (h *ReactionsHandler) HandleToggleReaction(w http.ResponseWriter, r *http.R
 		_, _ = w.Write([]byte(h.renderReactionBarHTML(ctx, sc.Lang, u, csrfTok, targetType, targetID, 0, &summary))) // #nosec G705 -- HTML escaped inside helper
 		return
 	}
-	http.Redirect(w, r, safeAccountRedirect(r.Referer(), h.adminBase()), http.StatusSeeOther)
+	http.Redirect(w, r, safeFixedReturnPath(targetType), http.StatusSeeOther)
 }
 
 // HandleToggleBookmark toggles a user's saved bookmark on a post or project.
@@ -139,7 +139,7 @@ func (h *ReactionsHandler) HandleToggleBookmark(w http.ResponseWriter, r *http.R
 		_, _ = w.Write([]byte(h.renderReactionBarHTML(ctx, sc.Lang, u, csrfTok, targetType, targetID, authorID, nil))) // #nosec G705 -- HTML escaped inside helper
 		return
 	}
-	http.Redirect(w, r, safeAccountRedirect(r.Referer(), h.adminBase()), http.StatusSeeOther)
+	http.Redirect(w, r, safeFixedReturnPath(targetType), http.StatusSeeOther)
 }
 
 // HandleToggleSubscription toggles subscription to an author or post thread.
@@ -171,7 +171,7 @@ func (h *ReactionsHandler) HandleToggleSubscription(w http.ResponseWriter, r *ht
 		_, _ = w.Write([]byte(h.renderSubscribeButtonHTML(sc.Lang, csrfTok, subType, targetID, active))) // #nosec G705 -- HTML escaped inside helper
 		return
 	}
-	http.Redirect(w, r, safeAccountRedirect(r.Referer(), h.adminBase()), http.StatusSeeOther)
+	http.Redirect(w, r, safeFixedReturnPath(subType), http.StatusSeeOther)
 }
 
 // HandleAdminPage renders /_sysadmin/reactions configuration & top-reacted analytics.

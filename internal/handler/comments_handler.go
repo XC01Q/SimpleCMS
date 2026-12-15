@@ -225,7 +225,7 @@ func (h *CommentsHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, h.translateCreateError(sc.Lang, err), commentErrorHTTPStatus(err))
 		return
 	}
-	http.Redirect(w, r, safeAccountRedirect(r.Referer(), h.adminBase()), http.StatusSeeOther)
+	http.Redirect(w, r, safeFixedReturnPath(targetType), http.StatusSeeOther)
 }
 
 // HandleEdit updates a comment inside its author's configured edit window.
@@ -261,7 +261,7 @@ func (h *CommentsHandler) HandleEdit(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(h.renderThreadBlock(ctx, sc.Lang, u, userCSRF, updated.TargetType, updated.TargetID, r.FormValue("sort"), 20, 0, "ok:"+i18n.T(sc.Lang, "comments.msg_edited")))) // #nosec G705 -- HTML escaped inside helper
 		return
 	}
-	http.Redirect(w, r, safeAccountRedirect(r.Referer(), h.adminBase()), http.StatusSeeOther)
+	http.Redirect(w, r, safeFixedReturnPath(updated.TargetType), http.StatusSeeOther)
 }
 
 // HandleDelete soft-deletes a comment by its author or a moderator.
@@ -294,7 +294,7 @@ func (h *CommentsHandler) HandleDelete(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(h.renderThreadBlock(ctx, sc.Lang, u, userCSRF, targetType, targetID, r.FormValue("sort"), 20, 0, "ok:"+i18n.T(sc.Lang, "comments.msg_deleted")))) // #nosec G705 -- HTML escaped inside helper
 		return
 	}
-	http.Redirect(w, r, safeAccountRedirect(r.Referer(), h.adminBase()), http.StatusSeeOther)
+	http.Redirect(w, r, safeFixedReturnPath(targetType), http.StatusSeeOther)
 }
 
 // HandleReport records an abuse/spam report on a comment (forwarding to moderation when active or local reports).
@@ -336,7 +336,7 @@ func (h *CommentsHandler) HandleReport(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(h.renderThreadBlock(ctx, sc.Lang, u, userCSRF, targetType, targetID, r.FormValue("sort"), 20, 0, "ok:"+i18n.T(sc.Lang, msgKey)))) // #nosec G705 -- HTML escaped inside helper
 		return
 	}
-	http.Redirect(w, r, safeAccountRedirect(r.Referer(), h.adminBase()), http.StatusSeeOther)
+	http.Redirect(w, r, safeFixedReturnPath(targetType), http.StatusSeeOther)
 }
 
 // HandleSSE streams real-time comment events for a given target_type and target_id.
@@ -361,7 +361,11 @@ func (h *CommentsHandler) HandleSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	_, _ = fmt.Fprintf(w, "event: ready\ndata: {\"target_type\":%q,\"target_id\":%d}\n\n", targetType, targetID)
+	readyPayload, _ := json.Marshal(struct {
+		TargetType string `json:"target_type"`
+		TargetID   int64  `json:"target_id"`
+	}{TargetType: targetType, TargetID: targetID})
+	_, _ = fmt.Fprintf(w, "event: ready\ndata: %s\n\n", readyPayload) // #nosec G705 -- JSON-encoded SSE payload from validated target_type/target_id
 	flusher.Flush()
 
 	topic := fmt.Sprintf("comments:%s:%d", targetType, targetID)
@@ -798,6 +802,17 @@ func clampIntStr(raw string, minVal, maxVal int, def string) string {
 		v = maxVal
 	}
 	return strconv.Itoa(v)
+}
+
+func safeFixedReturnPath(targetType string) string {
+	switch targetType {
+	case domain.ModTargetProject:
+		return "/constructs"
+	case domain.ModTargetPost:
+		return "/datalogs"
+	default:
+		return "/me"
+	}
 }
 
 func boolStr(v bool) string {

@@ -44,7 +44,10 @@ SimpleCMS v2.0.0 は、`web/static/js/bg/` 配下の依存関係ゼロのバニ�
 | `calabi-yau` | リーマン面上の複素多様体 $(z_1^n + z_2^n = 1)$ 射影 | `quintic`, `cubic-wire`, `sextic-lattice` |
 | `clifford-attractor` | リボン多様体へ写像した 2D 三角関数ストレンジアトラクタ | `filament`, `nebula`, `crest` |
 | `lorenz` | ローレンツ対流方程式の 3D RK2 数値積分 | `classical`, `tight-orbit`, `drift-points` |
-| `flow-field` | 多周波波動ポテンシャル上の回転・勾配流線アドベクション | `currents`, `vortex`, `telemetry` |
+| `flow-field` | 多周波波動ポテンシャル上の回転・勾配流線アドベクション | `curl-stream`, `ion-mesh`, `micro-swarm` |
+| `torus-knot` | 長さパラメータ勾配付き `(p, q)` トーラス結び目 3D チューブ | `trefoil`, `cinquefoil`, `solenoid` |
+| `superformula` | 形状間を滑らかにモーフィングするギーリス 3D 超公式 | `star-shell`, `coral-torus`, `hyper-petal` |
+| `lissajous-ribbons` | 位相ドリフトを伴う 3D リサジューリボン | `harmonic-3-2`, `braid-5-4`, `phase-weave` |
 
 ## 4. HUD 操作・ライブ入力・URL 共有
 
@@ -62,7 +65,7 @@ SimpleCMS v2.0.0 は、`web/static/js/bg/` 配下の依存関係ゼロのバニ�
 
 ### 5.1 シーンモジュールの実装
 
-`web/static/js/bg/scenes/torus-knot.js` を作成し、`init`、`resize`、`update`、`render`、`render2D`、`dispose` をエクスポートします。GPU オブジェクトは `ctx` 経由で生成し、シーン切り替え時のリークを防ぐため必ず `dispose()` で解放してください：
+`web/static/js/bg/scenes/custom-harmonic.js` を作成し、`init`、`resize`、`update`、`render`、`render2D`、`dispose` をエクスポートします。GPU オブジェクトは `ctx` 経由で生成し、シーン切り替え時のリークを防ぐため必ず `dispose()` で解放してください：
 
 ```js
 const VS = `#version 300 es
@@ -83,8 +86,8 @@ void main() {
 }`;
 
 export default {
-  id: "torus-knot",
-  name: "bg.scene.torus_knot",
+  id: "custom-harmonic",
+  name: "bg.scene.custom_harmonic",
   params: { p: 3, q: 5 },
   _res: null,
 
@@ -103,20 +106,25 @@ export default {
       pts[i * 3 + 1] = r * Math.sin(pK * a);
       pts[i * 3 + 2] = 0.28 * Math.sin(qK * a);
     }
+    const vao = ctx.vao();
+    gl.bindVertexArray(vao);
     const pBuf = ctx.buf(pts);
-    const vao = ctx.vao(prog, [{ name: "p", buf: pBuf, size: 3 }]);
-    this._res = { prog, pBuf, vao, steps };
+    const loc = gl.getAttribLocation(prog, "p");
+    if (loc >= 0) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0); }
+    gl.bindVertexArray(null);
+    this._res = { prog, pBuf, vao, steps, asp: 16 / 9, phase: 0 };
   },
 
-  resize(_w, _h, _ctx) {},
-  update(_t, _dt, _inp, _st, _ctx) {},
+  resize(w, h) { if (this._res) this._res.asp = Math.max(0.2, w / Math.max(1, h)); },
+  update(t) { if (this._res) this._res.phase = t * 0.25; },
 
   render(gl, st, ctx) {
     const r = this._res;
     if (!r) return;
+    const mvp = ctx.mat4.mul(ctx.mat4.persp(0.9, r.asp, 0.1, 20), ctx.mat4.rotXY(0.3, r.phase, 2.8));
     gl.useProgram(r.prog);
     gl.bindVertexArray(r.vao);
-    gl.uniformMatrix4fv(gl.getUniformLocation(r.prog, "uMVP"), false, ctx.mvp(st.phase, 0.4, 0.25));
+    gl.uniformMatrix4fv(gl.getUniformLocation(r.prog, "uMVP"), false, mvp);
     gl.uniform3fv(gl.getUniformLocation(r.prog, "uC"), new Float32Array(ctx.palette.stops.flat()));
     gl.uniform1f(gl.getUniformLocation(r.prog, "uA"), st.opacity);
     gl.drawArrays(st.renderMode === "points" ? gl.POINTS : gl.LINE_LOOP, 0, r.steps);
@@ -150,9 +158,9 @@ export default {
 
 ```json
 {
-  "id": "torus-knot",
-  "nameKey": "bg.scene.torus_knot",
-  "file": "torus-knot.js",
+  "id": "custom-harmonic",
+  "nameKey": "bg.scene.custom_harmonic",
+  "file": "custom-harmonic.js",
   "presets": [
     { "id": "trefoil", "labelKey": "bg.preset.trefoil", "params": { "p": 2, "q": 3 } },
     { "id": "cinquefoil", "labelKey": "bg.preset.cinquefoil", "params": { "p": 3, "q": 5 } },

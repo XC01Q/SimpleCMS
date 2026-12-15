@@ -41,7 +41,7 @@ export function initEngineState(opts, doc, cv) {
   const st = {
     mode: opts.mode || "static", scene: opts.scene || meta("default-bg-scene") || "calabi-yau", preset: opts.preset || "",
     seed: opts.seed || cv?.dataset?.bgSeed || "simplecms-node",
-    allowedScenes: (meta("allowed-bg-scenes") || "calabi-yau,clifford-attractor,lorenz,flow-field").split(",").map(s => s.trim()).filter(Boolean),
+    allowedScenes: (meta("allowed-bg-scenes") || "calabi-yau,clifford-attractor,lorenz,flow-field,torus-knot,superformula,lissajous-ribbons").split(",").map(s => s.trim()).filter(Boolean),
     rotateSec: Math.max(10, parseInt(meta("bg-rotate-sec") || "45", 10) || 45),
     renderMode: "surface+wireframe", blendMode: "screen", paletteMode: "theme", lineWidth: 1.2, opacity: .72,
     bloom: true, bloomStrength: .55, bloomRadius: 1.5, bloomThreshold: .45, autoRotate: true, speed: 1, morph: .35,

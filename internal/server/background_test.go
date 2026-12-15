@@ -66,13 +66,9 @@ func TestBackgroundV2EngineManifestBudgetsPresetsCLIAndProfilePrefs(t *testing.T
 
 	// 1. Strict embedded JS budget verification & zero inline/eval checks.
 	budgets := map[string]int{
-		"static/js/background.js":                    4096,
-		"static/js/bg/core.js":                       10240,
-		"static/js/bg/panel.js":                      8192,
-		"static/js/bg/scenes/calabi-yau.js":          6144,
-		"static/js/bg/scenes/clifford-attractor.js":  6144,
-		"static/js/bg/scenes/lorenz.js":              6144,
-		"static/js/bg/scenes/flow-field.js":          6144,
+		"static/js/background.js": 4096,
+		"static/js/bg/core.js":    10240,
+		"static/js/bg/panel.js":   8192,
 	}
 	for p, maxBytes := range budgets {
 		b, err := fs.ReadFile(web.FS, p)
@@ -109,12 +105,19 @@ func TestBackgroundV2EngineManifestBudgetsPresetsCLIAndProfilePrefs(t *testing.T
 	if err := json.Unmarshal(manRaw, &man); err != nil {
 		t.Fatalf("parse scenes.json: %v", err)
 	}
-	if len(man.Scenes) != 4 {
-		t.Fatalf("expected 4 scenes in manifest, got %d", len(man.Scenes))
+	if len(man.Scenes) != 7 {
+		t.Fatalf("expected 7 scenes in manifest, got %d", len(man.Scenes))
 	}
 	for _, sc := range man.Scenes {
-		if _, err := fs.ReadFile(web.FS, "static/js/bg/scenes/"+sc.File); err != nil {
+		sb, err := fs.ReadFile(web.FS, "static/js/bg/scenes/"+sc.File)
+		if err != nil {
 			t.Fatalf("scene file %s missing from web.FS: %v", sc.File, err)
+		}
+		if len(sb) > 6144 {
+			t.Fatalf("scene %s size %d exceeds 6144-byte budget", sc.File, len(sb))
+		}
+		if strings.Contains(string(sb), "eval(") || strings.Contains(string(sb), "new Function") {
+			t.Fatalf("scene %s must not contain eval or new Function", sc.File)
 		}
 		if len(sc.Presets) != 3 {
 			t.Fatalf("scene %s expected 3 presets, got %d", sc.ID, len(sc.Presets))
@@ -179,6 +182,7 @@ func TestBackgroundV2EngineManifestBudgetsPresetsCLIAndProfilePrefs(t *testing.T
 		{cmd: "bg static", wantBG: "static"},
 		{cmd: "bg rotate", wantBG: "rotate"},
 		{cmd: "bg scene lorenz", wantBG: "scene", wantScene: "lorenz"},
+		{cmd: "bg scene torus-knot", wantBG: "scene", wantScene: "torus-knot"},
 	} {
 		cliReq := httptest.NewRequest(http.MethodPost, "/api/cli", bytes.NewBufferString(`{"command":`+strconv.Quote(tc.cmd)+`}`))
 		cliReq.Header.Set("Content-Type", "application/json")

@@ -15,7 +15,7 @@ import (
 )
 
 // BuiltinBackgroundScenes enumerates scene IDs shipped with the background v2 engine.
-var BuiltinBackgroundScenes = []string{"calabi-yau", "clifford-attractor", "lorenz", "flow-field"}
+var BuiltinBackgroundScenes = []string{"calabi-yau", "clifford-attractor", "lorenz", "flow-field", "torus-knot", "superformula", "lissajous-ribbons"}
 
 // IsValidBackgroundScene reports whether id is a valid known background scene slug.
 func IsValidBackgroundScene(id string) bool {

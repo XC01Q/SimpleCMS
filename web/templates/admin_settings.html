@@ -102,15 +102,14 @@
           <div class="field">
             <label for="s_bg_scene">{{T .Lang "bg.set.default_scene"}}</label>
             <select id="s_bg_scene" name="background_default_scene">
-              <option value="calabi-yau" {{if or (eq (index .Settings "background_default_scene") "") (eq (index .Settings "background_default_scene") "calabi-yau")}}selected{{end}}>{{T .Lang "bg.scene.calabi-yau"}}</option>
-              <option value="clifford-attractor" {{if eq (index .Settings "background_default_scene") "clifford-attractor"}}selected{{end}}>{{T .Lang "bg.scene.clifford-attractor"}}</option>
-              <option value="lorenz" {{if eq (index .Settings "background_default_scene") "lorenz"}}selected{{end}}>{{T .Lang "bg.scene.lorenz"}}</option>
-              <option value="flow-field" {{if eq (index .Settings "background_default_scene") "flow-field"}}selected{{end}}>{{T .Lang "bg.scene.flow-field"}}</option>
+              {{range .BackgroundScenes}}
+              <option value="{{.}}" {{if eq $.DefaultBgScene .}}selected{{end}}>{{T $.Lang (printf "bg.scene.%s" .)}}</option>
+              {{end}}
             </select>
           </div>
           <div class="field">
             <label for="s_bg_allowed">{{T .Lang "bg.set.allowed_scenes"}}</label>
-            <input type="text" id="s_bg_allowed" name="background_allowed_scenes" value="{{if index .Settings "background_allowed_scenes"}}{{index .Settings "background_allowed_scenes"}}{{else}}calabi-yau,clifford-attractor,lorenz,flow-field{{end}}">
+            <input type="text" id="s_bg_allowed" name="background_allowed_scenes" value="{{if index .Settings "background_allowed_scenes"}}{{index .Settings "background_allowed_scenes"}}{{else}}{{.AllowedBgScenes}}{{end}}">
           </div>
           <div class="field">
             <label for="s_bg_rot">{{T .Lang "bg.set.rotate_interval"}}</label>

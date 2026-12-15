@@ -44,7 +44,10 @@ Chaque scène réside dans `web/static/js/bg/scenes/` avec 3 presets dans `scene
 | `calabi-yau` | Projection de variété complexe $(z_1^n + z_2^n = 1)$ sur feuillets de Riemann | `quintic`, `cubic-wire`, `sextic-lattice` |
 | `clifford-attractor` | Attracteur étrange trigonométrique 2D projeté en ruban 3D | `filament`, `nebula`, `crest` |
 | `lorenz` | Intégration RK2 3D des équations de convection de Lorenz | `classical`, `tight-orbit`, `drift-points` |
-| `flow-field` | Lignes de flux rotationnelles sur potentiels d'ondes multifréquences | `currents`, `vortex`, `telemetry` |
+| `flow-field` | Lignes de flux rotationnelles sur potentiels d'ondes multifréquences | `curl-stream`, `ion-mesh`, `micro-swarm` |
+| `torus-knot` | Nœuds toriques 3D `(p, q)` tubulaires avec dégradé de longueur | `trefoil`, `cinquefoil`, `solenoid` |
+| `superformula` | Superformule sphérique de Gielis à morphing continu entre formes | `star-shell`, `coral-torus`, `hyper-petal` |
+| `lissajous-ribbons` | Rubans 3D de Lissajous avec dérive de phase fluide | `harmonic-3-2`, `braid-5-4`, `phase-weave` |
 
 ## 4. Contrôles HUD, entrées en direct et partage
 
@@ -62,7 +65,7 @@ Chaque scène réside dans `web/static/js/bg/scenes/` avec 3 presets dans `scene
 
 ### 5.1 Implémenter le module de scène
 
-Créez `web/static/js/bg/scenes/torus-knot.js` avec les méthodes (`init`, `resize`, `update`, `render`, `render2D`, `dispose`). Allouez les ressources via `ctx` et libérez-les dans `dispose()` pour éviter toute fuite :
+Créez `web/static/js/bg/scenes/custom-harmonic.js` avec les méthodes (`init`, `resize`, `update`, `render`, `render2D`, `dispose`). Allouez les ressources via `ctx` et libérez-les dans `dispose()` pour éviter toute fuite :
 
 ```js
 const VS = `#version 300 es
@@ -83,8 +86,8 @@ void main() {
 }`;
 
 export default {
-  id: "torus-knot",
-  name: "bg.scene.torus_knot",
+  id: "custom-harmonic",
+  name: "bg.scene.custom_harmonic",
   params: { p: 3, q: 5 },
   _res: null,
 
@@ -103,20 +106,25 @@ export default {
       pts[i * 3 + 1] = r * Math.sin(pK * a);
       pts[i * 3 + 2] = 0.28 * Math.sin(qK * a);
     }
+    const vao = ctx.vao();
+    gl.bindVertexArray(vao);
     const pBuf = ctx.buf(pts);
-    const vao = ctx.vao(prog, [{ name: "p", buf: pBuf, size: 3 }]);
-    this._res = { prog, pBuf, vao, steps };
+    const loc = gl.getAttribLocation(prog, "p");
+    if (loc >= 0) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0); }
+    gl.bindVertexArray(null);
+    this._res = { prog, pBuf, vao, steps, asp: 16 / 9, phase: 0 };
   },
 
-  resize(_w, _h, _ctx) {},
-  update(_t, _dt, _inp, _st, _ctx) {},
+  resize(w, h) { if (this._res) this._res.asp = Math.max(0.2, w / Math.max(1, h)); },
+  update(t) { if (this._res) this._res.phase = t * 0.25; },
 
   render(gl, st, ctx) {
     const r = this._res;
     if (!r) return;
+    const mvp = ctx.mat4.mul(ctx.mat4.persp(0.9, r.asp, 0.1, 20), ctx.mat4.rotXY(0.3, r.phase, 2.8));
     gl.useProgram(r.prog);
     gl.bindVertexArray(r.vao);
-    gl.uniformMatrix4fv(gl.getUniformLocation(r.prog, "uMVP"), false, ctx.mvp(st.phase, 0.4, 0.25));
+    gl.uniformMatrix4fv(gl.getUniformLocation(r.prog, "uMVP"), false, mvp);
     gl.uniform3fv(gl.getUniformLocation(r.prog, "uC"), new Float32Array(ctx.palette.stops.flat()));
     gl.uniform1f(gl.getUniformLocation(r.prog, "uA"), st.opacity);
     gl.drawArrays(st.renderMode === "points" ? gl.POINTS : gl.LINE_LOOP, 0, r.steps);
@@ -150,9 +158,9 @@ Ajoutez la scène dans `web/static/js/bg/scenes.json`, traduisez les clés `bg.s
 
 ```json
 {
-  "id": "torus-knot",
-  "nameKey": "bg.scene.torus_knot",
-  "file": "torus-knot.js",
+  "id": "custom-harmonic",
+  "nameKey": "bg.scene.custom_harmonic",
+  "file": "custom-harmonic.js",
   "presets": [
     { "id": "trefoil", "labelKey": "bg.preset.trefoil", "params": { "p": 2, "q": 3 } },
     { "id": "cinquefoil", "labelKey": "bg.preset.cinquefoil", "params": { "p": 3, "q": 5 } },

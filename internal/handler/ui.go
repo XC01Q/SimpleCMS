@@ -377,6 +377,7 @@ type SiteContext struct {
 	DefaultBgScene     string
 	AllowedBgScenes    string
 	BgRotateInterval   string
+	BackgroundScenes   []string
 	UserBgMode         string
 	UserBgScene        string
 	UserBgPreset       string
@@ -564,6 +565,7 @@ func LoadSiteContextForRequest(
 	if sc.AllowedBgScenes == "" {
 		sc.AllowedBgScenes = strings.Join(BuiltinBackgroundScenes, ",")
 	}
+	sc.BackgroundScenes = BuiltinBackgroundScenes
 	sc.BgRotateInterval = strings.TrimSpace(all["background_rotate_interval_sec"])
 	if sc.BgRotateInterval == "" {
 		sc.BgRotateInterval = "45"

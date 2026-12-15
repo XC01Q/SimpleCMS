@@ -800,6 +800,15 @@ func (h *AdminHandler) HandleSettingsPost(w http.ResponseWriter, r *http.Request
 		"feature_analytics":    strconv.FormatBool(analyticsEnabled),
 		"feature_healthchecks": strconv.FormatBool(r.FormValue("feature_healthchecks") == "true"),
 	}
+	if defScene := strings.ToLower(strings.TrimSpace(r.FormValue("background_default_scene"))); IsValidBackgroundScene(defScene) {
+		updates["background_default_scene"] = defScene
+	}
+	if allowed := strings.TrimSpace(r.FormValue("background_allowed_scenes")); allowed != "" {
+		updates["background_allowed_scenes"] = allowed
+	}
+	if rotSec := strings.TrimSpace(r.FormValue("background_rotate_interval_sec")); rotSec != "" {
+		updates["background_rotate_interval_sec"] = clampIntStr(rotSec, 10, 600, "45")
+	}
 
 	if err := h.settings.SetMany(r.Context(), updates); err != nil {
 		http.Error(w, "Failed to save settings", http.StatusInternalServerError)

@@ -10,18 +10,20 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/config"
 	"github.com/simplecms/simplecms/internal/eventbus"
+	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
 	"github.com/simplecms/simplecms/internal/server"
 	"github.com/simplecms/simplecms/web"
 )
 
-func TestGenerativeBackgroundIntegrationAndBudget(t *testing.T) {
+func TestBackgroundV2EngineManifestBudgetsPresetsCLIAndProfilePrefs(t *testing.T) {
 	ctx := context.Background()
 	db, err := sqlite.Open(ctx, ":memory:")
 	if err != nil {
@@ -40,6 +42,8 @@ func TestGenerativeBackgroundIntegrationAndBudget(t *testing.T) {
 		Addr:     ":0",
 		MediaDir: t.TempDir(),
 		BaseURL:  "https://node.example.org",
+		Preset:   "full",
+		Secret:   "bg-v2-test-secret-key-0123456789",
 	}, db, bus, logger)
 	if err := srv.SetupService().CompleteSetup(ctx, cms.SetupInput{
 		AdminUser:         "admin",
@@ -47,6 +51,7 @@ func TestGenerativeBackgroundIntegrationAndBudget(t *testing.T) {
 		SiteName:          "CyberNode",
 		SiteLang:          "EN",
 		DefaultTheme:      "gnome-dark",
+		Preset:            "full",
 		FeatureDatalogs:   true,
 		FeatureConstructs: true,
 		FeatureCLI:        true,
@@ -55,28 +60,89 @@ func TestGenerativeBackgroundIntegrationAndBudget(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CompleteSetup: %v", err)
 	}
-
-	// Verify embedded ES module size budget (<= 12 KB) and presence.
-	bgBytes, err := fs.ReadFile(web.FS, "static/js/background.js")
-	if err != nil {
-		t.Fatalf("read embedded background.js: %v", err)
+	if err := srv.Registry().ApplyPreset(ctx, "full"); err != nil {
+		t.Fatalf("ApplyPreset full: %v", err)
 	}
-	if len(bgBytes) > 12288 {
-		t.Fatalf("background.js size %d exceeds 12288-byte budget", len(bgBytes))
+
+	// 1. Strict embedded JS budget verification & zero inline/eval checks.
+	budgets := map[string]int{
+		"static/js/background.js":                    4096,
+		"static/js/bg/core.js":                       10240,
+		"static/js/bg/panel.js":                      8192,
+		"static/js/bg/scenes/calabi-yau.js":          6144,
+		"static/js/bg/scenes/clifford-attractor.js":  6144,
+		"static/js/bg/scenes/lorenz.js":              6144,
+		"static/js/bg/scenes/flow-field.js":          6144,
+	}
+	for p, maxBytes := range budgets {
+		b, err := fs.ReadFile(web.FS, p)
+		if err != nil {
+			t.Fatalf("read %s: %v", p, err)
+		}
+		if len(b) > maxBytes {
+			t.Fatalf("%s size %d exceeds %d-byte budget", p, len(b), maxBytes)
+		}
+		src := string(b)
+		if strings.Contains(src, "eval(") || strings.Contains(src, "new Function") {
+			t.Fatalf("%s must not contain eval or new Function", p)
+		}
+	}
+
+	// 2. Scene manifest schema + 7-locale translation key completeness.
+	manRaw, err := fs.ReadFile(web.FS, "static/js/bg/scenes.json")
+	if err != nil {
+		t.Fatalf("read scenes.json: %v", err)
+	}
+	var man struct {
+		Version int `json:"version"`
+		Scenes  []struct {
+			ID      string `json:"id"`
+			NameKey string `json:"nameKey"`
+			File    string `json:"file"`
+			Presets []struct {
+				ID       string         `json:"id"`
+				LabelKey string         `json:"labelKey"`
+				Params   map[string]any `json:"params"`
+			} `json:"presets"`
+		} `json:"scenes"`
+	}
+	if err := json.Unmarshal(manRaw, &man); err != nil {
+		t.Fatalf("parse scenes.json: %v", err)
+	}
+	if len(man.Scenes) != 4 {
+		t.Fatalf("expected 4 scenes in manifest, got %d", len(man.Scenes))
+	}
+	for _, sc := range man.Scenes {
+		if _, err := fs.ReadFile(web.FS, "static/js/bg/scenes/"+sc.File); err != nil {
+			t.Fatalf("scene file %s missing from web.FS: %v", sc.File, err)
+		}
+		if len(sc.Presets) != 3 {
+			t.Fatalf("scene %s expected 3 presets, got %d", sc.ID, len(sc.Presets))
+		}
+		for _, lang := range i18n.SupportedLanguages {
+			if v, ok := i18n.LookupRaw(lang.Code, sc.NameKey); !ok || v == "" {
+				t.Fatalf("missing scene locale key %q for %s", sc.NameKey, lang.Code)
+			}
+			for _, pr := range sc.Presets {
+				if v, ok := i18n.LookupRaw(lang.Code, pr.LabelKey); !ok || v == "" {
+					t.Fatalf("missing preset locale key %q for %s", pr.LabelKey, lang.Code)
+				}
+			}
+		}
 	}
 
 	h := srv.Handler()
 
-	// Home page includes canvas seed, ES module background.js, default-bg meta, HUD toggle, and strict CSP.
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	// 3. Full preset defaults to default-bg=scene, lazy background.js, strict CSP.
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET / status=%d want 200", rec.Code)
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
-		`<meta name="default-bg" content="generative">`,
+		`<meta name="default-bg" content="scene">`,
+		`<meta name="default-bg-scene" content="calabi-yau">`,
 		`<script type="module" src="/static/js/background.js"></script>`,
 		`<canvas id="bg-canvas" class="bg-canvas" data-bg-seed="CyberNode"></canvas>`,
 		`id="bg-toggle"`,
@@ -86,95 +152,122 @@ func TestGenerativeBackgroundIntegrationAndBudget(t *testing.T) {
 		}
 	}
 	csp := rec.Header().Get("Content-Security-Policy")
-	if strings.Contains(csp, "'unsafe-inline'") && strings.Contains(strings.Split(csp, ";")[1], "'unsafe-inline'") {
-		t.Fatalf("script-src CSP weakened with unsafe-inline: %q", csp)
+	if strings.Contains(strings.Split(csp, ";")[1], "'unsafe-inline'") {
+		t.Fatalf("script-src CSP weakened: %q", csp)
 	}
 
-	// Serve /static/js/background.js with JS content-type.
-	jsReq := httptest.NewRequest(http.MethodGet, "/static/js/background.js", nil)
-	jsRec := httptest.NewRecorder()
-	h.ServeHTTP(jsRec, jsReq)
-	if jsRec.Code != http.StatusOK {
-		t.Fatalf("GET /static/js/background.js status=%d", jsRec.Code)
+	// Serve all background assets as 200 OK while enabled.
+	for _, assetPath := range []string{
+		"/static/js/background.js",
+		"/static/js/bg/core.js",
+		"/static/js/bg/scenes.json",
+		"/static/js/bg/scenes/calabi-yau.js",
+	} {
+		ar := httptest.NewRecorder()
+		h.ServeHTTP(ar, httptest.NewRequest(http.MethodGet, assetPath, nil))
+		if ar.Code != http.StatusOK {
+			t.Fatalf("GET %s status=%d want 200", assetPath, ar.Code)
+		}
 	}
 
-	// CLI bg command validates and returns requested mode.
-	cliReq := httptest.NewRequest(http.MethodPost, "/api/cli", bytes.NewBufferString(`{"command":"bg static"}`))
-	cliReq.Header.Set("Content-Type", "application/json")
-	cliRec := httptest.NewRecorder()
-	h.ServeHTTP(cliRec, cliReq)
-	if cliRec.Code != http.StatusOK {
-		t.Fatalf("CLI bg static status=%d", cliRec.Code)
-	}
-	var cliOut struct {
-		Output     string `json:"output"`
-		Background string `json:"background"`
-	}
-	if err := json.Unmarshal(cliRec.Body.Bytes(), &cliOut); err != nil {
-		t.Fatalf("decode cli json: %v", err)
-	}
-	if cliOut.Background != "static" {
-		t.Fatalf("CLI background=%q want static", cliOut.Background)
-	}
-
-	// Verify Admin settings persists default_background=static.
-	loginPage := httptest.NewRequest(http.MethodGet, "/_sysadmin/login", nil)
-	loginRec := httptest.NewRecorder()
-	h.ServeHTTP(loginRec, loginPage)
-	csrf := extractCSRF(t, loginRec.Body.String())
-	cookies := loginRec.Result().Cookies()
-
-	form := url.Values{
-		"_csrf":    {csrf},
-		"username": {"admin"},
-		"password": {"StrongPass!2026"},
-	}
-	loginPost := httptest.NewRequest(http.MethodPost, "/_sysadmin/login", strings.NewReader(form.Encode()))
-	loginPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	for _, c := range cookies {
-		loginPost.AddCookie(c)
-	}
-	postRec := httptest.NewRecorder()
-	h.ServeHTTP(postRec, loginPost)
-	if postRec.Code != http.StatusSeeOther {
-		t.Fatalf("admin login status=%d want 303", postRec.Code)
-	}
-	adminCookies := postRec.Result().Cookies()
-
-	settingsGet := httptest.NewRequest(http.MethodGet, "/_sysadmin/settings", nil)
-	for _, c := range adminCookies {
-		settingsGet.AddCookie(c)
-	}
-	sgRec := httptest.NewRecorder()
-	h.ServeHTTP(sgRec, settingsGet)
-	if !strings.Contains(sgRec.Body.String(), `data-admin="true"`) {
-		t.Fatalf("admin page missing data-admin=true for subdued background mode")
-	}
-	settingsCSRF := extractCSRF(t, sgRec.Body.String())
-
-	saveForm := url.Values{
-		"_csrf":              {settingsCSRF},
-		"site_name":          {"CyberNode"},
-		"site_lang":          {"EN"},
-		"default_theme":      {"gnome-dark"},
-		"default_animations": {"on"},
-		"default_background": {"static"},
-	}
-	saveReq := httptest.NewRequest(http.MethodPost, "/_sysadmin/settings", strings.NewReader(saveForm.Encode()))
-	saveReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	for _, c := range adminCookies {
-		saveReq.AddCookie(c)
-	}
-	saveRec := httptest.NewRecorder()
-	h.ServeHTTP(saveRec, saveReq)
-	if saveRec.Code != http.StatusSeeOther {
-		t.Fatalf("save settings status=%d want 303", saveRec.Code)
+	// 4. CLI bg & bg scene commands.
+	for _, tc := range []struct {
+		cmd       string
+		wantBG    string
+		wantScene string
+	}{
+		{cmd: "bg static", wantBG: "static"},
+		{cmd: "bg rotate", wantBG: "rotate"},
+		{cmd: "bg scene lorenz", wantBG: "scene", wantScene: "lorenz"},
+	} {
+		cliReq := httptest.NewRequest(http.MethodPost, "/api/cli", bytes.NewBufferString(`{"command":`+strconv.Quote(tc.cmd)+`}`))
+		cliReq.Header.Set("Content-Type", "application/json")
+		cliRec := httptest.NewRecorder()
+		h.ServeHTTP(cliRec, cliReq)
+		if cliRec.Code != http.StatusOK {
+			t.Fatalf("CLI %q status=%d", tc.cmd, cliRec.Code)
+		}
+		var out struct {
+			Background string `json:"background"`
+			BgScene    string `json:"bg_scene"`
+		}
+		if err := json.Unmarshal(cliRec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode CLI %q json: %v", tc.cmd, err)
+		}
+		if out.Background != tc.wantBG || out.BgScene != tc.wantScene {
+			t.Fatalf("CLI %q got (%q,%q) want (%q,%q)", tc.cmd, out.Background, out.BgScene, tc.wantBG, tc.wantScene)
+		}
 	}
 
-	req2 := httptest.NewRequest(http.MethodGet, "/", nil)
-	rec2 := httptest.NewRecorder()
-	h.ServeHTTP(rec2, req2)
-	if !strings.Contains(rec2.Body.String(), `<meta name="default-bg" content="static">`) {
-		t.Fatalf("expected updated default-bg=static meta tag on home page")
+	// 5. Admin settings save default_background=rotate + blog preset switch -> static.
+	ts := httptest.NewServer(h)
+	defer ts.Close()
+	admClient, admCSRF := loginAdminPanelE2E(t, ts.URL, "admin", "StrongPass!2026")
+	saveRes, err := admClient.PostForm(ts.URL+"/_sysadmin/settings", url.Values{
+		"_csrf":                                     {admCSRF},
+		"site_name":                                 {"CyberNode"},
+		"site_lang":                                 {"en"},
+		"default_theme":                             {"gnome-dark"},
+		"default_animations":                        {"on"},
+		"default_background":             {"rotate"},
+		"background_default_scene":       {"lorenz"},
+		"background_rotate_interval_sec": {"30"},
+	})
+	if err != nil {
+		t.Fatalf("admin settings POST: %v", err)
+	}
+	_ = saveRes.Body.Close()
+	if saveRes.StatusCode != http.StatusSeeOther {
+		t.Fatalf("save settings status=%d want 303", saveRes.StatusCode)
+	}
+	homeRes, _ := http.Get(ts.URL + "/")
+	homeHTML := readBodyStr(homeRes)
+	if !strings.Contains(homeHTML, `<meta name="default-bg" content="rotate">`) || !strings.Contains(homeHTML, `<meta name="default-bg-scene" content="lorenz">`) {
+		t.Fatalf("expected rotate & lorenz meta tags on home page:\n%s", homeHTML)
+	}
+
+	// 6. User profile background preference POST /me/background (CSRF enforced).
+	uClient := createUserViaInviteE2E(t, ctx, srv, admClient, admCSRF, ts.URL, "bgreader", "BgReader!2026", "reader")
+	meRes, _ := uClient.Get(ts.URL + "/me")
+	meHTML := assertOKHTML(t, meRes, http.StatusOK, "/me/background")
+	uCSRF := extractCSRF(t, meHTML)
+
+	badCSRF, _ := uClient.PostForm(ts.URL+"/me/background", url.Values{"_csrf": {"bad"}, "mode": {"off"}})
+	_ = badCSRF.Body.Close()
+	if badCSRF.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 on bad CSRF for /me/background, got %d", badCSRF.StatusCode)
+	}
+
+	okPref, _ := uClient.PostForm(ts.URL+"/me/background", url.Values{
+		"_csrf": {uCSRF},
+		"mode":  {"scene"},
+		"scene": {"flow-field"},
+	})
+	_ = okPref.Body.Close()
+	if okPref.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST /me/background expected 303, got %d", okPref.StatusCode)
+	}
+	uHome, _ := uClient.Get(ts.URL + "/")
+	assertOKHTML(t, uHome, http.StatusOK, `<meta name="user-bg" content="scene">`)
+
+	// 7. Blog preset switches default_background=static; disabling module gates all bg assets to 404.
+	if err := srv.Registry().ApplyPreset(ctx, "blog"); err != nil {
+		t.Fatalf("ApplyPreset blog: %v", err)
+	}
+	blogHome := httptest.NewRecorder()
+	h.ServeHTTP(blogHome, httptest.NewRequest(http.MethodGet, "/", nil))
+	if !strings.Contains(blogHome.Body.String(), `<meta name="default-bg" content="static">`) {
+		t.Fatalf("blog preset expected default-bg=static")
+	}
+
+	if _, err := srv.Registry().Disable(ctx, "background", false); err != nil {
+		t.Fatalf("Disable background: %v", err)
+	}
+	for _, gated := range []string{"/static/js/background.js", "/static/js/bg/core.js", "/static/js/bg/scenes.json"} {
+		gr := httptest.NewRecorder()
+		h.ServeHTTP(gr, httptest.NewRequest(http.MethodGet, gated, nil))
+		if gr.Code != http.StatusNotFound {
+			t.Fatalf("disabled background expected 404 on %s, got %d", gated, gr.Code)
+		}
 	}
 }

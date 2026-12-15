@@ -569,6 +569,12 @@ func (s *Server) StartBackgroundWorkers(ctx context.Context) error {
 		if err := s.setupSvc.RunHeadlessAutoSetup(ctx, s.cfg); err != nil {
 			return err
 		}
+		if s.cfg.AutoSetup && s.registry != nil && s.cfg.Preset != "" {
+			if _, gErr := s.settingsRepo.Get(ctx, "active_preset"); gErr != nil {
+				_ = s.registry.ApplyPreset(ctx, s.cfg.Preset)
+				s.syncRBACPermissions(ctx)
+			}
+		}
 	}
 	if s.collector != nil {
 		s.collector.StartPublisher(ctx, 5*time.Second)

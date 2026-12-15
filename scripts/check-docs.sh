@@ -19,6 +19,9 @@ if (!@MODULE_IDS) {
 }
 my @ALL_FILES = (
   "README.md",
+  "CHANGELOG.md",
+  "SECURITY.md",
+  "CONTRIBUTING.md",
   "AGENTS.md",
   ".github/pull_request_template.md",
   "docs/_templates/MODULE.md",
@@ -257,7 +260,7 @@ for my $pair (@PAIR_DOCS) {
       }
     }
 
-    # Check non-English headings were not left untranslated in English prose
+    # Check non-English headings and long prose paragraphs were not left untranslated in English
     for my $hd (@$h) {
       my $title = $hd->{title};
       next if $title =~ /[^\x00-\x7F]/; # contains Cyrillic, accented Latin, or Japanese
@@ -268,6 +271,29 @@ for my $pair (@PAIR_DOCS) {
       }
       if ($english_prose_hits >= 2) {
         err("$f:$hd->{line} appears to leave an English heading untranslated: $title");
+      }
+    }
+    my $in_prose_fence = 0;
+    my $ln = 0;
+    for my $raw_line (@{ $parsed{$f}{lines} }) {
+      $ln++;
+      if ($raw_line =~ /^```/) {
+        $in_prose_fence = !$in_prose_fence;
+        next;
+      }
+      next if $in_prose_fence;
+      next if $raw_line =~ /^\s*[#|>]/ || $raw_line =~ /[^\x00-\x7F]/;
+      my $stripped = $raw_line;
+      $stripped =~ s/`[^`]*`//g;
+      $stripped =~ s/\[([^\]]*)\]\([^)]*\)/$1/g;
+      next if length($stripped) < 85;
+      my @pwords = ($stripped =~ /([A-Za-z]+)/g);
+      my $hits = 0;
+      for my $pw (@pwords) {
+        $hits++ if exists $prose_stop_words{lc($pw)};
+      }
+      if ($hits >= 6) {
+        err("$f:$ln appears to leave an untranslated English paragraph");
       }
     }
   }

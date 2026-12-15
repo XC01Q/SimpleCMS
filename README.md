@@ -3,6 +3,8 @@
 # SimpleCMS
 
 [![CI](https://github.com/XC01Q/SimpleCMS/actions/workflows/ci.yml/badge.svg)](https://github.com/XC01Q/SimpleCMS/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/Release-v1.0.0-2ec27e.svg)](CHANGELOG.md)
+[![Go](https://img.shields.io/badge/Go-1.26-00ADD8.svg)](go.mod)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A single-binary, zero-bloat Go CMS (`net/http`, pure-Go SQLite WAL, `html/template` + HTMX) featuring a Cyber-GNOME terminal HUD, 5 switchable themes, lazy-loaded WebGL2 mathematical background engine (14 procedural scenes, Canvas 2D/static fallbacks, and app-event FX), 7-language UI (`en`, `ru`, `fr`, `es`, `de`, `uk`, `ja`), built-in SEO toolkit, privacy-first analytics, and hardened Cloudflare Tunnel / Proxy integration.
@@ -48,6 +50,6 @@ Open `http://127.0.0.1:8080/setup`, complete the first-run wizard (the `/setup` 
 
 Local contributor checks: run `make scripts-check` (shell syntax, `shellcheck`, i18n keys, doc link/anchor/parity checks) and `make ci` before pushing.
 
-## License
+## License & Project Policies
 
-[MIT](LICENSE)
+[MIT License](LICENSE) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md) · [Contributing](CONTRIBUTING.md)

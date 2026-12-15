@@ -98,6 +98,9 @@ func TestDocsLinksAndEnvParity(t *testing.T) {
 	docNames := []string{"README.md", "QUICKSTART.md", "MODULES.md", "BACKGROUNDS.md", "EVENTS.md", "ACCOUNTS.md", "SECURITY.md", "CLOUDFLARE.md", "HIDE-ORIGIN-IP.md", "SEO.md", "CONFIGURATION.md", "TROUBLESHOOTING.md"}
 	docFiles := []string{
 		"README.md",
+		"CHANGELOG.md",
+		"SECURITY.md",
+		"CONTRIBUTING.md",
 		"AGENTS.md",
 		".github/pull_request_template.md",
 		"docs/_templates/MODULE.md",

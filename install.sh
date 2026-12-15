@@ -36,8 +36,8 @@ if [ -z "$PRESET" ] && [ -t 0 ]; then
   echo "Select module preset:"
   echo "  1) minimal   (core, datalogs, seo)"
   echo "  2) blog      (minimal + constructs, analytics, i18n, background [static]) [default]"
-  echo "  3) community (blog + community modules when installed)"
-  echo "  4) full      (community + cloudflare + generative background)"
+  echo "  3) community (blog + accounts, rbac, moderation, comments, reactions, notifications)"
+  echo "  4) full      (community + cloudflare + WebGL2 scene background)"
   printf "Choice [1-4, default 2]: "
   read -r pchoice || true
   case "$pchoice" in

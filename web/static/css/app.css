@@ -89,8 +89,22 @@ html[data-bg="static"] .bg-static-svg {
   display: block;
 }
 
-html[data-bg="generative"]:not([data-bg-effective="generative"]):not([data-bg-effective="off"]) .bg-static-svg {
+html[data-bg="scene"]:not([data-bg-effective="scene"]):not([data-bg-effective="off"]) .bg-static-svg,
+html[data-bg="rotate"]:not([data-bg-effective="rotate"]):not([data-bg-effective="off"]) .bg-static-svg {
   display: block;
+}
+
+html[data-bg-effective="scene"] .pcb-bg::after,
+html[data-bg-effective="rotate"] .pcb-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 45%, transparent 18%, rgba(0, 0, 0, 0.34) 100%);
+  pointer-events: none;
+}
+
+body[data-admin="true"] .pcb-bg::after {
+  background: rgba(0, 0, 0, 0.48);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1234,6 +1248,26 @@ html[data-bg="generative"]:not([data-bg-effective="generative"]):not([data-bg-ef
   border-radius: 5px;
   margin-bottom: 0.65rem;
 }
+
+.bg-panel {
+  position: fixed;
+  top: 4.1rem;
+  right: 1rem;
+  width: min(340px, calc(100vw - 2rem));
+  max-height: 80vh;
+  overflow-y: auto;
+  z-index: 60;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow);
+}
+
+.bg-presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
 
 
 

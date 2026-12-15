@@ -5,7 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="default-theme" content="{{.DefaultTheme}}">
   <meta name="default-anim" content="{{if .DefaultAnimations}}{{.DefaultAnimations}}{{else}}on{{end}}">
-  <meta name="default-bg" content="{{if .DefaultBackground}}{{.DefaultBackground}}{{else}}generative{{end}}">
+  <meta name="default-bg" content="{{if .DefaultBackground}}{{.DefaultBackground}}{{else}}static{{end}}">
+  <meta name="default-bg-scene" content="{{if .DefaultBgScene}}{{.DefaultBgScene}}{{else}}calabi-yau{{end}}">
+  <meta name="allowed-bg-scenes" content="{{if .AllowedBgScenes}}{{.AllowedBgScenes}}{{else}}calabi-yau,clifford-attractor,lorenz,flow-field{{end}}">
+  <meta name="bg-rotate-sec" content="{{if .BgRotateInterval}}{{.BgRotateInterval}}{{else}}45{{end}}">
+  {{if .UserBgMode}}<meta name="user-bg" content="{{.UserBgMode}}">{{end}}
   <title>{{if .FullTitle}}{{.FullTitle}}{{else}}{{.PageTitle}} // {{.SiteName}}{{end}}</title>
   {{if .PageDescription}}<meta name="description" content="{{.PageDescription}}">{{end}}
   {{if .CanonicalURL}}<link rel="canonical" href="{{.CanonicalURL}}">{{end}}
@@ -64,7 +68,7 @@
   <script src="/static/js/turnstile.js" defer></script>
   {{end}}
 </head>
-<body{{if eq .ActiveNav "admin"}} data-admin="true"{{end}}>
+<body data-page="{{.ActiveNav}}"{{if eq .ActiveNav "admin"}} data-admin="true"{{end}}>
   <div class="pcb-bg" aria-hidden="true">
     <canvas id="bg-canvas" class="bg-canvas" data-bg-seed="{{if .SiteName}}{{.SiteName}}{{else}}simplecms-node{{end}}"></canvas>
     <svg class="bg-static-svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
@@ -132,7 +136,7 @@
           <option value="night-city">night-city</option>
         </select>
         {{if .ModBackground}}
-        <button id="bg-toggle" type="button" class="theme-select mono" aria-label="{{T .Lang "hud.toggle_bg_aria"}}" data-label-gen="{{T .Lang "hud.bg_gen"}}" data-label-static="{{T .Lang "hud.bg_static"}}" data-label-off="{{T .Lang "hud.bg_off"}}">{{T .Lang "hud.bg_gen"}}</button>
+        <button id="bg-toggle" type="button" class="theme-select mono" aria-expanded="false" aria-label="{{T .Lang "hud.toggle_bg_aria"}}" data-label-scene="{{T .Lang "hud.bg_scene"}}" data-label-rotate="{{T .Lang "hud.bg_rotate"}}" data-label-static="{{T .Lang "hud.bg_static"}}" data-label-off="{{T .Lang "hud.bg_off"}}">{{T .Lang "hud.bg_static"}}</button>
         {{end}}
         <button id="anim-toggle" type="button" class="theme-select mono" aria-label="{{T .Lang "hud.toggle_anim_aria"}}" aria-pressed="true" data-label-on="{{T .Lang "hud.anim_on"}}" data-label-off="{{T .Lang "hud.anim_off"}}">{{T .Lang "hud.anim_on"}}</button>
       </div>

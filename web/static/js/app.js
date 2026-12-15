@@ -122,7 +122,9 @@
             if (data.theme && applyTheme(data.theme, true)) {
               // Theme applied
             }
-            if (data.background && window.SimpleCMSBg && typeof window.SimpleCMSBg.setMode === "function") {
+            if (data.bg_scene && window.SimpleCMSBg && typeof window.SimpleCMSBg.setScene === "function") {
+              window.SimpleCMSBg.setScene(data.bg_scene);
+            } else if (data.background && window.SimpleCMSBg && typeof window.SimpleCMSBg.setMode === "function") {
               window.SimpleCMSBg.setMode(data.background, true);
             }
             if (data.navigate) {

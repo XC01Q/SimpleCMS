@@ -93,8 +93,9 @@
           <div class="field full">
             <label for="s_bg">{{T .Lang "admin.settings.bg_label"}}</label>
             <select id="s_bg" name="default_background">
-              <option value="generative" {{if or (eq (index .Settings "default_background") "") (eq (index .Settings "default_background") "generative")}}selected{{end}}>{{T .Lang "admin.settings.bg_gen"}}</option>
-              <option value="static" {{if eq (index .Settings "default_background") "static"}}selected{{end}}>{{T .Lang "admin.settings.bg_static"}}</option>
+              <option value="scene" {{if or (eq (index .Settings "default_background") "scene") (eq (index .Settings "default_background") "generative")}}selected{{end}}>{{T .Lang "admin.settings.bg_scene"}}</option>
+              <option value="rotate" {{if eq (index .Settings "default_background") "rotate"}}selected{{end}}>{{T .Lang "admin.settings.bg_rotate"}}</option>
+              <option value="static" {{if or (eq (index .Settings "default_background") "") (eq (index .Settings "default_background") "static")}}selected{{end}}>{{T .Lang "admin.settings.bg_static"}}</option>
               <option value="off" {{if eq (index .Settings "default_background") "off"}}selected{{end}}>{{T .Lang "admin.settings.bg_off"}}</option>
             </select>
           </div>

@@ -19,6 +19,7 @@ import (
 	"github.com/simplecms/simplecms/internal/eventbus"
 	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/rbac"
+	"github.com/simplecms/simplecms/internal/security"
 	"github.com/simplecms/simplecms/internal/turnstile"
 )
 
@@ -44,6 +45,7 @@ type CommentsHandler struct {
 	userSessFn   func(*http.Request) (*domain.UserSession, *domain.User)
 	modCheck     func(string) bool
 	adminPath    string
+	sseLimit     *security.SSELimiter
 }
 
 // NewCommentsHandler constructs CommentsHandler and registers datalog, construct, and admin analytics slots.
@@ -64,6 +66,7 @@ func NewCommentsHandler(
 		turnstile: ts,
 		authz:     authz,
 		bus:       bus,
+		sseLimit:  security.NewSSELimiter(5, 200),
 	}
 	if renderer != nil {
 		renderer.RegisterSlot("datalog.after_article", "comments", 20, h.renderDatalogCommentsSlot)
@@ -159,6 +162,7 @@ func (h *CommentsHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 // HandleCreate validates CSRF + auth/guest policy + anti-spam and creates a comment.
 func (h *CommentsHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Bad request", http.StatusBadRequest)
 		return
@@ -210,14 +214,18 @@ func (h *CommentsHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Header.Get("HX-Request") != "" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err != nil {
 			w.WriteHeader(commentErrorHTTPStatus(err))
+		}
+		if targetType != domain.ModTargetPost && targetType != domain.ModTargetProject {
+			_, _ = w.Write([]byte(`<div class="flash-err">` + html.EscapeString(i18n.T(sc.Lang, "comments.err_validation")) + `</div>`)) // #nosec G705 -- HTML escaped
+			return
 		}
 		userCSRF := ""
 		if us != nil {
 			userCSRF = us.CSRFToken
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(h.renderThreadBlock(ctx, sc.Lang, u, userCSRF, targetType, targetID, r.FormValue("sort"), 20, 0, msg))) // #nosec G705 -- HTML escaped inside helper
 		return
 	}
@@ -241,6 +249,7 @@ func (h *CommentsHandler) HandleEdit(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Bad request", http.StatusBadRequest)
 		return
@@ -283,6 +292,10 @@ func (h *CommentsHandler) HandleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	targetType := strings.TrimSpace(r.FormValue("target_type"))
+	if targetType != "" && targetType != domain.ModTargetPost && targetType != domain.ModTargetProject {
+		http.Error(w, "Bad request", http.StatusBadRequest)
+		return
+	}
 	targetID, _ := strconv.ParseInt(strings.TrimSpace(r.FormValue("target_id")), 10, 64)
 	if r.Header.Get("HX-Request") != "" && targetType != "" && targetID > 0 {
 		sc := LoadSiteContextForRequest(ctx, r, h.settings, nil, "", false)
@@ -326,6 +339,10 @@ func (h *CommentsHandler) HandleReport(w http.ResponseWriter, r *http.Request) {
 		msgKey = "comments.msg_autohidden"
 	}
 	targetType := strings.TrimSpace(r.FormValue("target_type"))
+	if targetType != "" && targetType != domain.ModTargetPost && targetType != domain.ModTargetProject {
+		http.Error(w, "Bad request", http.StatusBadRequest)
+		return
+	}
 	targetID, _ := strconv.ParseInt(strings.TrimSpace(r.FormValue("target_id")), 10, 64)
 	if r.Header.Get("HX-Request") != "" && targetType != "" && targetID > 0 {
 		userCSRF := ""
@@ -356,6 +373,12 @@ func (h *CommentsHandler) HandleSSE(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	release, ok := h.sseLimit.Acquire(auth.ClientIP(r))
+	if !ok {
+		http.Error(w, "Too many active streams", http.StatusTooManyRequests)
+		return
+	}
+	defer release()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -591,13 +614,16 @@ func (h *CommentsHandler) renderAdminEngagementSlot(data any) template.HTML {
 }
 
 func (h *CommentsHandler) renderThreadBlock(ctx context.Context, lang string, user *domain.User, userCSRF, targetType string, targetID int64, sortOrder string, limit, offset int, flash string) string {
+	if targetType != domain.ModTargetPost && targetType != domain.ModTargetProject {
+		return ""
+	}
 	if sortOrder != "oldest" && sortOrder != "popular" {
 		sortOrder = "newest"
 	}
 	cfg := h.svc.LoadConfig(ctx)
 	items, total, _ := h.svc.ListThread(ctx, targetType, targetID, sortOrder, limit, offset)
 	disabled := cfg.Policy == "disabled" || h.svc.IsTargetDisabled(ctx, targetType, targetID)
-	containerID := fmt.Sprintf("comments-thread-%s-%d", targetType, targetID)
+	containerID := html.EscapeString(fmt.Sprintf("comments-thread-%s-%d", targetType, targetID))
 
 	var b strings.Builder
 	fmt.Fprintf(&b, `<section class="comments-section" id="%s" data-comments-sse="/comments/sse?target_type=%s&amp;target_id=%d" data-comments-reload="/comments?target_type=%s&amp;target_id=%d&amp;sort=%s">`,
@@ -637,7 +663,7 @@ func (h *CommentsHandler) renderThreadBlock(ctx context.Context, lang string, us
 			b.WriteString(h.buildUserCommentForm(lang, containerID, targetType, targetID, sortOrder, userCSRF))
 		}
 	} else if cfg.GuestEnabled {
-		guestBoxID := fmt.Sprintf("guest-comment-box-%s-%d", targetType, targetID)
+		guestBoxID := html.EscapeString(fmt.Sprintf("guest-comment-box-%s-%d", targetType, targetID))
 		fmt.Fprintf(&b, `<div id="%s"><button type="button" class="btn btn-sm" hx-get="/comments?target_type=%s&amp;target_id=%d&amp;guest_form=1" hx-target="#%s" hx-swap="innerHTML">%s</button></div>`,
 			guestBoxID, html.EscapeString(targetType), targetID, guestBoxID, html.EscapeString(i18n.T(lang, "comments.guest_open")))
 	} else {
@@ -683,7 +709,10 @@ func (h *CommentsHandler) buildUserCommentForm(lang, containerID, targetType str
 }
 
 func (h *CommentsHandler) buildGuestFormHTML(ctx context.Context, lang, targetType string, targetID int64, guestCSRF string) string {
-	containerID := fmt.Sprintf("comments-thread-%s-%d", targetType, targetID)
+	if targetType != domain.ModTargetPost && targetType != domain.ModTargetProject {
+		return ""
+	}
+	containerID := html.EscapeString(fmt.Sprintf("comments-thread-%s-%d", targetType, targetID))
 	var b strings.Builder
 	fmt.Fprintf(&b, `<form class="comment-form" method="post" action="/comments" hx-post="/comments" hx-target="#%s" hx-swap="outerHTML">`, containerID)
 	fmt.Fprintf(&b, `<input type="hidden" name="_csrf" value="%s"/>`, html.EscapeString(guestCSRF))

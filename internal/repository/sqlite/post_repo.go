@@ -6,6 +6,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/domain"
@@ -13,15 +14,32 @@ import (
 
 // PostRepo implements domain.PostRepository backed by SQLite.
 type PostRepo struct {
-	db *sql.DB
+	db      *sql.DB
+	owner   *DB
+	mu      sync.RWMutex
+	epoch   int64
+	colCache map[string]bool
 }
 
 // NewPostRepo returns a new PostRepo.
 func NewPostRepo(db *DB) *PostRepo {
-	return &PostRepo{db: db.SQL()}
+	return &PostRepo{db: db.SQL(), owner: db, epoch: -1}
 }
 
 func (r *PostRepo) hasColumn(ctx context.Context, col string) bool {
+	curEpoch := int64(0)
+	if r.owner != nil {
+		curEpoch = r.owner.SchemaEpoch()
+	}
+	r.mu.RLock()
+	if r.epoch == curEpoch && r.colCache != nil {
+		val := r.colCache[col]
+		r.mu.RUnlock()
+		return val
+	}
+	r.mu.RUnlock()
+
+	cols := make(map[string]bool)
 	rows, err := r.db.QueryContext(ctx, `PRAGMA table_info(posts)`)
 	if err != nil {
 		return false
@@ -32,11 +50,21 @@ func (r *PostRepo) hasColumn(ctx context.Context, col string) bool {
 		var name, ctype string
 		var notnull, pk int
 		var dflt sql.NullString
-		if scanErr := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); scanErr == nil && name == col {
-			return true
+		if scanErr := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); scanErr != nil {
+			return false
 		}
+		cols[name] = true
 	}
-	return false
+	if err := rows.Err(); err != nil {
+		return false
+	}
+	r.mu.Lock()
+	if curEpoch >= r.epoch {
+		r.epoch = curEpoch
+		r.colCache = cols
+	}
+	r.mu.Unlock()
+	return cols[col]
 }
 
 func (r *PostRepo) selectColsSQL(ctx context.Context) (cols string, hasAuthor, hasMod bool) {

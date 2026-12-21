@@ -72,6 +72,7 @@ type RegisterInput struct {
 // Service implements account registration, authentication, separate user sessions, recovery codes, and GDPR export/deletion.
 type Service struct {
 	repo          domain.AccountsRepository
+	adminSessions domain.SessionRepository
 	rbacSvc       *rbac.Service
 	settings      domain.SettingsRepository
 	vault         *security.Vault
@@ -81,9 +82,13 @@ type Service struct {
 	secureCookies bool
 	enabled       func() bool
 
-	secretOnce sync.Once
-	secret     []byte
-	secretErr  error
+	secretMu sync.RWMutex
+	secret   []byte
+}
+
+// SetAdminSessionRepo attaches the admin session store so bans/password resets revoke admin sessions too.
+func (s *Service) SetAdminSessionRepo(repo domain.SessionRepository) {
+	s.adminSessions = repo
 }
 
 // NewService constructs the accounts Service.
@@ -413,6 +418,9 @@ func (s *Service) ChangePassword(ctx context.Context, w http.ResponseWriter, r *
 	if err := s.repo.DeleteAllUserSessions(ctx, user.ID); err != nil {
 		return nil, err
 	}
+	if s.adminSessions != nil {
+		_ = s.adminSessions.DeleteByUserID(ctx, user.ID)
+	}
 	_ = currentSessionID
 	newSess, err := s.CreateSession(ctx, w, user.ID, sanitizeDeviceLabel(r))
 	if err != nil {
@@ -431,13 +439,13 @@ func (s *Service) ResetWithRecoveryCode(ctx context.Context, r *http.Request, us
 	if ok, _ := s.limiter.Check(r, normUser); !ok {
 		return domain.ErrRateLimited
 	}
+	if err := auth.ValidatePasswordStrength(newPass); err != nil {
+		return err
+	}
 	user, err := s.repo.GetUserByUsernameNoCase(ctx, normUser)
 	if err != nil || user.Status != domain.UserStatusActive {
 		s.limiter.RecordFailure(r, normUser)
 		return ErrInvalidRecoveryCode
-	}
-	if err := auth.ValidatePasswordStrength(newPass); err != nil {
-		return err
 	}
 
 	consumed, err := s.repo.ConsumeRecoveryCode(ctx, user.ID, hashCodeSHA256(normalizeCode(rawCode)))
@@ -455,6 +463,9 @@ func (s *Service) ResetWithRecoveryCode(ctx context.Context, r *http.Request, us
 	}
 	if err := s.repo.DeleteAllUserSessions(ctx, user.ID); err != nil {
 		return err
+	}
+	if s.adminSessions != nil {
+		_ = s.adminSessions.DeleteByUserID(ctx, user.ID)
 	}
 	s.limiter.RecordSuccess(normUser)
 	s.recordAudit(ctx, user.Username, "accounts.recovery_reset", user.Username, "ok", "sessions revoked")
@@ -661,6 +672,9 @@ func (s *Service) UpdateUserStatus(ctx context.Context, actor string, targetUser
 	}
 	if newStatus != domain.UserStatusActive {
 		_ = s.repo.DeleteAllUserSessions(ctx, targetUserID)
+		if s.adminSessions != nil {
+			_ = s.adminSessions.DeleteByUserID(ctx, targetUserID)
+		}
 	}
 	s.recordAudit(ctx, actor, "accounts.status_update", fmt.Sprintf("user:%d", targetUserID), "ok", "status="+newStatus)
 	return nil
@@ -710,29 +724,37 @@ func (s *Service) GetUserByID(ctx context.Context, id int64) (*domain.User, erro
 }
 
 func (s *Service) getSecret(ctx context.Context) ([]byte, error) {
-	s.secretOnce.Do(func() {
-		raw, err := s.settings.Get(ctx, userSessionSecretKey)
-		if err == nil && len(raw) >= 64 {
-			if decoded, decErr := hex.DecodeString(raw); decErr == nil && len(decoded) >= 32 {
-				s.secret = decoded
-				return
-			}
-		} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
-			s.secretErr = err
-			return
+	s.secretMu.RLock()
+	if len(s.secret) >= 32 {
+		sec := s.secret
+		s.secretMu.RUnlock()
+		return sec, nil
+	}
+	s.secretMu.RUnlock()
+
+	s.secretMu.Lock()
+	defer s.secretMu.Unlock()
+	if len(s.secret) >= 32 {
+		return s.secret, nil
+	}
+	raw, err := s.settings.Get(ctx, userSessionSecretKey)
+	if err == nil && len(raw) >= 64 {
+		if decoded, decErr := hex.DecodeString(raw); decErr == nil && len(decoded) >= 32 {
+			s.secret = decoded
+			return s.secret, nil
 		}
-		buf := make([]byte, 32)
-		if _, err := rand.Read(buf); err != nil {
-			s.secretErr = err
-			return
-		}
-		if err := s.settings.Set(ctx, userSessionSecretKey, hex.EncodeToString(buf)); err != nil {
-			s.secretErr = err
-			return
-		}
-		s.secret = buf
-	})
-	return s.secret, s.secretErr
+	} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return nil, err
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return nil, err
+	}
+	if err := s.settings.Set(ctx, userSessionSecretKey, hex.EncodeToString(buf)); err != nil {
+		return nil, err
+	}
+	s.secret = buf
+	return s.secret, nil
 }
 
 func (s *Service) setSessionCookie(w http.ResponseWriter, secret []byte, sess *domain.UserSession) {
@@ -789,11 +811,11 @@ func generateRecoveryBatch(n int) (plain []string, hashed []string, err error) {
 	plain = make([]string, 0, n)
 	hashed = make([]string, 0, n)
 	for i := 0; i < n; i++ {
-		raw, gErr := randomHex(4)
+		raw, gErr := randomHex(8)
 		if gErr != nil {
 			return nil, nil, gErr
 		}
-		code := strings.ToUpper(raw[:4] + "-" + raw[4:8])
+		code := strings.ToUpper(raw[:4] + "-" + raw[4:8] + "-" + raw[8:12] + "-" + raw[12:16])
 		plain = append(plain, code)
 		hashed = append(hashed, hashCodeSHA256(normalizeCode(code)))
 	}

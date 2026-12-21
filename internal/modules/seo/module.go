@@ -86,18 +86,24 @@ func (m *Module) AdminRoutes(r module.Router) {
 		return
 	}
 	seoLimiter := auth.NewRateLimiter(2.0, 20)
-	r.Handle("GET /seo", adm.RequireAuth(http.HandlerFunc(seoAdm.HandlePage)))
-	r.Handle("POST /seo/settings", seoLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(seoAdm.HandleSettingsSave)))))
-	r.Handle("POST /seo/verify", seoLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(seoAdm.HandleVerifySave)))))
-	r.Handle("POST /seo/redirects/save", seoLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(seoAdm.HandleRedirectSave)))))
-	r.Handle("POST /seo/redirects/{id}/delete", seoLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(seoAdm.HandleRedirectDelete)))))
-	r.Handle("GET /seo/redirects/export", adm.RequireAuth(http.HandlerFunc(seoAdm.HandleRedirectsExport)))
-	r.Handle("POST /seo/redirects/import", seoLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(seoAdm.HandleRedirectsImport)))))
-	r.Handle("POST /seo/404/dismiss", seoLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(seoAdm.HandleNotFoundDismiss)))))
-	r.Handle("POST /seo/404/clear", seoLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(seoAdm.HandleNotFoundClear)))))
-	r.Handle("POST /seo/indexnow/ping", seoLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(seoAdm.HandleIndexNowPing)))))
-	r.Handle("POST /seo/cf-purge", seoLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(seoAdm.HandleCFPurge)))))
-	r.Handle("POST /seo/preview", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(seoAdm.HandlePreview))))
+	canRead := func(h http.Handler) http.Handler {
+		return adm.RequireAuth(adm.RequirePermission("seo.read", h))
+	}
+	canWrite := func(h http.Handler) http.Handler {
+		return seoLimiter.Middleware(adm.RequireAuth(adm.RequirePermission("seo.write", adm.RequireCSRF(h))))
+	}
+	r.Handle("GET /seo", canRead(http.HandlerFunc(seoAdm.HandlePage)))
+	r.Handle("POST /seo/settings", canWrite(http.HandlerFunc(seoAdm.HandleSettingsSave)))
+	r.Handle("POST /seo/verify", canWrite(http.HandlerFunc(seoAdm.HandleVerifySave)))
+	r.Handle("POST /seo/redirects/save", canWrite(http.HandlerFunc(seoAdm.HandleRedirectSave)))
+	r.Handle("POST /seo/redirects/{id}/delete", canWrite(http.HandlerFunc(seoAdm.HandleRedirectDelete)))
+	r.Handle("GET /seo/redirects/export", canRead(http.HandlerFunc(seoAdm.HandleRedirectsExport)))
+	r.Handle("POST /seo/redirects/import", canWrite(http.HandlerFunc(seoAdm.HandleRedirectsImport)))
+	r.Handle("POST /seo/404/dismiss", canWrite(http.HandlerFunc(seoAdm.HandleNotFoundDismiss)))
+	r.Handle("POST /seo/404/clear", canWrite(http.HandlerFunc(seoAdm.HandleNotFoundClear)))
+	r.Handle("POST /seo/indexnow/ping", canWrite(http.HandlerFunc(seoAdm.HandleIndexNowPing)))
+	r.Handle("POST /seo/cf-purge", canWrite(http.HandlerFunc(seoAdm.HandleCFPurge)))
+	r.Handle("POST /seo/preview", adm.RequireAuth(adm.RequirePermission("seo.read", adm.RequireCSRF(http.HandlerFunc(seoAdm.HandlePreview)))))
 }
 
 func (m *Module) NavItems() []module.NavItem {

@@ -32,7 +32,7 @@ export default{
     const fb=ctx.buf(new Float32Array(F)),lf=gl.getAttribLocation(prog,"f");if(lf>=0){gl.enableVertexAttribArray(lf);gl.vertexAttribPointer(lf,1,gl.FLOAT,false,0,0);}
     const ib=ctx.buf(new Uint16Array(I),gl.STATIC_DRAW,gl.ELEMENT_ARRAY_BUFFER),wb=ctx.buf(new Uint16Array(W),gl.STATIC_DRAW,gl.ELEMENT_ARRAY_BUFFER);
     gl.bindVertexArray(null);
-    this._r={prog,vao,vb,ob,fb,ib,wb,ic:I.length,wc:W.length,vc:V.length/3,asp:16/9,rx:.15,ry:0,z:2.9,ph:0};
+    this._r={prog,vao,vb,ob,fb,ib,wb,u:ctx.ul(gl,prog,["uM","uPh","uMp","uC","uA","uW"]),ic:I.length,wc:W.length,vc:V.length/3,asp:16/9,rx:.15,ry:0,z:2.9,ph:0};
   },
   resize(w,h){if(this._r)this._r.asp=Math.max(.2,w/Math.max(1,h));},
   update(t,_d,i,st){
@@ -44,21 +44,17 @@ export default{
   },
   render(gl,st,ctx){
     const r=this._r;if(!gl||!r)return;
-    const mvp=ctx.mat4.mul(ctx.mat4.persp(.9,r.asp,.1,20),ctx.mat4.rotXY(r.rx,r.ry,r.z));
-    gl.enable(gl.DEPTH_TEST);gl.useProgram(r.prog);gl.bindVertexArray(r.vao);
-    gl.uniformMatrix4fv(gl.getUniformLocation(r.prog,"uM"),false,mvp);
-    gl.uniform1f(gl.getUniformLocation(r.prog,"uPh"),r.ph);
-    gl.uniform1f(gl.getUniformLocation(r.prog,"uMp"),st.morph);
-    gl.uniform3fv(gl.getUniformLocation(r.prog,"uC"),new Float32Array(ctx.palette.stops.flat()));
-    const rm=st.renderMode,uA=gl.getUniformLocation(r.prog,"uA"),uW=gl.getUniformLocation(r.prog,"uW");
-    if(rm==="surface"||rm==="surface+wireframe"){gl.uniform1f(uA,st.opacity*.48);gl.uniform1i(uW,0);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,r.ib);gl.drawElements(gl.TRIANGLES,r.ic,gl.UNSIGNED_SHORT,0);}
-    if(rm==="wireframe"||rm==="surface+wireframe"){gl.uniform1f(uA,st.opacity*.88);gl.uniform1i(uW,1);gl.lineWidth(1);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,r.wb);gl.drawElements(gl.LINES,r.wc,gl.UNSIGNED_SHORT,0);}
-    if(rm==="points"){gl.uniform1f(uA,st.opacity);gl.uniform1i(uW,1);gl.drawArrays(gl.POINTS,0,r.vc);}
-    gl.bindVertexArray(null);
+    const u=r.u,mvp=ctx.mat4.mvp(.9,r.asp,.1,20,r.rx,r.ry,r.z),rm=st.renderMode;
+    gl.enable(gl.DEPTH_TEST);gl.depthMask(false);gl.useProgram(r.prog);gl.bindVertexArray(r.vao);
+    gl.uniformMatrix4fv(u.uM,false,mvp);gl.uniform1f(u.uPh,r.ph);gl.uniform1f(u.uMp,st.morph);gl.uniform3fv(u.uC,ctx.palBuf);
+    if(rm==="surface"||rm==="surface+wireframe"){gl.uniform1f(u.uA,st.opacity*.48);gl.uniform1i(u.uW,0);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,r.ib);gl.drawElements(gl.TRIANGLES,r.ic,gl.UNSIGNED_SHORT,0);}
+    if(rm==="wireframe"||rm==="surface+wireframe"){gl.uniform1f(u.uA,st.opacity*.88);gl.uniform1i(u.uW,1);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,r.wb);gl.drawElements(gl.LINES,r.wc,gl.UNSIGNED_SHORT,0);}
+    if(rm==="points"){gl.uniform1f(u.uA,st.opacity);gl.uniform1i(u.uW,1);gl.drawArrays(gl.POINTS,0,r.vc);}
+    gl.depthMask(true);gl.bindVertexArray(null);
   },
-  render2D(c,w,h,t,i,st,ctx){
-    const col=ctx.palette.stops[2].map(v=>Math.round(v*255)),{fx,fy}={fx:3,fy:2,...st.params};
-    c.strokeStyle=`rgba(${col[0]},${col[1]},${col[2]},.55)`;c.lineWidth=1.3;c.beginPath();
+  render2D(c,w,h,t,_i,st,ctx){
+    const s=ctx.palette.stops[2],{fx,fy}={fx:3,fy:2,...st.params};
+    c.strokeStyle=`rgba(${(s[0]*255)|0},${(s[1]*255)|0},${(s[2]*255)|0},.55)`;c.lineWidth=1.3;c.beginPath();
     for(let j=0;j<=240;j++){const a=j/240*Math.PI*2;const x=w*.5+Math.sin(fx*a+t*.3)*(w*.26),y=h*.5+Math.sin(fy*a+t*.18)*(h*.24);j?c.lineTo(x,y):c.moveTo(x,y);}
     c.stroke();
   },

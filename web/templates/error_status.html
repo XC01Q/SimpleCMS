@@ -1,14 +1,14 @@
 {{define "content"}}
 <section class="window" style="max-width:720px; margin:2rem auto;">
-  <div class="win-titlebar">
-    <span class="win-title mono">{{T .Lang "err.title_prefix" "code" .ErrorStatusCode}}</span>
-    <div class="win-controls" aria-hidden="true">
+  <div class="window-header">
+    <span class="window-title mono">{{T .Lang "err.title_prefix" "code" .ErrorStatusCode}}</span>
+    <div class="window-controls" aria-hidden="true">
       <span class="win-btn min"></span>
       <span class="win-btn max"></span>
       <span class="win-btn close"></span>
     </div>
   </div>
-  <div class="win-body" style="padding:1.5rem;">
+  <div class="window-body" style="padding:1.5rem;">
     <p class="kv-key mono" style="margin:0 0 0.5rem 0;">{{T .Lang "err.status_label" "code" .ErrorStatusCode}}</p>
     <h1 style="margin-top:0;">{{.ErrorHeading}}</h1>
     <p style="color:var(--text-muted); margin-bottom:1.25rem;">{{.ErrorMessage}}</p>

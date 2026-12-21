@@ -71,9 +71,9 @@ func (m *Module) AdminRoutes(r module.Router) {
 	if adm == nil {
 		return
 	}
-	r.Handle("GET /posts", adm.RequireAuth(http.HandlerFunc(adm.HandlePosts)))
-	r.Handle("POST /posts/save", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandlePostSave))))
-	r.Handle("POST /posts/{id}/delete", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandlePostDelete))))
+	r.Handle("GET /posts", adm.RequireAuth(adm.RequirePermission("datalogs.read", http.HandlerFunc(adm.HandlePosts))))
+	r.Handle("POST /posts/save", adm.RequireAuth(adm.RequirePermission("datalogs.write", adm.RequireCSRF(http.HandlerFunc(adm.HandlePostSave)))))
+	r.Handle("POST /posts/{id}/delete", adm.RequireAuth(adm.RequirePermission("datalogs.write", adm.RequireCSRF(http.HandlerFunc(adm.HandlePostDelete)))))
 }
 
 func (m *Module) NavItems() []module.NavItem {

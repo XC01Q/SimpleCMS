@@ -1,9 +1,10 @@
 openapi: 3.1.0
 info:
   title: SimpleCMS API
-  version: 0.1.0
+  version: 1.0.0
   description: >
-    Telemetry, interactive CLI, SSE event streams, and Prometheus metrics endpoints for SimpleCMS.
+    Telemetry, interactive CLI, SSE event streams, SEO feeds, community actions,
+    and Prometheus metrics endpoints for SimpleCMS.
 servers:
   - url: http://localhost:8080
     description: Local development server
@@ -78,6 +79,26 @@ paths:
                 type: string
         "404":
           description: Public telemetry module disabled
+        "429":
+          description: Too many concurrent SSE streams
+
+  /api/sse/bg-events:
+    get:
+      summary: Background visual feedback event stream (SSE)
+      operationId: streamBackgroundEvents
+      responses:
+        "200":
+          description: Server-Sent Events stream emitting non-PII visual cue triggers
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "204":
+          description: Background event effects disabled
+        "404":
+          description: Background module disabled
+        "429":
+          description: Too many concurrent SSE streams
 
   /_sysadmin/sse/logs:
     get:
@@ -108,10 +129,20 @@ paths:
             text/plain:
               schema:
                 type: string
-        "401":
-          description: Missing or invalid Bearer token
         "404":
-          description: Disabled because SIMPLECMS_METRICS_TOKEN is empty
+          description: Disabled because SIMPLECMS_METRICS_TOKEN is empty, or missing/invalid Bearer token
+
+  /rss.xml:
+    get:
+      summary: RSS 2.0 datalog feed
+      operationId: getRSSFeed
+      responses:
+        "200":
+          description: RSS 2.0 XML feed
+          content:
+            application/rss+xml:
+              schema:
+                type: string
 
   /atom.xml:
     get:
@@ -122,6 +153,30 @@ paths:
           description: Atom 1.0 XML feed
           content:
             application/atom+xml:
+              schema:
+                type: string
+
+  /sitemap.xml:
+    get:
+      summary: XML sitemap or sitemap index
+      operationId: getSitemap
+      responses:
+        "200":
+          description: XML sitemap document
+          content:
+            application/xml:
+              schema:
+                type: string
+
+  /robots.txt:
+    get:
+      summary: Crawler directives
+      operationId: getRobotsTxt
+      responses:
+        "200":
+          description: Plain-text robots.txt directives
+          content:
+            text/plain:
               schema:
                 type: string
 
@@ -137,7 +192,7 @@ paths:
             type: string
       responses:
         "200":
-          description: 1200x630 PNG image with immutable cache and ETag
+          description: 1200x630 PNG image with cache headers and ETag
           content:
             image/png:
               schema:
@@ -176,6 +231,214 @@ paths:
         "404":
           description: Disabled in SEO settings
 
+  /comments:
+    get:
+      summary: Fetch comment thread partial or guest comment form
+      operationId: listComments
+      parameters:
+        - name: target_type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [post, project]
+        - name: target_id
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [newest, oldest, popular]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: HTML fragment containing rendered comment thread
+          content:
+            text/html:
+              schema:
+                type: string
+        "404":
+          description: Comments module disabled or invalid target
+    post:
+      summary: Create a comment or reply (CSRF required)
+      operationId: createComment
+      security:
+        - UserSessionCookie: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [target_type, target_id, body_md]
+              properties:
+                target_type:
+                  type: string
+                  enum: [post, project]
+                target_id:
+                  type: integer
+                parent_id:
+                  type: integer
+                guest_name:
+                  type: string
+                body_md:
+                  type: string
+                cf-turnstile-response:
+                  type: string
+      responses:
+        "200":
+          description: Updated comment thread fragment (HTMX)
+        "303":
+          description: Redirect back to content listing
+        "400":
+          description: Validation error
+        "403":
+          description: CSRF or policy check failed
+        "404":
+          description: Comments module disabled or target not found
+        "429":
+          description: Rate limit exceeded
+
+  /comments/sse:
+    get:
+      summary: Live comment event stream for a target entry (SSE)
+      operationId: streamComments
+      parameters:
+        - name: target_type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [post, project]
+        - name: target_id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Server-Sent Events stream emitting `event: comment` JSON frames
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "404":
+          description: Comments module disabled or invalid target
+        "429":
+          description: Too many concurrent SSE streams
+
+  /reactions/toggle:
+    post:
+      summary: Toggle a user reaction on a post, project, or comment
+      operationId: toggleReaction
+      security:
+        - UserSessionCookie: []
+      responses:
+        "200":
+          description: Updated reaction bar fragment
+        "401":
+          description: Authentication required
+        "403":
+          description: CSRF or validation failed
+        "404":
+          description: Reactions module disabled
+
+  /bookmarks/toggle:
+    post:
+      summary: Toggle bookmark on a post or project
+      operationId: toggleBookmark
+      security:
+        - UserSessionCookie: []
+      responses:
+        "200":
+          description: Updated bookmark button fragment
+        "401":
+          description: Authentication required
+        "404":
+          description: Reactions module disabled
+
+  /subscriptions/toggle:
+    post:
+      summary: Toggle subscription to a post or author
+      operationId: toggleSubscription
+      security:
+        - UserSessionCookie: []
+      responses:
+        "200":
+          description: Updated subscription button fragment
+        "401":
+          description: Authentication required
+        "404":
+          description: Reactions module disabled
+
+  /me/notifications/sse:
+    get:
+      summary: Real-time user notification badge stream (SSE)
+      operationId: streamUserNotifications
+      security:
+        - UserSessionCookie: []
+      responses:
+        "200":
+          description: Server-Sent Events stream emitting `event: notification` JSON frames
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "401":
+          description: Authentication required
+        "404":
+          description: Notifications module disabled
+        "429":
+          description: Too many concurrent SSE streams
+
+  /me/background:
+    post:
+      summary: Save authenticated user's personal background engine preferences
+      operationId: saveUserBackgroundPref
+      security:
+        - UserSessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mode:
+                  type: string
+                  enum: [scene, rotate, static, off]
+                scene:
+                  type: string
+                preset:
+                  type: string
+                seed:
+                  type: string
+      responses:
+        "200":
+          description: Saved preference response
+        "400":
+          description: Invalid request body
+        "401":
+          description: Authentication required
+        "404":
+          description: Background module disabled
+        "422":
+          description: Invalid scene slug
+
 components:
   securitySchemes:
     BearerMetricsToken:
@@ -185,6 +448,10 @@ components:
       type: apiKey
       in: cookie
       name: simplecms_session
+    UserSessionCookie:
+      type: apiKey
+      in: cookie
+      name: simplecms_user_session
 
   schemas:
     HealthResponse:
@@ -204,5 +471,13 @@ components:
         theme:
           type: string
           enum: [gnome-dark, blueprint-cyan, gits-phosphor, dedsec-crimson, night-city]
+        background:
+          type: string
+          enum: [scene, rotate, static, off]
+        bg_scene:
+          type: string
+        lang:
+          type: string
+          enum: [en, ru, fr, es, de, uk, ja]
         navigate:
           type: string

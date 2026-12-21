@@ -16,7 +16,8 @@
   {{if .PageDescription}}<meta name="description" content="{{.PageDescription}}">{{end}}
   {{if .CanonicalURL}}<link rel="canonical" href="{{.CanonicalURL}}">{{end}}
   {{if .RobotsMeta}}<meta name="robots" content="{{.RobotsMeta}}">{{end}}
-  <meta name="theme-color" content="{{if .ThemeColor}}{{.ThemeColor}}{{else}}#1e1e20{{end}}">
+  <meta name="theme-color" content="{{if .ThemeColor}}{{.ThemeColor}}{{else}}#161618{{end}}">
+  <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false}'>
   {{if .ShowGenerator}}<meta name="generator" content="SimpleCMS">{{end}}
   {{if .VerifyGoogle}}<meta name="google-site-verification" content="{{.VerifyGoogle}}">{{end}}
   {{if .VerifyBing}}<meta name="msvalidate.01" content="{{.VerifyBing}}">{{end}}
@@ -90,6 +91,7 @@
   <div class="scanline-overlay" aria-hidden="true"></div>
 
   <div class="app-shell">
+    <a class="skip-link mono" href="#main-content">{{T .Lang "nav.skip_content"}}</a>
     {{if not .IsSetupPage}}
     <header class="hud-bar">
       <div class="hud-brand mono">
@@ -110,7 +112,7 @@
         <a class="nav-pill {{if eq .ActiveNav "account"}}active{{end}}" href="/me">{{T .Lang "nav.account"}}</a>
         {{if .ModNotifications}}
         {{$unread := unreadNotifCount .CurrentUser}}
-        <a class="nav-pill notif-bell {{if gt $unread 0}}has-unread{{end}}" href="/me/notifications" data-notif-sse="/me/notifications/sse" aria-label="{{T .Lang "notif.page_title"}}">🔔 <span class="notif-count" data-notif-count>{{$unread}}</span></a>
+        <a class="nav-pill notif-bell {{if gt $unread 0}}has-unread{{end}}" href="/me/notifications"{{if .UserCSRFToken}} data-notif-sse="/me/notifications/sse"{{end}} aria-label="{{T .Lang "notif.page_title"}}"><span aria-hidden="true">🔔</span> <span class="notif-count" data-notif-count>{{$unread}}</span></a>
         {{end}}
         {{else}}
         <a class="nav-pill {{if eq .ActiveNav "account"}}active{{end}}" href="/login">{{T .Lang "nav.login"}}</a>
@@ -145,7 +147,7 @@
     </header>
     {{end}}
 
-    <main>
+    <main id="main-content">
       {{template "content" .}}
     </main>
 

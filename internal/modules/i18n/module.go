@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"net/http"
 
+	"github.com/simplecms/simplecms/internal/auth"
 	"github.com/simplecms/simplecms/internal/handler"
 	i18npkg "github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/module"
@@ -58,8 +59,9 @@ func (m *Module) Routes(r module.Router) {
 	if pub == nil {
 		return
 	}
-	r.HandleFunc("GET /lang/{code}", pub.HandleLangSwitch)
-	r.HandleFunc("POST /lang/{code}", pub.HandleLangSwitch)
+	langLimiter := auth.NewRateLimiter(1.0, 20)
+	r.Handle("GET /lang/{code}", http.HandlerFunc(pub.HandleLangSwitch))
+	r.Handle("POST /lang/{code}", langLimiter.Middleware(http.HandlerFunc(pub.HandleLangSwitch)))
 
 	guardOptional := func(optMod string, next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, req *http.Request) {

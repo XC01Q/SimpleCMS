@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/accounts"
@@ -45,7 +46,12 @@ type Server struct {
 	logger    *slog.Logger
 	mux       *http.ServeMux
 	httpSrv   *http.Server
-	startedAt time.Time
+	startedAt    time.Time
+	workerMu     sync.Mutex
+	shuttingDown bool
+	bgWG         sync.WaitGroup
+	cfPurgeSem   chan struct{}
+	workerStop   context.CancelFunc
 
 	settingsRepo  domain.SettingsRepository
 	userRepo      domain.UserRepository
@@ -115,8 +121,9 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		db:        db,
 		bus:       bus,
 		logger:    logger,
-		mux:       http.NewServeMux(),
-		startedAt: time.Now().UTC(),
+		mux:        http.NewServeMux(),
+		startedAt:  time.Now().UTC(),
+		cfPurgeSem: make(chan struct{}, 4),
 	}
 
 	renderer, err := handler.NewTemplateRenderer()
@@ -160,7 +167,7 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		s.vault = vault
 
 		siteDomain, _ := settingsRepo.Get(context.Background(), "site_domain")
-		s.redirectSvc = seo.NewRedirectService(context.Background(), redirectRepo, siteDomain)
+		s.redirectSvc = seo.NewRedirectService(context.Background(), redirectRepo, fallbackBaseURL(siteDomain, cfg.BaseURL))
 		s.indexNowSvc = seo.NewIndexNowService(settingsRepo, s.indexNowRepo, siteDomain)
 		s.notFoundTrack = seo.NewNotFoundTracker(s.notFoundRepo)
 		s.ogGen = seo.NewOGGenerator()
@@ -207,6 +214,7 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		s.accountsSvc = accounts.NewService(s.accountsRepo, s.rbacSvc, settingsRepo, vault, s.auditRepo, bus, nil, cfg.SecureCookies, func() bool {
 			return s.registry != nil && s.registry.IsEnabled("accounts")
 		})
+		s.accountsSvc.SetAdminSessionRepo(sessionRepo)
 		s.setupSvc = cms.NewSetupService(context.Background(), settingsRepo, userRepo)
 		s.setupSvc.SetOnComplete(func(setupCtx context.Context) {
 			s.syncRBACPermissions(setupCtx)
@@ -239,6 +247,7 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 				return s.registry != nil && s.registry.IsEnabled("moderation")
 			},
 		)
+		s.moderationSvc.SetAdminSessionRepo(sessionRepo)
 		s.commentsRepo = sqlite.NewCommentsRepo(db)
 		s.commentsSvc = comments.NewService(
 			s.commentsRepo,
@@ -443,6 +452,8 @@ func (s *Server) registerRoutes() {
 	)
 	adminH.SetAdminPath(adminPath)
 	adminH.SetAuthorizer(s.rbacSvc)
+	adminH.SetAuditRepo(s.auditRepo)
+	adminH.SetBaseURL(s.cfg.BaseURL)
 	s.adminH = adminH
 
 	s.rbacAdminH = handler.NewRBACAdminHandler(s.renderer, s.settingsRepo, s.rbacSvc)
@@ -473,12 +484,7 @@ func (s *Server) registerRoutes() {
 				s.indexNowSvc.Enqueue(postURL)
 			}
 			if s.cfHandler != nil && s.cfHandler.IsTokenConnected(ctx) && (s.registry == nil || s.registry.IsEnabled("cloudflare")) {
-				baseCtx := context.WithoutCancel(ctx)
-				go func(targets []string) {
-					pCtx, cancel := context.WithTimeout(baseCtx, 5*time.Second)
-					defer cancel()
-					_ = s.cfHandler.PurgeURLs(pCtx, targets)
-				}([]string{postURL, base + "/", base + "/datalogs", base + "/sitemap.xml", base + "/rss.xml", base + "/atom.xml"})
+				s.enqueueCFPurge(ctx, []string{postURL, base + "/", base + "/datalogs", base + "/sitemap.xml", base + "/rss.xml", base + "/atom.xml"})
 			}
 		})
 		s.moderationAdmH = handler.NewModerationAdminHandler(s.renderer, s.settingsRepo, s.moderationSvc)
@@ -536,6 +542,7 @@ func (s *Server) registerRoutes() {
 		s.turnstileSvc,
 	)
 	s.cfHandler.SetAdminPath(adminPath)
+	s.cfHandler.SetAuthorizer(s.rbacSvc)
 
 	// SEO Control Center
 	adminH.SetSEO(s.indexNowSvc, func(ctx context.Context, urls []string) {
@@ -545,14 +552,7 @@ func (s *Server) registerRoutes() {
 		if s.cfHandler == nil || !s.cfHandler.IsTokenConnected(ctx) {
 			return
 		}
-		baseCtx := context.WithoutCancel(ctx)
-		go func(targetURLs []string) {
-			pCtx, cancel := context.WithTimeout(baseCtx, 5*time.Second)
-			defer cancel()
-			if err := s.cfHandler.PurgeURLs(pCtx, targetURLs); err != nil {
-				s.logger.Debug("cloudflare auto cache purge skipped/failed", "error", err)
-			}
-		}(append([]string(nil), urls...))
+		s.enqueueCFPurge(ctx, append([]string(nil), urls...))
 	})
 
 	s.seoAdminH = handler.NewSEOAdminHandler(
@@ -586,15 +586,90 @@ func (s *Server) StartBackgroundWorkers(ctx context.Context) error {
 			}
 		}
 	}
+	s.workerMu.Lock()
+	if s.workerStop != nil {
+		s.workerMu.Unlock()
+		return nil
+	}
+	// Decouple workerCtx from SIGTERM so workers finish draining HTTP requests before stopping.
+	workerCtx, workerCancel := context.WithCancel(context.WithoutCancel(ctx))
+	s.workerStop = workerCancel
+	s.shuttingDown = false
+	s.workerMu.Unlock()
+
 	if s.collector != nil {
-		s.collector.StartPublisher(ctx, 5*time.Second)
+		s.workerMu.Lock()
+		if !s.shuttingDown {
+			s.bgWG.Add(1)
+			go func() {
+				defer s.bgWG.Done()
+				s.collector.RunPublisher(workerCtx, 5*time.Second)
+			}()
+		}
+		s.workerMu.Unlock()
 	}
 	if s.registry != nil {
-		if err := s.registry.StartJobs(ctx); err != nil {
+		if err := s.registry.StartJobs(workerCtx); err != nil {
+			s.StopBackgroundWorkers()
 			return err
 		}
 	}
 	return nil
+}
+
+// StopBackgroundWorkers cancels background workers and waits for all tracked goroutines to exit.
+func (s *Server) StopBackgroundWorkers() {
+	s.workerMu.Lock()
+	s.shuttingDown = true
+	stop := s.workerStop
+	s.workerStop = nil
+	s.workerMu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	if s.registry != nil {
+		s.registry.StopJobs()
+	}
+	s.bgWG.Wait()
+}
+
+func fallbackBaseURL(siteDomain, cfgBase string) string {
+	d := strings.TrimRight(strings.TrimSpace(siteDomain), "/")
+	if d != "" {
+		return d
+	}
+	return strings.TrimRight(strings.TrimSpace(cfgBase), "/")
+}
+
+func (s *Server) enqueueCFPurge(ctx context.Context, targets []string) {
+	if s.cfHandler == nil || len(targets) == 0 {
+		return
+	}
+	select {
+	case s.cfPurgeSem <- struct{}{}:
+	default:
+		s.logger.Debug("cloudflare auto cache purge skipped: concurrency limit reached")
+		return
+	}
+	s.workerMu.Lock()
+	if s.shuttingDown {
+		s.workerMu.Unlock()
+		<-s.cfPurgeSem
+		return
+	}
+	s.bgWG.Add(1)
+	s.workerMu.Unlock()
+
+	baseCtx := context.WithoutCancel(ctx)
+	go func(targetURLs []string) {
+		defer s.bgWG.Done()
+		defer func() { <-s.cfPurgeSem }()
+		pCtx, cancel := context.WithTimeout(baseCtx, 5*time.Second)
+		defer cancel()
+		if err := s.cfHandler.PurgeURLs(pCtx, targetURLs); err != nil {
+			s.logger.Debug("cloudflare auto cache purge skipped/failed", "error", err)
+		}
+	}(targets)
 }
 
 type healthResponse struct {
@@ -625,9 +700,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 // Run starts the HTTP server and blocks until ctx is cancelled, then performs graceful shutdown.
 func (s *Server) Run(ctx context.Context) error {
-	if s.registry != nil {
-		defer s.registry.StopJobs()
-	}
 	errCh := make(chan error, 1)
 	go func() {
 		s.logger.Info("http server listening", "addr", s.cfg.Addr)
@@ -637,16 +709,22 @@ func (s *Server) Run(ctx context.Context) error {
 		close(errCh)
 	}()
 
+	var runErr error
 	select {
 	case err := <-errCh:
-		return err
+		runErr = err
 	case <-ctx.Done():
 		s.logger.Info("shutting down http server")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := s.httpSrv.Shutdown(shutdownCtx); err != nil {
-			return err
+			runErr = err
 		}
-		return <-errCh
+		if err := <-errCh; err != nil && runErr == nil {
+			runErr = err
+		}
 	}
+	// Drain background workers only after HTTP handlers stop accepting/serving requests.
+	s.StopBackgroundWorkers()
+	return runErr
 }

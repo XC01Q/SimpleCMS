@@ -22,6 +22,9 @@
     item.className = "sc-toast";
     item.textContent = msg;
     toastStack.appendChild(item);
+    while (toastStack.children.length > 4) {
+      toastStack.removeChild(toastStack.firstChild);
+    }
     setTimeout(function () {
       if (item.parentNode) item.parentNode.removeChild(item);
     }, 2200);
@@ -84,6 +87,7 @@
     var dec = match[1].indexOf(".") >= 0 ? 1 : 0;
     var startTs = performance.now();
     var dur = 320;
+    if (el._scRaf) cancelAnimationFrame(el._scRaf);
     function step(now) {
       var t = Math.min(1, (now - startTs) / dur);
       var val = prev + (end - prev) * t;
@@ -91,14 +95,15 @@
       el.textContent = val.toFixed(dec) + suffix;
       el._scUpdating = false;
       if (t < 1 && animOn()) {
-        requestAnimationFrame(step);
+        el._scRaf = requestAnimationFrame(step);
       } else {
+        el._scRaf = 0;
         el._scUpdating = true;
         el.textContent = targetText;
         el._scUpdating = false;
       }
     }
-    requestAnimationFrame(step);
+    el._scRaf = requestAnimationFrame(step);
   }
 
   function initTopologyForce() {
@@ -120,29 +125,47 @@
     if (nodes.length === 0) return;
 
     var lastTick = 0;
+    var topoRaf = 0;
+    var inView = true;
+    function canRun() {
+      return svg.isConnected && inView && !document.hidden && animOn();
+    }
+    function schedule() {
+      if (!topoRaf && canRun()) topoRaf = requestAnimationFrame(tick);
+    }
     function tick(now) {
-      if (!document.hidden && animOn()) {
-        if (now - lastTick >= 33) { // ~30 FPS cap
-          lastTick = now;
-          var t = now * 0.0012;
-          for (var j = 0; j < nodes.length; j++) {
-            var n = nodes[j];
-            var x = n.bx + Math.sin(t + n.phase) * 4.5;
-            var y = n.by + Math.cos(t * 1.15 + n.phase) * 3.5;
-            n.c.setAttribute("cx", x.toFixed(1));
-            n.c.setAttribute("cy", y.toFixed(1));
-            n.line.setAttribute("x2", x.toFixed(1));
-            n.line.setAttribute("y2", y.toFixed(1));
-            if (n.lbl) {
-              n.lbl.setAttribute("x", x.toFixed(1));
-              n.lbl.setAttribute("y", (y + 20).toFixed(1));
-            }
+      topoRaf = 0;
+      if (!canRun()) return;
+      if (now - lastTick >= 33) {
+        lastTick = now;
+        var t = now * 0.0012;
+        for (var j = 0; j < nodes.length; j++) {
+          var n = nodes[j];
+          var x = n.bx + Math.sin(t + n.phase) * 4.5;
+          var y = n.by + Math.cos(t * 1.15 + n.phase) * 3.5;
+          n.c.setAttribute("cx", x.toFixed(1));
+          n.c.setAttribute("cy", y.toFixed(1));
+          n.line.setAttribute("x2", x.toFixed(1));
+          n.line.setAttribute("y2", y.toFixed(1));
+          if (n.lbl) {
+            n.lbl.setAttribute("x", x.toFixed(1));
+            n.lbl.setAttribute("y", (y + 20).toFixed(1));
           }
         }
       }
-      requestAnimationFrame(tick);
+      topoRaf = requestAnimationFrame(tick);
     }
-    requestAnimationFrame(tick);
+    document.addEventListener("visibilitychange", schedule);
+    var animBtn = document.getElementById("anim-toggle");
+    if (animBtn) animBtn.addEventListener("click", function () { setTimeout(schedule, 0); });
+    if (typeof IntersectionObserver !== "undefined") {
+      var io = new IntersectionObserver(function (es) {
+        inView = !es.length || es[0].isIntersecting;
+        schedule();
+      });
+      io.observe(svg);
+    }
+    schedule();
   }
 
   document.addEventListener("DOMContentLoaded", function () {
@@ -180,13 +203,18 @@
 
     // Theme glitch & toast on theme selector change
     var sel = document.getElementById("theme-switcher");
+    var glitchTimer = 0;
     if (sel) {
       sel.addEventListener("change", function () {
         if (animOn() && !isAdmin()) {
           document.body.classList.remove("sc-theme-glitch");
-          void document.body.offsetWidth;
-          document.body.classList.add("sc-theme-glitch");
-          setTimeout(function () { document.body.classList.remove("sc-theme-glitch"); }, 240);
+          if (glitchTimer) clearTimeout(glitchTimer);
+          requestAnimationFrame(function () {
+            requestAnimationFrame(function () {
+              document.body.classList.add("sc-theme-glitch");
+              glitchTimer = setTimeout(function () { document.body.classList.remove("sc-theme-glitch"); }, 240);
+            });
+          });
         }
         showToast(tr("js.theme_toast", "Theme: {name}").replace("{name}", sel.value));
       });

@@ -9,26 +9,31 @@ import /etc/caddy/deploy/cloudflare-ips.caddy
 	}
 
 	handle @cf_only {
-		encode zstd gzip
 		header -Server
 		header -X-Powered-By
+		header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 
 		@sse {
-			path /api/sse/* {$SIMPLECMS_ADMIN_PATH:/_sysadmin}/sse/*
+			path /api/sse/* /comments/sse /me/notifications/sse {$SIMPLECMS_ADMIN_PATH:/_sysadmin}/sse/*
 		}
-		reverse_proxy @sse simplecms:8080 {
-			flush_interval -1
-			header_up CF-Connecting-IP {http.request.header.CF-Connecting-IP}
-			header_up CF-Ray {http.request.header.CF-Ray}
-			header_up CF-IPCountry {http.request.header.CF-IPCountry}
-			header_up X-Origin-Auth "{$SIMPLECMS_ORIGIN_AUTH_TOKEN}"
+		handle @sse {
+			reverse_proxy simplecms:8080 {
+				flush_interval -1
+				header_up CF-Connecting-IP {http.request.header.CF-Connecting-IP}
+				header_up CF-Ray {http.request.header.CF-Ray}
+				header_up CF-IPCountry {http.request.header.CF-IPCountry}
+				header_up X-Origin-Auth "{$SIMPLECMS_ORIGIN_AUTH_TOKEN}"
+			}
 		}
 
-		reverse_proxy simplecms:8080 {
-			header_up CF-Connecting-IP {http.request.header.CF-Connecting-IP}
-			header_up CF-Ray {http.request.header.CF-Ray}
-			header_up CF-IPCountry {http.request.header.CF-IPCountry}
-			header_up X-Origin-Auth "{$SIMPLECMS_ORIGIN_AUTH_TOKEN}"
+		handle {
+			encode zstd gzip
+			reverse_proxy simplecms:8080 {
+				header_up CF-Connecting-IP {http.request.header.CF-Connecting-IP}
+				header_up CF-Ray {http.request.header.CF-Ray}
+				header_up CF-IPCountry {http.request.header.CF-IPCountry}
+				header_up X-Origin-Auth "{$SIMPLECMS_ORIGIN_AUTH_TOKEN}"
+			}
 		}
 	}
 

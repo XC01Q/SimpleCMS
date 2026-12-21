@@ -1,15 +1,20 @@
 {$SIMPLECMS_DOMAIN:localhost} {
-	encode zstd gzip
 	header -Server
 	header -X-Powered-By
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 
-	# Disable response buffering for Server-Sent Events (SSE)
+	# Disable response buffering and compression for Server-Sent Events (SSE)
 	@sse {
-		path /api/sse/* {$SIMPLECMS_ADMIN_PATH:/_sysadmin}/sse/*
+		path /api/sse/* /comments/sse /me/notifications/sse {$SIMPLECMS_ADMIN_PATH:/_sysadmin}/sse/*
 	}
-	reverse_proxy @sse simplecms:8080 {
-		flush_interval -1
+	handle @sse {
+		reverse_proxy simplecms:8080 {
+			flush_interval -1
+		}
 	}
 
-	reverse_proxy simplecms:8080
+	handle {
+		encode zstd gzip
+		reverse_proxy simplecms:8080
+	}
 }

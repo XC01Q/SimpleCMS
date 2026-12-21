@@ -2,13 +2,7 @@
   'use strict';
 
   function getStr(key, fallback) {
-    try {
-      const el = document.getElementById('i18n-data');
-      if (el) {
-        const dict = JSON.parse(el.textContent || '{}');
-        if (dict[key]) return dict[key];
-      }
-    } catch (_) {}
+    if (window.SimpleCMSI18n && window.SimpleCMSI18n[key]) return window.SimpleCMSI18n[key];
     return fallback || key;
   }
 
@@ -80,24 +74,44 @@
   }
 
   let commentsSource = null;
+  let currentCommentsUrl = '';
+  let currentCommentsReload = '';
+  let currentCommentsId = '';
   function wireCommentsSSE() {
     const sec = document.querySelector('[data-comments-sse]');
+    const url = sec ? (sec.dataset.commentsSse || '') : '';
+    const reloadUrl = sec ? (sec.dataset.commentsReload || '') : '';
+    if (!sec || !url || !reloadUrl || typeof EventSource === 'undefined') {
+      if (commentsSource) {
+        commentsSource.close();
+        commentsSource = null;
+        currentCommentsUrl = '';
+      }
+      return;
+    }
+    currentCommentsReload = reloadUrl;
+    currentCommentsId = sec.id;
+    if (commentsSource && currentCommentsUrl === url) {
+      return;
+    }
     if (commentsSource) {
       commentsSource.close();
       commentsSource = null;
     }
-    if (!sec || typeof EventSource === 'undefined') return;
-    const url = sec.dataset.commentsSse;
-    const reloadUrl = sec.dataset.commentsReload;
-    if (!url || !reloadUrl) return;
     try {
+      currentCommentsUrl = url;
       commentsSource = new EventSource(url);
       commentsSource.addEventListener('comment', () => {
-        if (window.htmx && document.getElementById(sec.id)) {
-          window.htmx.ajax('GET', reloadUrl, { target: '#' + sec.id, swap: 'outerHTML' });
+        if (window.htmx && currentCommentsId && document.getElementById(currentCommentsId)) {
+          window.htmx.ajax('GET', currentCommentsReload, { target: '#' + currentCommentsId, swap: 'outerHTML' });
         }
       });
     } catch (_) {}
+  }
+
+  function closeAllSSE() {
+    if (notifSource) { notifSource.close(); notifSource = null; }
+    if (commentsSource) { commentsSource.close(); commentsSource = null; currentCommentsUrl = ''; }
   }
 
   function init() {
@@ -107,6 +121,7 @@
   }
 
   document.addEventListener('DOMContentLoaded', init);
+  window.addEventListener('pagehide', closeAllSSE);
   document.addEventListener('htmx:afterSwap', (ev) => {
     wireCommentControls(ev.detail && ev.detail.target ? ev.detail.target : document);
     wireCommentsSSE();

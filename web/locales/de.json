@@ -801,6 +801,7 @@
   "nav.health": "Status",
   "nav.login": "ANMELDEN",
   "nav.node": "[KNOTEN]",
+  "nav.skip_content": "Zum Hauptinhalt springen",
   "nav.rss": "RSS",
   "nav.sitemap": "Sitemap",
   "notif.and_more.few": "und {count} weitere",

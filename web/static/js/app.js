@@ -1,11 +1,21 @@
 (function () {
   var allowedThemes = ["gnome-dark", "blueprint-cyan", "gits-phosphor", "dedsec-crimson", "night-city"];
 
+  var themeColors = {
+    "gnome-dark": "#161618",
+    "blueprint-cyan": "#060d18",
+    "gits-phosphor": "#070b0a",
+    "dedsec-crimson": "#09090b",
+    "night-city": "#0b0a08"
+  };
+
   function applyTheme(name, persist) {
     if (allowedThemes.indexOf(name) === -1) {
       return false;
     }
     document.documentElement.setAttribute("data-theme", name);
+    var tc = document.querySelector('meta[name="theme-color"]');
+    if (tc && themeColors[name]) tc.setAttribute("content", themeColors[name]);
     if (persist !== false) {
       try {
         localStorage.setItem("simplecms_theme", name);
@@ -88,11 +98,12 @@
         if (!cmd) return;
 
         history.push(cmd);
+        if (history.length > 200) history.shift();
         historyIdx = -1;
         cliInput.value = "";
 
         if (cmd === "clear") {
-          cliOutput.innerHTML = "";
+          cliOutput.textContent = "";
           return;
         }
 
@@ -100,6 +111,7 @@
         cmdLine.className = "cli-line-cmd mono";
         cmdLine.textContent = "guest@node:~$ " + cmd;
         cliOutput.appendChild(cmdLine);
+        while (cliOutput.children.length > 200) cliOutput.removeChild(cliOutput.firstChild);
 
         var headers = { "Content-Type": "application/json" };
         if (window.SimpleCMSTurnstile && typeof window.SimpleCMSTurnstile.getToken === "function") {
@@ -135,6 +147,7 @@
             resLine.className = "cli-line-res mono";
             resLine.textContent = data.output || "";
             cliOutput.appendChild(resLine);
+            while (cliOutput.children.length > 200) cliOutput.removeChild(cliOutput.firstChild);
             cliOutput.scrollTop = cliOutput.scrollHeight;
           })
           .catch(function () {
@@ -153,6 +166,7 @@
     var hudReaders = document.getElementById("hud-readers");
     if (hudUptime && typeof EventSource !== "undefined") {
       var es = new EventSource("/api/sse/metrics");
+      window.addEventListener("pagehide", function () { es.close(); });
       es.addEventListener("telemetry", function (ev) {
         try {
           var m = JSON.parse(ev.data);
@@ -162,7 +176,7 @@
             hudRam.textContent = mb + " MB";
             if (hudRamBar) {
               var pct = Math.min(100, Math.max(8, Math.round((m.mem_alloc_bytes / (128 * 1024 * 1024)) * 100)));
-              hudRamBar.style.width = pct + "%";
+              hudRamBar.style.transform = "scaleX(" + (pct / 100).toFixed(3) + ")";
             }
           }
           if (hudReaders && typeof m.active_readers === "number") {
@@ -177,6 +191,8 @@
     if (logTerm && typeof EventSource !== "undefined") {
       var sseURL = logTerm.getAttribute("data-sse-url") || "/_sysadmin/sse/logs";
       var logES = new EventSource(sseURL);
+      var logScrollPend = false;
+      window.addEventListener("pagehide", function () { logES.close(); });
       logES.addEventListener("log", function (ev) {
         try {
           var payload = JSON.parse(ev.data);
@@ -192,7 +208,13 @@
           while (logTerm.children.length > 150) {
             logTerm.removeChild(logTerm.firstChild);
           }
-          logTerm.scrollTop = logTerm.scrollHeight;
+          if (!logScrollPend) {
+            logScrollPend = true;
+            requestAnimationFrame(function () {
+              logScrollPend = false;
+              logTerm.scrollTop = logTerm.scrollHeight;
+            });
+          }
         } catch (e) {}
       });
     }

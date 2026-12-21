@@ -13,15 +13,15 @@ SimpleCMS se configure via des variables d'environnement (fichier `.env` avec Do
 | `SIMPLECMS_MEDIA_DIR` | `./data/media` | Dossier de stockage des médias téléversés et tramés. |
 | `SIMPLECMS_BASE_URL` | `http://localhost:8080` | Origine canonique publique utilisée pour OpenGraph, Sitemap, RSS, IndexNow et redirections. |
 | `SIMPLECMS_SECRET` | `""` | **Requis en production** (16 car. min.) : dérive les clés HMAC cookies/CSRF, AES-256-GCM (HKDF) en base et `X-Origin-Auth`. Éphémère par démarrage si absent. |
-| `SIMPLECMS_SECURE_COOKIES` | `true` | Active l'attribut `Secure` sur les cookies auth/CSRF (`false` uniquement pour tests locaux `http://`). |
+| `SIMPLECMS_SECURE_COOKIES` | `false` | Active l'attribut `Secure` sur les cookies auth/CSRF (`true` recommandé derrière HTTPS en production ; `false` pour `http://localhost`). |
 | `SIMPLECMS_ADMIN_PATH` | `/_sysadmin` | Préfixe personnalisé de l'administration (l'ancien `/_sysadmin` renvoie `404`). |
 | `SIMPLECMS_METRICS_TOKEN` | `""` | Jeton Bearer autorisant `GET /metrics` au format Prometheus (`404` si vide). |
-| `SIMPLECMS_HEALTHCHECK_INTERVAL` | `300s` | Intervalle des sondes d'état des Constructs (`<= 0` désactive le planificateur). |
+| `SIMPLECMS_HEALTHCHECK_INTERVAL` | `5m` | Intervalle des sondes d'état des Constructs (`<= 0` désactive le planificateur). |
 | `SIMPLECMS_DISABLE_HEALTHCHECKS` | `false` | Mettre à `true` pour empêcher toute requête sortante de contrôle IP. |
 | `SIMPLECMS_CF_MODE` | `off` | Mode Cloudflare : `off`, `proxy` ou `tunnel`. |
 | `SIMPLECMS_CF_ORIGIN_LOCK` | `false` | Coupe les requêtes directes non fiables à `true` (`Hijack+Close` hors mode `off`). |
-| `SIMPLECMS_ORIGIN_AUTH_TOKEN` | `""` | Secret HKDF partagé vérifié en temps constant sur `X-Origin-Auth` (`simplecms origin-auth-token`). |
-| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16` | Plages CIDR de confiance autorisées à transmettre `CF-Connecting-IP` ou `X-Origin-Auth`. |
+| `SIMPLECMS_ORIGIN_AUTH_TOKEN` | `""` | Secret HKDF partagé consommé par `Caddyfile.cloudflare` sur `X-Origin-Auth` (dérivé de `SIMPLECMS_SECRET` côté serveur ; affiché par `simplecms origin-auth-token`). |
+| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8` | Plages CIDR de confiance autorisées à transmettre `CF-Connecting-IP` ou `X-Origin-Auth`. |
 | `SIMPLECMS_TURNSTILE_SITEKEY` | `""` | Surcharge d'environnement pour la clé publique Cloudflare Turnstile (prioritaire sur la base). |
 | `SIMPLECMS_TURNSTILE_SECRET` | `""` | Surcharge d'environnement pour le secret `siteverify` Turnstile (jamais exposé). |
 | `CLOUDFLARE_TUNNEL_TOKEN` | `""` | Jeton Zero Trust Tunnel utilisé par `cloudflared` sous `--profile tunnel`. |
@@ -30,7 +30,7 @@ SimpleCMS se configure via des variables d'environnement (fichier `.env` avec Do
 | `SIMPLECMS_AUTO_SETUP` | `false` | Active l'installation automatique sans interface sur base vierge. |
 | `SIMPLECMS_ADMIN_USER` | `""` | Nom d'utilisateur administrateur initial pour `SIMPLECMS_AUTO_SETUP=true`. |
 | `SIMPLECMS_ADMIN_PASS` | `""` | Mot de passe administrateur initial (>= 10 car.) pour `SIMPLECMS_AUTO_SETUP=true`. |
-| `SIMPLECMS_SITE_NAME` | `""` | Titre initial du site défini lors de l'auto-installation. |
+| `SIMPLECMS_SITE_NAME` | `SimpleCMS` | Titre initial du site défini lors de l'auto-installation. |
 | `SIMPLECMS_PRESET` | `blog` | Préréglage de déploiement des modules (`minimal`, `blog`, `community`, `full`). |
 | `SIMPLECMS_MODULES` | `""` | Liste explicite de modules séparés par des virgules ou `all` (remplace le préréglage/BD). |
 | `SIMPLECMS_SMTP_HOST` | `""` | Hôte du relais SMTP externe (hôtes locaux bloqués pour protéger l’IP d’origine). |

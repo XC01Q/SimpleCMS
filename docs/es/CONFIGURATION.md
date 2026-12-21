@@ -13,15 +13,15 @@ SimpleCMS configura la infraestructura mediante variables de entorno (`.env` con
 | `SIMPLECMS_MEDIA_DIR` | `./data/media` | Directorio de archivos multimedia subidos y procesados. |
 | `SIMPLECMS_BASE_URL` | `http://localhost:8080` | Origen canónico público para OpenGraph, Sitemap, RSS, IndexNow y redirecciones. |
 | `SIMPLECMS_SECRET` | `""` | **Obligatoria en producción** (mín. 16 car.): deriva HMAC cookies/CSRF, AES-256-GCM (HKDF) en BD y `X-Origin-Auth`. Efímera al iniciar si está vacía. |
-| `SIMPLECMS_SECURE_COOKIES` | `true` | Marca `Secure` en cookies auth/CSRF (`false` solo para pruebas locales por `http://`). |
+| `SIMPLECMS_SECURE_COOKIES` | `false` | Marca `Secure` en cookies auth/CSRF (`true` recomendado tras HTTPS en producción; `false` para `http://localhost`). |
 | `SIMPLECMS_ADMIN_PATH` | `/_sysadmin` | Prefijo personalizado de administración (la ruta antigua `/_sysadmin` devuelve `404`). |
 | `SIMPLECMS_METRICS_TOKEN` | `""` | Token Bearer que habilita `GET /metrics` para Prometheus (`404` si vacío). |
-| `SIMPLECMS_HEALTHCHECK_INTERVAL` | `300s` | Intervalo de sondeo para URLs de Constructs (`<= 0` desactiva el planificador). |
+| `SIMPLECMS_HEALTHCHECK_INTERVAL` | `5m` | Intervalo de sondeo para URLs de Constructs (`<= 0` desactiva el planificador). |
 | `SIMPLECMS_DISABLE_HEALTHCHECKS` | `false` | Pon `true` para evitar cualquier petición saliente que pueda filtrar la IP del servidor. |
 | `SIMPLECMS_CF_MODE` | `off` | Modo de integración con Cloudflare: `off`, `proxy` o `tunnel`. |
 | `SIMPLECMS_CF_ORIGIN_LOCK` | `false` | Rechaza tráfico directo no confiable cuando es `true` (`Hijack+Close` fuera de `off`). |
-| `SIMPLECMS_ORIGIN_AUTH_TOKEN` | `""` | Secreto HKDF verificado en tiempo constante en `X-Origin-Auth` (`simplecms origin-auth-token`). |
-| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16` | CIDRs confiables autorizados a reenviar `CF-Connecting-IP` o `X-Origin-Auth`. |
+| `SIMPLECMS_ORIGIN_AUTH_TOKEN` | `""` | Secreto HKDF consumido por `Caddyfile.cloudflare` en `X-Origin-Auth` (derivado de `SIMPLECMS_SECRET` por el servidor; mostrado con `simplecms origin-auth-token`). |
+| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8` | CIDRs confiables autorizados a reenviar `CF-Connecting-IP` o `X-Origin-Auth`. |
 | `SIMPLECMS_TURNSTILE_SITEKEY` | `""` | Anulación por entorno del sitekey de Cloudflare Turnstile (prevalece sobre la BD). |
 | `SIMPLECMS_TURNSTILE_SECRET` | `""` | Anulación por entorno del secreto `siteverify` de Turnstile (nunca expuesto). |
 | `CLOUDFLARE_TUNNEL_TOKEN` | `""` | Token Zero Trust Tunnel usado por `cloudflared` en `--profile tunnel`. |
@@ -30,7 +30,7 @@ SimpleCMS configura la infraestructura mediante variables de entorno (`.env` con
 | `SIMPLECMS_AUTO_SETUP` | `false` | Habilita configuración automática sin interfaz al iniciar una BD nueva. |
 | `SIMPLECMS_ADMIN_USER` | `""` | Usuario administrador inicial cuando `SIMPLECMS_AUTO_SETUP=true`. |
 | `SIMPLECMS_ADMIN_PASS` | `""` | Contraseña inicial de administrador (>= 10 car.) cuando `SIMPLECMS_AUTO_SETUP=true`. |
-| `SIMPLECMS_SITE_NAME` | `""` | Título inicial del sitio durante el autodespliegue. |
+| `SIMPLECMS_SITE_NAME` | `SimpleCMS` | Título inicial del sitio durante el autodespliegue. |
 | `SIMPLECMS_PRESET` | `blog` | Perfil predefinido de módulos (`minimal`, `blog`, `community`, `full`). |
 | `SIMPLECMS_MODULES` | `""` | Lista explícita de módulos separados por comas o `all` (anula perfil/BD). |
 | `SIMPLECMS_SMTP_HOST` | `""` | Servidor SMTP externo (se bloquean hosts locales para proteger la IP de origen). |

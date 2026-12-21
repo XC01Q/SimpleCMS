@@ -63,7 +63,11 @@ func (h *CLIHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		_ = r.ParseForm()
+		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		if err := r.ParseForm(); err != nil {
+			writeCLIJSON(w, http.StatusBadRequest, cliResponse{Output: i18n.T(sc.Lang, "cli.err_invalid_json")})
+			return
+		}
 		req.Command = r.FormValue("command")
 	}
 

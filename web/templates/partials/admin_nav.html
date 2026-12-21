@@ -1,26 +1,32 @@
 {{define "admin_nav"}}
-<div class="admin-nav-bar mono">
+<nav class="admin-nav-bar mono" aria-label="{{T .Lang "nav.admin"}}">
   <div class="hud-nav">
-    {{if can .CurrentUser "core.admin"}}<a class="nav-pill {{if eq .AdminNav "dashboard"}}active{{end}}" href="{{.AdminPath}}">{{T .Lang "admin.nav.dashboard"}}</a>{{end}}
-    {{if and .ModDatalogs (can .CurrentUser "core.admin")}}<a class="nav-pill {{if eq .AdminNav "posts"}}active{{end}}" href="{{.AdminPath}}/posts">{{T .Lang "admin.nav.datalogs"}}</a>{{end}}
-    {{if and .ModModeration (can .CurrentUser "moderation.review")}}<a class="nav-pill {{if eq .AdminNav "moderation"}}active{{end}}" href="{{.AdminPath}}/moderation">{{T .Lang "admin.nav.moderation"}}{{if gt modPendingCount 0}} ({{modPendingCount}}){{end}}</a>{{end}}
-  {{if and .ModComments (can .CurrentUser "comment.moderate")}}<a class="nav-pill {{if eq .AdminNav "comments"}}active{{end}}" href="{{.AdminPath}}/comments">{{T .Lang "admin.nav.comments"}}</a>{{end}}
-  {{if and .ModReactions (can .CurrentUser "core.admin")}}<a class="nav-pill {{if eq .AdminNav "reactions"}}active{{end}}" href="{{.AdminPath}}/reactions">{{T .Lang "admin.nav.reactions"}}</a>{{end}}
-    {{if and .ModConstructs (can .CurrentUser "core.admin")}}<a class="nav-pill {{if eq .AdminNav "constructs"}}active{{end}}" href="{{.AdminPath}}/constructs">{{T .Lang "admin.nav.constructs"}}</a>{{end}}
-    {{if can .CurrentUser "core.media"}}<a class="nav-pill {{if eq .AdminNav "media"}}active{{end}}" href="{{.AdminPath}}/media">{{T .Lang "admin.nav.media"}}</a>{{end}}
-    {{if can .CurrentUser "module.manage"}}<a class="nav-pill {{if eq .AdminNav "modules"}}active{{end}}" href="{{.AdminPath}}/modules">{{T .Lang "admin.nav.modules"}}</a>{{end}}
-    {{if can .CurrentUser "core.settings"}}<a class="nav-pill {{if eq .AdminNav "settings"}}active{{end}}" href="{{.AdminPath}}/settings">{{T .Lang "admin.nav.settings"}}</a>{{end}}
-    {{if and .ModRBAC (can .CurrentUser "role.manage")}}<a class="nav-pill {{if eq .AdminNav "roles"}}active{{end}}" href="{{.AdminPath}}/roles">{{T .Lang "admin.nav.roles"}}</a>{{end}}
-    {{if and .ModAccounts (can .CurrentUser "user.manage")}}<a class="nav-pill {{if eq .AdminNav "users"}}active{{end}}" href="{{.AdminPath}}/users">{{T .Lang "admin.nav.users"}}</a>{{end}}
-    {{if and .ModSEO (can .CurrentUser "core.admin")}}<a class="nav-pill {{if eq .AdminNav "seo"}}active{{end}}" href="{{.AdminPath}}/seo">{{T .Lang "admin.nav.seo"}}</a>{{end}}
-    {{if and .ModCloudflare (can .CurrentUser "core.admin")}}<a class="nav-pill {{if eq .AdminNav "cloudflare"}}active{{end}}" href="{{.AdminPath}}/cloudflare">{{T .Lang "admin.nav.cloudflare"}}</a>{{end}}
+    <span class="admin-nav-group">
+      {{if can .CurrentUser "core.admin"}}<a class="nav-pill {{if eq .AdminNav "dashboard"}}active{{end}}" href="{{.AdminPath}}">{{T .Lang "admin.nav.dashboard"}}</a>{{end}}
+      {{if and .ModDatalogs (can .CurrentUser "datalogs.read")}}<a class="nav-pill {{if eq .AdminNav "posts"}}active{{end}}" href="{{.AdminPath}}/posts">{{T .Lang "admin.nav.datalogs"}}</a>{{end}}
+      {{if and .ModConstructs (can .CurrentUser "constructs.read")}}<a class="nav-pill {{if eq .AdminNav "constructs"}}active{{end}}" href="{{.AdminPath}}/constructs">{{T .Lang "admin.nav.constructs"}}</a>{{end}}
+      {{if can .CurrentUser "core.media"}}<a class="nav-pill {{if eq .AdminNav "media"}}active{{end}}" href="{{.AdminPath}}/media">{{T .Lang "admin.nav.media"}}</a>{{end}}
+    </span>
+    <span class="admin-nav-group">
+      {{if and .ModModeration (can .CurrentUser "moderation.review")}}<a class="nav-pill {{if eq .AdminNav "moderation"}}active{{end}}" href="{{.AdminPath}}/moderation">{{T .Lang "admin.nav.moderation"}}{{if gt modPendingCount 0}} ({{modPendingCount}}){{end}}</a>{{end}}
+      {{if and .ModComments (can .CurrentUser "comment.moderate")}}<a class="nav-pill {{if eq .AdminNav "comments"}}active{{end}}" href="{{.AdminPath}}/comments">{{T .Lang "admin.nav.comments"}}</a>{{end}}
+      {{if and .ModReactions (can .CurrentUser "core.admin")}}<a class="nav-pill {{if eq .AdminNav "reactions"}}active{{end}}" href="{{.AdminPath}}/reactions">{{T .Lang "admin.nav.reactions"}}</a>{{end}}
+    </span>
+    <span class="admin-nav-group">
+      {{if can .CurrentUser "module.manage"}}<a class="nav-pill {{if eq .AdminNav "modules"}}active{{end}}" href="{{.AdminPath}}/modules">{{T .Lang "admin.nav.modules"}}</a>{{end}}
+      {{if can .CurrentUser "core.settings"}}<a class="nav-pill {{if eq .AdminNav "settings"}}active{{end}}" href="{{.AdminPath}}/settings">{{T .Lang "admin.nav.settings"}}</a>{{end}}
+      {{if and .ModRBAC (can .CurrentUser "role.manage")}}<a class="nav-pill {{if eq .AdminNav "roles"}}active{{end}}" href="{{.AdminPath}}/roles">{{T .Lang "admin.nav.roles"}}</a>{{end}}
+      {{if and .ModAccounts (can .CurrentUser "user.manage")}}<a class="nav-pill {{if eq .AdminNav "users"}}active{{end}}" href="{{.AdminPath}}/users">{{T .Lang "admin.nav.users"}}</a>{{end}}
+      {{if and .ModSEO (can .CurrentUser "seo.read")}}<a class="nav-pill {{if eq .AdminNav "seo"}}active{{end}}" href="{{.AdminPath}}/seo">{{T .Lang "admin.nav.seo"}}</a>{{end}}
+      {{if and .ModCloudflare (can .CurrentUser "cloudflare.read")}}<a class="nav-pill {{if eq .AdminNav "cloudflare"}}active{{end}}" href="{{.AdminPath}}/cloudflare">{{T .Lang "admin.nav.cloudflare"}}</a>{{end}}
+    </span>
   </div>
   <div style="display:flex; align-items:center; gap:0.6rem;">
     <span class="kv-key">{{T .Lang "admin.nav.sysop"}} <strong>{{.Username}}</strong></span>
     <form method="POST" action="{{.AdminPath}}/logout" style="margin:0;">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-      <button type="submit" class="btn btn-secondary mono" style="padding:0.28rem 0.65rem; font-size:0.78rem;">{{T .Lang "admin.nav.logout"}}</button>
+      <button type="submit" class="btn btn-secondary btn-sm mono">{{T .Lang "admin.nav.logout"}}</button>
     </form>
   </div>
-</div>
+</nav>
 {{end}}

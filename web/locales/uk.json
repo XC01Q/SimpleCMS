@@ -801,6 +801,7 @@
   "nav.health": "Здоров'я",
   "nav.login": "УВІЙТИ",
   "nav.node": "[ВУЗОЛ]",
+  "nav.skip_content": "Перейти до вмісту",
   "nav.rss": "RSS",
   "nav.sitemap": "Карта сайту",
   "notif.and_more.few": "і ще {count}",

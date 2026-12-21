@@ -1,24 +1,24 @@
 {{define "content"}}
 <section class="window">
-  <div class="win-titlebar">
-    <span class="win-title mono">{{T .Lang "admin.seo.title"}}</span>
-    <div class="win-controls" aria-hidden="true">
+  <div class="window-header">
+    <span class="window-title mono">{{T .Lang "admin.seo.title"}}</span>
+    <div class="window-controls" aria-hidden="true">
       <span class="win-btn min"></span>
       <span class="win-btn max"></span>
       <span class="win-btn close"></span>
     </div>
   </div>
-  <div class="win-body" style="display:flex; flex-direction:column; gap:1rem;">
+  <div class="window-body" style="display:flex; flex-direction:column; gap:1rem;">
     {{template "admin_nav" .}}
 
-    {{if .Error}}<div class="alert alert-err mono">{{.Error}}</div>{{end}}
-    {{if .Success}}<div class="alert alert-ok mono">{{.Success}}</div>{{end}}
+    {{if .Error}}<div class="alert mono">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono">{{.Success}}</div>{{end}}
 
     <div class="stat-grid mono">
-      <div class="stat-card"><div class="stat-label">{{T .Lang "admin.seo.score_label"}}</div><div class="stat-val">{{.Audit.Score}}/100</div></div>
-      <div class="stat-card"><div class="stat-label">{{T .Lang "admin.seo.issues_count"}}</div><div class="stat-val">{{.Audit.IssueCount}}</div></div>
-      <div class="stat-card"><div class="stat-label">{{T .Lang "admin.seo.redirects_active"}}</div><div class="stat-val">{{len .Redirects}}</div></div>
-      <div class="stat-card"><div class="stat-label">{{T .Lang "admin.seo.status_404"}}</div><div class="stat-val">{{len .NotFoundList}}</div></div>
+      <div class="stat-card"><div class="stat-label">{{T .Lang "admin.seo.score_label"}}</div><div class="stat-value">{{.Audit.Score}}/100</div></div>
+      <div class="stat-card"><div class="stat-label">{{T .Lang "admin.seo.issues_count"}}</div><div class="stat-value">{{.Audit.IssueCount}}</div></div>
+      <div class="stat-card"><div class="stat-label">{{T .Lang "admin.seo.redirects_active"}}</div><div class="stat-value">{{len .Redirects}}</div></div>
+      <div class="stat-card"><div class="stat-label">{{T .Lang "admin.seo.status_404"}}</div><div class="stat-value">{{len .NotFoundList}}</div></div>
     </div>
 
     <nav class="hud-nav mono" aria-label="SEO sections" style="flex-wrap:wrap;">
@@ -41,7 +41,7 @@
       </div>
       <div class="subpanel-body">
         {{if .Audit.Issues}}
-        <table class="data-table mono">
+        <div class="table-wrap"><table class="data-table mono">
           <thead><tr><th>{{T .Lang "admin.seo.th_severity"}}</th><th>{{T .Lang "admin.seo.th_target"}}</th><th>{{T .Lang "admin.seo.th_issue"}}</th><th>{{T .Lang "admin.seo.th_action"}}</th></tr></thead>
           <tbody>
             {{range .Audit.Issues}}
@@ -53,7 +53,7 @@
             </tr>
             {{end}}
           </tbody>
-        </table>
+        </table></div>
         {{else}}
         <p class="mono" style="color:var(--success); margin:0;">{{T .Lang "admin.seo.all_clear"}}</p>
         {{end}}
@@ -154,7 +154,7 @@
           <button type="submit" class="btn mono">{{T .Lang "admin.seo.import_csv"}}</button>
         </form>
 
-        <table class="data-table mono">
+        <div class="table-wrap"><table class="data-table mono">
           <thead><tr><th>{{T .Lang "admin.seo.th_from"}}</th><th>{{T .Lang "admin.seo.th_to"}}</th><th>{{T .Lang "admin.seo.th_code"}}</th><th>{{T .Lang "admin.seo.th_hits"}}</th><th>{{T .Lang "admin.seo.th_del"}}</th></tr></thead>
           <tbody>
             {{if .Redirects}}
@@ -176,7 +176,7 @@
               <tr><td colspan="5" class="kv-key">{{T .Lang "admin.seo.redirects_empty"}}</td></tr>
             {{end}}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </section>
 
@@ -190,7 +190,7 @@
         </form>
       </div>
       <div class="subpanel-body">
-        <table class="data-table mono">
+        <div class="table-wrap"><table class="data-table mono">
           <thead><tr><th>{{T .Lang "admin.seo.th_path"}}</th><th>{{T .Lang "admin.seo.th_hits"}}</th><th>{{T .Lang "admin.seo.th_referer"}}</th><th>{{T .Lang "admin.seo.th_quick301"}}</th><th>{{T .Lang "admin.seo.th_dismiss"}}</th></tr></thead>
           <tbody>
             {{if .NotFoundList}}
@@ -221,7 +221,7 @@
               <tr><td colspan="5" class="kv-key">{{T .Lang "admin.seo.not_found_empty"}}</td></tr>
             {{end}}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </section>
 
@@ -245,7 +245,7 @@
         </div>
         <pre class="cli-window mono" style="margin:0;">{{.RobotsPreview}}</pre>
         <div class="kv-key mono" style="color:var(--warn);">{{T .Lang "admin.seo.indexnow_opsec"}}</div>
-        <table class="data-table mono">
+        <div class="table-wrap"><table class="data-table mono">
           <thead><tr><th>{{T .Lang "admin.seo.th_time"}}</th><th>{{T .Lang "admin.seo.th_urls"}}</th><th>{{T .Lang "admin.seo.th_http"}}</th><th>{{T .Lang "admin.seo.th_result"}}</th></tr></thead>
           <tbody>
             {{if .IndexNowLogs}}
@@ -256,7 +256,7 @@
               <tr><td colspan="4" class="kv-key">{{T .Lang "admin.seo.indexnow_empty"}}</td></tr>
             {{end}}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </section>
 

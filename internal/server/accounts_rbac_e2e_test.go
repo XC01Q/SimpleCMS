@@ -253,7 +253,10 @@ func TestAccountsRBACFullLifecycleE2E(t *testing.T) {
 	if resRegOK.StatusCode != http.StatusOK {
 		t.Fatalf("valid registration expected 200, got %d", resRegOK.StatusCode)
 	}
-	recRe := regexp.MustCompile(`<code>([0-9A-F]{4}-[0-9A-F]{4})</code>`)
+	if cc := resRegOK.Header.Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("expected Cache-Control: no-store on recovery codes response, got %q", cc)
+	}
+	recRe := regexp.MustCompile(`<code>([0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4})</code>`)
 	recMatches := recRe.FindAllStringSubmatch(meHTML, -1)
 	if len(recMatches) != 8 {
 		t.Fatalf("expected 8 single-use recovery codes, found %d", len(recMatches))

@@ -10,6 +10,7 @@ import (
 
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
+	"github.com/simplecms/simplecms/internal/security"
 )
 
 // ConstructService manages portfolio constructs and periodic health probing.
@@ -17,15 +18,17 @@ type ConstructService struct {
 	repo       domain.ConstructRepository
 	bus        *eventbus.Bus
 	httpClient *http.Client
+	allowLocal bool
 }
 
-// NewConstructService creates a ConstructService.
+// NewConstructService creates a ConstructService with SSRF-protected outbound HTTP transport.
 func NewConstructService(repo domain.ConstructRepository, bus *eventbus.Bus) *ConstructService {
 	return &ConstructService{
 		repo: repo,
 		bus:  bus,
 		httpClient: &http.Client{
-			Timeout: 5 * time.Second,
+			Timeout:   5 * time.Second,
+			Transport: security.NewSafeTransport(),
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
@@ -33,9 +36,20 @@ func NewConstructService(repo domain.ConstructRepository, bus *eventbus.Bus) *Co
 	}
 }
 
+// AllowLocalForTest disables public-host/IP blocking strictly for httptest-backed unit tests.
+func (s *ConstructService) AllowLocalForTest() {
+	s.allowLocal = true
+	s.httpClient = &http.Client{
+		Timeout: 5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
 // Create validates and creates a construct.
 func (s *ConstructService) Create(ctx context.Context, c *domain.Construct) error {
-	if err := prepareConstruct(c); err != nil {
+	if err := prepareConstruct(c, s.allowLocal); err != nil {
 		return err
 	}
 	return s.repo.Create(ctx, c)
@@ -43,13 +57,13 @@ func (s *ConstructService) Create(ctx context.Context, c *domain.Construct) erro
 
 // Update validates and updates a construct.
 func (s *ConstructService) Update(ctx context.Context, c *domain.Construct) error {
-	if err := prepareConstruct(c); err != nil {
+	if err := prepareConstruct(c, s.allowLocal); err != nil {
 		return err
 	}
 	return s.repo.Update(ctx, c)
 }
 
-func prepareConstruct(c *domain.Construct) error {
+func prepareConstruct(c *domain.Construct, allowLocal bool) error {
 	c.Name = strings.TrimSpace(c.Name)
 	if c.Name == "" {
 		return fmt.Errorf("%w: construct name is required", domain.ErrValidation)
@@ -67,6 +81,13 @@ func prepareConstruct(c *domain.Construct) error {
 		parsed, err := url.Parse(u)
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 			return fmt.Errorf("%w: invalid URL %q", domain.ErrValidation, u)
+		}
+	}
+	if hc := strings.TrimSpace(c.HealthcheckURL); hc != "" && !allowLocal {
+		if parsed, err := url.Parse(hc); err == nil {
+			if err := security.ValidatePublicHost(parsed.Hostname()); err != nil {
+				return fmt.Errorf("%w: disallowed healthcheck host: %v", domain.ErrValidation, err)
+			}
 		}
 	}
 	if c.Status == "" {
@@ -118,7 +139,7 @@ func (s *ConstructService) ProbeConstruct(ctx context.Context, c *domain.Constru
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0")
+	req.Header.Set("User-Agent", "SimpleCMS-Healthcheck")
 
 	start := time.Now()
 	resp, err := s.httpClient.Do(req)
@@ -191,31 +212,35 @@ func (s *ConstructService) ProbeAll(ctx context.Context) error {
 	return nil
 }
 
-// StartHealthcheckWorker periodically probes construct healthcheck URLs until ctx is cancelled.
-func (s *ConstructService) StartHealthcheckWorker(ctx context.Context, interval time.Duration) {
+// RunHealthcheckWorker blocks until ctx is cancelled, waiting for any in-flight ProbeAll to finish.
+func (s *ConstructService) RunHealthcheckWorker(ctx context.Context, interval time.Duration) error {
 	if interval <= 0 {
 		interval = 5 * time.Minute
 	}
-	go func() {
-		// Initial probe shortly after startup
-		timer := time.NewTimer(5 * time.Second)
+	timer := time.NewTimer(5 * time.Second)
+	select {
+	case <-ctx.Done():
+		timer.Stop()
+		return ctx.Err()
+	case <-timer.C:
+		_ = s.ProbeAll(ctx)
+	}
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
 		select {
 		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
+			return ctx.Err()
+		case <-ticker.C:
 			_ = s.ProbeAll(ctx)
 		}
+	}
+}
 
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				_ = s.ProbeAll(ctx)
-			}
-		}
+// StartHealthcheckWorker periodically probes construct healthcheck URLs until ctx is cancelled.
+func (s *ConstructService) StartHealthcheckWorker(ctx context.Context, interval time.Duration) {
+	go func() {
+		_ = s.RunHealthcheckWorker(ctx, interval)
 	}()
 }

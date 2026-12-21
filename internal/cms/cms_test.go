@@ -216,6 +216,7 @@ func TestConstructProbeAndBackups(t *testing.T) {
 	defer bus.Close()
 
 	constructSvc := cms.NewConstructService(sqlite.NewConstructRepo(db), bus)
+	constructSvc.AllowLocalForTest()
 	c := &domain.Construct{
 		Name:           "GHOST_CMS",
 		StackTags:      []string{"Go", "SQLite"},

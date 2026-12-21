@@ -3,12 +3,15 @@ package cms
 import (
 	"archive/zip"
 	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	_ "modernc.org/sqlite"
 
 	"github.com/simplecms/simplecms/internal/domain"
 )
@@ -31,8 +34,14 @@ func NewBackupService(backup domain.BackupStore, posts domain.PostRepository, me
 	}
 }
 
-// WriteFullBackupZip creates a consistent SQLite VACUUM INTO snapshot and bundles all media files into a zip stream.
+// WriteFullBackupZip creates a consistent SQLite VACUUM INTO snapshot (scrubbing plaintext signing
+// secrets and active sessions) and bundles all media files into a zip stream.
 func (s *BackupService) WriteFullBackupZip(ctx context.Context, w io.Writer) error {
+	mediaList, err := s.media.List(ctx)
+	if err != nil {
+		return err
+	}
+
 	tmpFile, err := os.CreateTemp("", "simplecms-backup-*.db")
 	if err != nil {
 		return fmt.Errorf("create temp backup file: %w", err)
@@ -46,16 +55,13 @@ func (s *BackupService) WriteFullBackupZip(ctx context.Context, w io.Writer) err
 	if err := s.backup.VacuumInto(ctx, tmpPath); err != nil {
 		return err
 	}
-
-	zw := zip.NewWriter(w)
-	defer zw.Close()
-
-	if err := addFileToZip(zw, tmpPath, "simplecms.db"); err != nil {
-		return err
+	if err := scrubBackupSnapshot(ctx, tmpPath); err != nil {
+		return fmt.Errorf("scrub backup snapshot: %w", err)
 	}
 
-	mediaList, err := s.media.List(ctx)
-	if err != nil {
+	zw := zip.NewWriter(w)
+
+	if err := addFileToZip(zw, tmpPath, "simplecms.db"); err != nil {
 		return err
 	}
 
@@ -82,6 +88,31 @@ func (s *BackupService) WriteFullBackupZip(ctx context.Context, w io.Writer) err
 	return zw.Close()
 }
 
+func scrubBackupSnapshot(ctx context.Context, dbPath string) error {
+	snap, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = snap.Close() }()
+
+	if _, err := snap.ExecContext(ctx, `DELETE FROM settings WHERE key IN ('session_secret', 'user_session_secret', 'csrf_secret', 'analytics_salt')`); err != nil {
+		return err
+	}
+	if _, err := snap.ExecContext(ctx, `DELETE FROM sessions`); err != nil {
+		return err
+	}
+	var userSessionsTable string
+	if err := snap.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'user_sessions'`).Scan(&userSessionsTable); err == nil && userSessionsTable == "user_sessions" {
+		if _, err := snap.ExecContext(ctx, `DELETE FROM user_sessions`); err != nil {
+			return err
+		}
+	}
+	if _, err := snap.ExecContext(ctx, `VACUUM`); err != nil {
+		return err
+	}
+	return snap.Close()
+}
+
 // WriteMarkdownExportZip exports all posts as .md files with YAML frontmatter into a zip archive.
 func (s *BackupService) WriteMarkdownExportZip(ctx context.Context, w io.Writer) error {
 	posts, err := s.posts.List(ctx, domain.PostFilter{})
@@ -90,7 +121,6 @@ func (s *BackupService) WriteMarkdownExportZip(ctx context.Context, w io.Writer)
 	}
 
 	zw := zip.NewWriter(w)
-	defer zw.Close()
 
 	usedNames := make(map[string]bool)
 	for _, p := range posts {

@@ -176,12 +176,31 @@ func (s *RedirectService) ExportCSV(ctx context.Context, w io.Writer) error {
 		return err
 	}
 	for _, r := range list {
-		if err := cw.Write([]string{r.FromPath, r.ToURL, strconv.Itoa(r.Code), strconv.FormatInt(r.Hits, 10)}); err != nil {
+		if err := cw.Write([]string{csvSafeCell(r.FromPath), csvSafeCell(r.ToURL), strconv.Itoa(r.Code), strconv.FormatInt(r.Hits, 10)}); err != nil {
 			return err
 		}
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+func csvSafeCell(s string) string {
+	if s == "" {
+		return s
+	}
+	trimmed := strings.TrimLeft(s, " \t\r\n")
+	if trimmed != "" {
+		switch trimmed[0] {
+		case '=', '+', '-', '@':
+			return "'" + s
+		}
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r', '\n':
+		return "'" + s
+	default:
+		return s
+	}
 }
 
 // ImportCSV parses CSV lines (from_path,to_url,code) and upserts valid rules.

@@ -45,9 +45,10 @@ func New(deps Deps) *Module {
 	return &Module{deps: deps}
 }
 
-func (m *Module) ID() string      { return "notifications" }
-func (m *Module) Version() string { return "1.0.0" }
-func (m *Module) Deps() []string  { return []string{"core", "accounts"} }
+func (m *Module) ID() string             { return "notifications" }
+func (m *Module) Version() string        { return "1.0.0" }
+func (m *Module) Deps() []string         { return []string{"core", "accounts"} }
+func (m *Module) OptionalDeps() []string { return []string{"moderation"} }
 func (m *Module) Migrations() fs.FS {
 	return migrationsFS
 }

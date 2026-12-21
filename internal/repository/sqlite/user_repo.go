@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/domain"
@@ -11,12 +12,61 @@ import (
 
 // UserRepo implements domain.UserRepository backed by SQLite.
 type UserRepo struct {
-	db *sql.DB
+	db        *sql.DB
+	owner     *DB
+	mu        sync.RWMutex
+	epoch     int64
+	hasStatus bool
+	checked   bool
 }
 
 // NewUserRepo returns a new UserRepo.
 func NewUserRepo(db *DB) *UserRepo {
-	return &UserRepo{db: db.SQL()}
+	return &UserRepo{db: db.SQL(), owner: db, epoch: -1}
+}
+
+func (r *UserRepo) hasStatusCol(ctx context.Context) bool {
+	curEpoch := int64(0)
+	if r.owner != nil {
+		curEpoch = r.owner.SchemaEpoch()
+	}
+	r.mu.RLock()
+	if r.checked && r.epoch == curEpoch {
+		v := r.hasStatus
+		r.mu.RUnlock()
+		return v
+	}
+	r.mu.RUnlock()
+
+	rows, err := r.db.QueryContext(ctx, "PRAGMA table_info(users)")
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+
+	found := false
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, ctype string
+		var dflt sql.NullString
+		if scanErr := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); scanErr != nil {
+			return false
+		}
+		if name == "status" {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false
+	}
+	r.mu.Lock()
+	if curEpoch >= r.epoch {
+		r.epoch = curEpoch
+		r.hasStatus = found
+		r.checked = true
+	}
+	r.mu.Unlock()
+	return found
 }
 
 func (r *UserRepo) Create(ctx context.Context, user *domain.User) error {
@@ -43,6 +93,12 @@ VALUES (?, ?, ?, ?, ?)
 }
 
 func (r *UserRepo) GetByUsername(ctx context.Context, username string) (*domain.User, error) {
+	if r.hasStatusCol(ctx) {
+		return r.scanUserWithStatus(r.db.QueryRowContext(ctx, `
+SELECT id, username, password_hash, role, COALESCE(status, 'active'), created_at, updated_at
+FROM users WHERE LOWER(username) = LOWER(?)
+`, username))
+	}
 	return r.scanUser(r.db.QueryRowContext(ctx, `
 SELECT id, username, password_hash, role, created_at, updated_at
 FROM users WHERE LOWER(username) = LOWER(?)
@@ -50,10 +106,38 @@ FROM users WHERE LOWER(username) = LOWER(?)
 }
 
 func (r *UserRepo) GetByID(ctx context.Context, id int64) (*domain.User, error) {
+	if r.hasStatusCol(ctx) {
+		return r.scanUserWithStatus(r.db.QueryRowContext(ctx, `
+SELECT id, username, password_hash, role, COALESCE(status, 'active'), created_at, updated_at
+FROM users WHERE id = ?
+`, id))
+	}
 	return r.scanUser(r.db.QueryRowContext(ctx, `
 SELECT id, username, password_hash, role, created_at, updated_at
 FROM users WHERE id = ?
 `, id))
+}
+
+func (r *UserRepo) scanUserWithStatus(row *sql.Row) (*domain.User, error) {
+	var u domain.User
+	var createdRaw, updatedRaw any
+	err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.Status, &createdRaw, &updatedRaw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, mapSQLiteError(err)
+	}
+	if u.Status == "" {
+		u.Status = domain.UserStatusActive
+	}
+	if u.CreatedAt, err = parseTime(createdRaw); err != nil {
+		return nil, err
+	}
+	if u.UpdatedAt, err = parseTime(updatedRaw); err != nil {
+		return nil, err
+	}
+	return &u, nil
 }
 
 func (r *UserRepo) scanUser(row *sql.Row) (*domain.User, error) {
@@ -66,6 +150,7 @@ func (r *UserRepo) scanUser(row *sql.Row) (*domain.User, error) {
 	if err != nil {
 		return nil, mapSQLiteError(err)
 	}
+	u.Status = domain.UserStatusActive
 	if u.CreatedAt, err = parseTime(createdRaw); err != nil {
 		return nil, err
 	}
@@ -146,6 +231,11 @@ FROM sessions WHERE id = ?
 
 func (r *SessionRepo) Delete(ctx context.Context, id string) error {
 	_, err := r.db.ExecContext(ctx, "DELETE FROM sessions WHERE id = ?", id)
+	return mapSQLiteError(err)
+}
+
+func (r *SessionRepo) DeleteByUserID(ctx context.Context, userID int64) error {
+	_, err := r.db.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", userID)
 	return mapSQLiteError(err)
 }
 

@@ -101,32 +101,38 @@ func (c *Collector) Snapshot(ctx context.Context) SystemMetrics {
 	}
 }
 
-// StartPublisher periodically emits SystemMetrics onto EventBus topic "metrics".
-func (c *Collector) StartPublisher(ctx context.Context, interval time.Duration) {
+// RunPublisher periodically emits SystemMetrics onto EventBus topic "metrics" until ctx is cancelled.
+func (c *Collector) RunPublisher(ctx context.Context, interval time.Duration) {
 	if c.bus == nil {
 		return
 	}
 	if interval <= 0 {
 		interval = 5 * time.Second
 	}
-	go func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				snap := c.Snapshot(ctx)
-				c.bus.Publish(eventbus.Event{
-					Topic:     "metrics",
-					Type:      "telemetry",
-					Timestamp: time.Now().UTC(),
-					Payload:   snap,
-				})
-			}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			snap := c.Snapshot(ctx)
+			c.bus.Publish(eventbus.Event{
+				Topic:     "metrics",
+				Type:      "telemetry",
+				Timestamp: time.Now().UTC(),
+				Payload:   snap,
+			})
 		}
-	}()
+	}
+}
+
+// StartPublisher launches RunPublisher in a background goroutine.
+func (c *Collector) StartPublisher(ctx context.Context, interval time.Duration) {
+	if c.bus == nil {
+		return
+	}
+	go c.RunPublisher(ctx, interval)
 }
 
 // PrometheusHandler serves Prometheus text format metrics when token is configured and matched via Bearer auth.

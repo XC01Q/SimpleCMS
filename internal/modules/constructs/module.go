@@ -69,10 +69,10 @@ func (m *Module) AdminRoutes(r module.Router) {
 	if adm == nil {
 		return
 	}
-	r.Handle("GET /constructs", adm.RequireAuth(http.HandlerFunc(adm.HandleConstructs)))
-	r.Handle("POST /constructs/save", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandleConstructSave))))
-	r.Handle("POST /constructs/{id}/probe", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandleConstructProbe))))
-	r.Handle("POST /constructs/{id}/delete", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandleConstructDelete))))
+	r.Handle("GET /constructs", adm.RequireAuth(adm.RequirePermission("constructs.read", http.HandlerFunc(adm.HandleConstructs))))
+	r.Handle("POST /constructs/save", adm.RequireAuth(adm.RequirePermission("constructs.write", adm.RequireCSRF(http.HandlerFunc(adm.HandleConstructSave)))))
+	r.Handle("POST /constructs/{id}/probe", adm.RequireAuth(adm.RequirePermission("constructs.write", adm.RequireCSRF(http.HandlerFunc(adm.HandleConstructProbe)))))
+	r.Handle("POST /constructs/{id}/delete", adm.RequireAuth(adm.RequirePermission("constructs.write", adm.RequireCSRF(http.HandlerFunc(adm.HandleConstructDelete)))))
 }
 
 func (m *Module) NavItems() []module.NavItem {
@@ -94,9 +94,7 @@ func (m *Module) Jobs() []module.Job {
 					return nil
 				}
 			}
-			m.deps.Constructs.StartHealthcheckWorker(ctx, m.deps.HealthcheckInterval)
-			<-ctx.Done()
-			return ctx.Err()
+			return m.deps.Constructs.RunHealthcheckWorker(ctx, m.deps.HealthcheckInterval)
 		},
 	}}
 }

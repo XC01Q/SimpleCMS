@@ -6,11 +6,24 @@
     return attr.indexOf("light") !== -1 ? "light" : "dark";
   }
 
-  function renderAllWidgets() {
+  function collectMatching(root, selector) {
+    var scope = root || document;
+    var list = [];
+    if (scope.matches && scope.matches(selector)) {
+      list.push(scope);
+    }
+    if (scope.querySelectorAll) {
+      var found = scope.querySelectorAll(selector);
+      for (var i = 0; i < found.length; i++) list.push(found[i]);
+    }
+    return list;
+  }
+
+  function renderWidgetsIn(root) {
     if (typeof window.turnstile === "undefined") {
       return;
     }
-    var containers = document.querySelectorAll(".js-cf-turnstile");
+    var containers = collectMatching(root, ".js-cf-turnstile");
     for (var i = 0; i < containers.length; i++) {
       var el = containers[i];
       var sitekey = el.getAttribute("data-sitekey");
@@ -36,17 +49,34 @@
     }
   }
 
-  function resetAllWidgets() {
+  function renderAllWidgets() {
+    renderWidgetsIn(document);
+  }
+
+  function resetWidgetsIn(root) {
     if (typeof window.turnstile === "undefined") {
       return;
     }
-    var containers = document.querySelectorAll(".js-cf-turnstile[data-widget-id]");
+    var containers = collectMatching(root, ".js-cf-turnstile[data-widget-id]");
     for (var i = 0; i < containers.length; i++) {
       var wid = containers[i].getAttribute("data-widget-id");
       try {
         window.turnstile.reset(wid);
       } catch (e) {}
     }
+  }
+
+  function pruneDetachedWidgets() {
+    Object.keys(widgetMap).forEach(function (k) {
+      var wid = widgetMap[k];
+      if (!document.querySelector('.js-cf-turnstile[data-widget-id="' + wid + '"]')) {
+        delete widgetMap[k];
+      }
+    });
+  }
+
+  function resetAllWidgets() {
+    resetWidgetsIn(document);
   }
 
   window.SimpleCMSTurnstile = {
@@ -62,22 +92,28 @@
   };
 
   document.addEventListener("DOMContentLoaded", function () {
-    // Poll briefly until deferred Turnstile api.js finishes loading
-    var attempts = 0;
-    var timer = setInterval(function () {
-      attempts++;
-      if (typeof window.turnstile !== "undefined") {
-        clearInterval(timer);
-        renderAllWidgets();
-      } else if (attempts > 50) {
-        clearInterval(timer);
-      }
-    }, 100);
+    // Poll only when a Turnstile widget exists on the current page.
+    if (document.querySelector(".js-cf-turnstile")) {
+      var attempts = 0;
+      var timer = setInterval(function () {
+        attempts++;
+        if (typeof window.turnstile !== "undefined") {
+          clearInterval(timer);
+          renderAllWidgets();
+        } else if (attempts > 50) {
+          clearInterval(timer);
+        }
+      }, 100);
+    }
 
-    // Re-render / reset widgets on HTMX swaps and theme switches
-    document.body.addEventListener("htmx:afterSwap", function () {
-      resetAllWidgets();
-      renderAllWidgets();
+    // Re-render / reset widgets strictly inside the swapped target.
+    document.body.addEventListener("htmx:afterSwap", function (ev) {
+      var target = ev.detail && ev.detail.target ? ev.detail.target : null;
+      pruneDetachedWidgets();
+      if (target && (target.matches?.(".js-cf-turnstile") || target.querySelector?.(".js-cf-turnstile"))) {
+        resetWidgetsIn(target);
+        renderWidgetsIn(target);
+      }
     });
 
     var themeSelect = document.getElementById("theme-switcher");

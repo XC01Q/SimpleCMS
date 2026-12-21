@@ -13,15 +13,15 @@ SimpleCMS はインフラ構成を環境変数（Docker Compose の `.env` ま�
 | `SIMPLECMS_MEDIA_DIR` | `./data/media` | アップロード画像・ディザ変換済みメディア保存ディレクトリ。 |
 | `SIMPLECMS_BASE_URL` | `http://localhost:8080` | OpenGraph・Sitemap・RSS・IndexNow・リダイレクト用の正規公開オリジン。 |
 | `SIMPLECMS_SECRET` | `""` | **本番環境で必須**（16 文字以上）：Cookie/CSRF HMAC 鍵、DB 暗号化用 AES-256-GCM 鍵（HKDF）、`X-Origin-Auth` を導出。未指定時は起動ごと一時生成。 |
-| `SIMPLECMS_SECURE_COOKIES` | `true` | 認証・CSRF Cookie に `Secure` 属性を付与（ローカル `http://` 検証時のみ `false`）。 |
+| `SIMPLECMS_SECURE_COOKIES` | `false` | 認証・CSRF Cookie に `Secure` 属性を付与（本番 HTTPS 環境では `true` を推奨、ローカル `http://localhost` では `false`）。 |
 | `SIMPLECMS_ADMIN_PATH` | `/_sysadmin` | 管理コンソールのカスタムプレフィックス（変更時、旧 `/_sysadmin` は `404`）。 |
 | `SIMPLECMS_METRICS_TOKEN` | `""` | Prometheus 形式 `GET /metrics` を有効化する Bearer トークン（空なら `404`）。 |
-| `SIMPLECMS_HEALTHCHECK_INTERVAL` | `300s` | Construct ヘルスチェック URL 巡回ワーカーの間隔（`<= 0` で停止）。 |
+| `SIMPLECMS_HEALTHCHECK_INTERVAL` | `5m` | Construct ヘルスチェック URL 巡回ワーカーの間隔（`<= 0` で停止）。 |
 | `SIMPLECMS_DISABLE_HEALTHCHECKS` | `false` | `true` にするとサーバー IP 漏洩防止のため外向きプローブ送信を完全停止。 |
 | `SIMPLECMS_CF_MODE` | `off` | Cloudflare 連携モード：`off`、`proxy`、`tunnel`。 |
 | `SIMPLECMS_CF_ORIGIN_LOCK` | `false` | `true` で直接アクセスを拒否（`off` 以外で `Hijack+Close`）。 |
-| `SIMPLECMS_ORIGIN_AUTH_TOKEN` | `""` | `X-Origin-Auth` を定数時間検証するための共有 HKDF トークン（`simplecms origin-auth-token` で出力）。 |
-| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16` | `CF-Connecting-IP` と `X-Origin-Auth` 転送を信頼するプロキシ/Docker CIDR。 |
+| `SIMPLECMS_ORIGIN_AUTH_TOKEN` | `""` | `Caddyfile.cloudflare` が `X-Origin-Auth` に付与する共有 HKDF トークン（サーバー側では `SIMPLECMS_SECRET` から導出、`simplecms origin-auth-token` で出力）。 |
+| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8` | `CF-Connecting-IP` と `X-Origin-Auth` 転送を信頼するプロキシ/Docker CIDR。 |
 | `SIMPLECMS_TURNSTILE_SITEKEY` | `""` | Cloudflare Turnstile サイトキーの環境変数上書き（DB 設定より優先）。 |
 | `SIMPLECMS_TURNSTILE_SECRET` | `""` | Turnstile `siteverify` シークレットの環境変数上書き（HTML/ログ/エクスポートへ非露出）。 |
 | `CLOUDFLARE_TUNNEL_TOKEN` | `""` | `--profile tunnel` の `cloudflared` サービスが使用する Zero Trust Tunnel トークン。 |
@@ -30,7 +30,7 @@ SimpleCMS はインフラ構成を環境変数（Docker Compose の `.env` ま�
 | `SIMPLECMS_AUTO_SETUP` | `false` | 初期 DB 起動時の対話なし自動セットアップを有効化。 |
 | `SIMPLECMS_ADMIN_USER` | `""` | `SIMPLECMS_AUTO_SETUP=true` 時の初期管理者ユーザー名。 |
 | `SIMPLECMS_ADMIN_PASS` | `""` | `SIMPLECMS_AUTO_SETUP=true` 時の初期管理者パスワード（10 文字以上）。 |
-| `SIMPLECMS_SITE_NAME` | `""` | 自動セットアップ時の初期サイト名。 |
+| `SIMPLECMS_SITE_NAME` | `SimpleCMS` | 自動セットアップ時の初期サイト名。 |
 | `SIMPLECMS_PRESET` | `blog` | モジュール構成プリセット（`minimal`、`blog`、`community`、`full`）。 |
 | `SIMPLECMS_MODULES` | `""` | カンマ区切りの明示的モジュール一覧または `all`（プリセット・DB 設定より優先）。 |
 | `SIMPLECMS_SMTP_HOST` | `""` | 外部 SMTP リレーホスト（Origin IP 保護のためローカルホストは拒否）。 |

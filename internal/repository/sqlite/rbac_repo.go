@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/domain"
@@ -14,15 +15,32 @@ import (
 
 // RBACRepo implements domain.RBACRepository backed by SQLite.
 type RBACRepo struct {
-	db *sql.DB
+	db         *sql.DB
+	owner      *DB
+	mu         sync.RWMutex
+	epoch      int64
+	hasStatus  bool
 }
 
 // NewRBACRepo returns a new RBACRepo.
 func NewRBACRepo(db *DB) *RBACRepo {
-	return &RBACRepo{db: db.SQL()}
+	return &RBACRepo{db: db.SQL(), owner: db, epoch: -1}
 }
 
 func (r *RBACRepo) hasUsersStatusCol(ctx context.Context) bool {
+	curEpoch := int64(0)
+	if r.owner != nil {
+		curEpoch = r.owner.SchemaEpoch()
+	}
+	r.mu.RLock()
+	if r.epoch == curEpoch {
+		val := r.hasStatus
+		r.mu.RUnlock()
+		return val
+	}
+	r.mu.RUnlock()
+
+	found := false
 	rows, err := r.db.QueryContext(ctx, `PRAGMA table_info(users)`)
 	if err != nil {
 		return false
@@ -33,11 +51,24 @@ func (r *RBACRepo) hasUsersStatusCol(ctx context.Context) bool {
 		var name, ctype string
 		var notnull, pk int
 		var dflt sql.NullString
-		if scanErr := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); scanErr == nil && name == "status" {
-			return true
+		if scanErr := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); scanErr != nil {
+			return false
+		}
+		if name == "status" {
+			found = true
+			break
 		}
 	}
-	return false
+	if err := rows.Err(); err != nil {
+		return false
+	}
+	r.mu.Lock()
+	if curEpoch >= r.epoch {
+		r.epoch = curEpoch
+		r.hasStatus = found
+	}
+	r.mu.Unlock()
+	return found
 }
 
 // EnsureBootstrapAdminRoles assigns the built-in admin role to any existing legacy admin user

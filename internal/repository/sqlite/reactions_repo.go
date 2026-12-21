@@ -90,13 +90,16 @@ UPDATE reactions SET kind = ?, created_at = ? WHERE target_type = ? AND target_i
 }
 
 func upsertReactionCounter(ctx context.Context, tx *sql.Tx, targetType string, targetID int64, kind string, delta int) error {
-	if _, err := tx.ExecContext(ctx, `
+	if delta > 0 {
+		if _, err := tx.ExecContext(ctx, `
 INSERT INTO reaction_counts (target_type, target_id, kind, count)
-VALUES (?, ?, ?, MAX(0, ?))
+VALUES (?, ?, ?, ?)
 ON CONFLICT(target_type, target_id, kind) DO UPDATE SET
 	count = MAX(0, reaction_counts.count + excluded.count)
-`, targetType, targetID, kind, delta); err != nil && delta > 0 {
-		return mapSQLiteError(err)
+`, targetType, targetID, kind, delta); err != nil {
+			return mapSQLiteError(err)
+		}
+		return nil
 	}
 	if delta < 0 {
 		if _, err := tx.ExecContext(ctx, `

@@ -8,14 +8,31 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	_ "modernc.org/sqlite"
 )
 
 // DB wraps a SQLite connection pool configured for WAL mode and foreign keys.
 type DB struct {
-	sql    *sql.DB
-	dbPath string
+	sql         *sql.DB
+	dbPath      string
+	schemaEpoch atomic.Int64
+}
+
+// SchemaEpoch returns a monotonically increasing counter bumped whenever migrations change schema.
+func (d *DB) SchemaEpoch() int64 {
+	if d == nil {
+		return 0
+	}
+	return d.schemaEpoch.Load()
+}
+
+// BumpSchemaEpoch invalidates cached schema introspection state across repositories.
+func (d *DB) BumpSchemaEpoch() {
+	if d != nil {
+		d.schemaEpoch.Add(1)
+	}
 }
 
 // Open initializes a SQLite database at dbPath (or ":memory:") with WAL and foreign keys.
@@ -72,8 +89,11 @@ func buildDSN(dbPath string, isMemory bool) string {
 	params.Add("_pragma", "foreign_keys(1)")
 	params.Add("_pragma", "busy_timeout(5000)")
 	params.Add("_pragma", "synchronous(NORMAL)")
+	params.Add("_pragma", "temp_store(MEMORY)")
+	params.Add("_pragma", "cache_size(-16000)")
 	if !isMemory {
 		params.Add("_pragma", "journal_mode(WAL)")
+		params.Add("_pragma", "journal_size_limit(67108864)")
 	}
 	params.Add("_time_format", "sqlite")
 
@@ -102,20 +122,37 @@ func (d *DB) Ping(ctx context.Context) error {
 	return d.sql.PingContext(ctx)
 }
 
-// VacuumInto writes a consistent snapshot of the database into destPath.
+// VacuumInto writes a consistent snapshot of the database into destPath atomically using a unique sibling temp file.
 func (d *DB) VacuumInto(ctx context.Context, destPath string) error {
 	if destPath == "" {
 		return fmt.Errorf("destination path is required")
 	}
-	if dir := filepath.Dir(destPath); dir != "" && dir != "." {
+	dir := filepath.Dir(destPath)
+	if dir != "" && dir != "." {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
 			return fmt.Errorf("create backup directory: %w", err)
 		}
 	}
-	_ = os.Remove(destPath)
-	_, err := d.sql.ExecContext(ctx, "VACUUM INTO ?", destPath)
+	if dir == "" {
+		dir = "."
+	}
+	tf, err := os.CreateTemp(dir, "."+filepath.Base(destPath)+".*.tmp")
 	if err != nil {
+		return fmt.Errorf("create temp backup file: %w", err)
+	}
+	tmpPath := tf.Name()
+	_ = tf.Close()
+	// SQLite VACUUM INTO requires the target path not to exist yet.
+	_ = os.Remove(tmpPath)
+	defer func() {
+		_ = os.Remove(tmpPath)
+	}()
+
+	if _, err := d.sql.ExecContext(ctx, "VACUUM INTO ?", tmpPath); err != nil {
 		return fmt.Errorf("vacuum into %q: %w", destPath, err)
+	}
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		return fmt.Errorf("commit vacuum snapshot %q: %w", destPath, err)
 	}
 	return nil
 }

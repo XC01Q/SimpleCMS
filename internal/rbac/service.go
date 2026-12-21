@@ -67,7 +67,7 @@ func (s *Service) Can(ctx context.Context, user *domain.User, perm string, res *
 		return false
 	}
 	if !s.isRBACEnabled() {
-		return true
+		return user.Role == RoleAdmin
 	}
 	if s.repo == nil {
 		return false
@@ -81,8 +81,11 @@ func (s *Service) Can(ctx context.Context, user *domain.User, perm string, res *
 		if res != nil && res.OwnerID > 0 && res.OwnerID != user.ID && !perms[PermRoleManage] && !perms[PermUserManage] {
 			// Direct publishing or moderation permissions allow acting across resources,
 			// whereas regular submit permissions only cover resources owned by user (when OwnerID is set).
-			if perm == PermPostSubmit || perm == PermProjectSubmit {
-				return perms[PermPostPublishDirect] || perms[PermProjectPublishDirect]
+			if perm == PermPostSubmit {
+				return perms[PermPostPublishDirect]
+			}
+			if perm == PermProjectSubmit {
+				return perms[PermProjectPublishDirect]
 			}
 		}
 		return true

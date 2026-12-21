@@ -243,9 +243,10 @@ func (c *HTTPClient) doJSON(ctx context.Context, method, path string, body any, 
 	}
 
 	var lastErr error
+	retryDelay := c.retryDelay
 	for attempt := 0; attempt < attempts; attempt++ {
 		if attempt > 0 {
-			wait := c.retryDelay * time.Duration(1<<(attempt-1))
+			wait := retryDelay * time.Duration(1<<(attempt-1))
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
@@ -281,7 +282,7 @@ func (c *HTTPClient) doJSON(ctx context.Context, method, path string, body any, 
 		if (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500) && idempotent && attempt+1 < attempts {
 			if ra := strings.TrimSpace(resp.Header.Get("Retry-After")); ra != "" {
 				if sec, convErr := strconv.Atoi(ra); convErr == nil && sec > 0 && sec <= 3 {
-					c.retryDelay = time.Duration(sec) * time.Second
+					retryDelay = time.Duration(sec) * time.Second
 				}
 			}
 			lastErr = &APIError{StatusCode: resp.StatusCode, Message: "transient upstream error"}

@@ -24,7 +24,7 @@
         <div class="subpanel-header mono">{{T .Lang "reactions.top_reacted_title"}}</div>
         <div class="subpanel-body">
           {{if .TopReacted}}
-          <table class="data-table">
+          <div class="table-wrap"><table class="data-table">
             <thead>
               <tr>
                 <th>{{T .Lang "reactions.col_target"}}</th>
@@ -41,7 +41,7 @@
               </tr>
               {{end}}
             </tbody>
-          </table>
+          </table></div>
           {{else}}
           <p class="mono kv-key">{{T .Lang "reactions.no_reactions"}}</p>
           {{end}}

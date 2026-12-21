@@ -14,6 +14,7 @@ export default{
     const prog=ctx.prog(VS,FS),{a,b,c,d}={a:-2.24,b:.43,c:-.65,d:-2.43,...st.params};
     const n=ctx.quality>=3?18000:ctx.quality===2?11000:6000,pts=new Float32Array(n*3),vel=new Float32Array(n);
     let x=(ctx.rand()-.5)*.2,y=(ctx.rand()-.5)*.2;
+    for(let i=0;i<200;i++){const nx=Math.sin(a*y)-Math.cos(b*x),ny=Math.sin(c*x)-Math.cos(d*y);x=nx;y=ny;}
     for(let i=0;i<n;i++){
       const nx=Math.sin(a*y)-Math.cos(b*x),ny=Math.sin(c*x)-Math.cos(d*y);
       pts[i*3]=nx*.52;pts[i*3+1]=ny*.52;pts[i*3+2]=Math.sin((nx-ny)*1.4)*.24;
@@ -23,7 +24,7 @@ export default{
     const pb=ctx.buf(pts),lp=gl.getAttribLocation(prog,"p");if(lp>=0){gl.enableVertexAttribArray(lp);gl.vertexAttribPointer(lp,3,gl.FLOAT,false,0,0);}
     const vb=ctx.buf(vel),lv=gl.getAttribLocation(prog,"v");if(lv>=0){gl.enableVertexAttribArray(lv);gl.vertexAttribPointer(lv,1,gl.FLOAT,false,0,0);}
     gl.bindVertexArray(null);
-    this._r={prog,vao,pb,vb,n,asp:16/9,rx:.08,ry:0,z:2.55,ph:0,ps:0};
+    this._r={prog,vao,pb,vb,u:ctx.ul(gl,prog,["uM","uPh","uMp","uPs","uC","uA"]),n,asp:16/9,rx:.08,ry:0,z:2.55,ph:0,ps:0};
   },
   resize(w,h){if(this._r)this._r.asp=Math.max(.2,w/Math.max(1,h));},
   update(t,_d,i,st){
@@ -35,22 +36,18 @@ export default{
   },
   render(gl,st,ctx){
     const r=this._r;if(!gl||!r)return;
-    const mvp=ctx.mat4.mul(ctx.mat4.persp(.88,r.asp,.1,20),ctx.mat4.rotXY(r.rx,r.ry,r.z));
+    const u=r.u,mvp=ctx.mat4.mvp(.88,r.asp,.1,20,r.rx,r.ry,r.z);
     gl.disable(gl.DEPTH_TEST);gl.useProgram(r.prog);gl.bindVertexArray(r.vao);
-    gl.uniformMatrix4fv(gl.getUniformLocation(r.prog,"uM"),false,mvp);
-    gl.uniform1f(gl.getUniformLocation(r.prog,"uPh"),r.ph);
-    gl.uniform1f(gl.getUniformLocation(r.prog,"uMp"),st.morph);
-    gl.uniform1f(gl.getUniformLocation(r.prog,"uPs"),r.ps);
-    gl.uniform3fv(gl.getUniformLocation(r.prog,"uC"),new Float32Array(ctx.palette.stops.flat()));
-    gl.uniform1f(gl.getUniformLocation(r.prog,"uA"),st.opacity*.95);
-    gl.drawArrays(st.renderMode==="wireframe"?gl.LINES:gl.POINTS,0,r.n);
+    gl.uniformMatrix4fv(u.uM,false,mvp);gl.uniform1f(u.uPh,r.ph);gl.uniform1f(u.uMp,st.morph);
+    gl.uniform1f(u.uPs,r.ps);gl.uniform3fv(u.uC,ctx.palBuf);gl.uniform1f(u.uA,st.opacity*.95);
+    gl.drawArrays(gl.POINTS,0,r.n);
     gl.bindVertexArray(null);
   },
-  render2D(cn,w,h,_t,_i,st,ctx){
-    const col=ctx.palette.stops[2].map(v=>Math.round(v*255)),{a,b,c,d}={a:-2.24,b:.43,c:-.65,d:-2.43,...st.params};
-    cn.fillStyle=`rgba(${col[0]},${col[1]},${col[2]},.35)`;let x=.1,y=.1;
-    const sc=Math.min(w,h)*.2,cx=w*.5,cy=h*.5;
-    for(let i=0;i<2200;i++){const nx=Math.sin(a*y)-Math.cos(b*x),ny=Math.sin(c*x)-Math.cos(d*y);x=nx;y=ny;cn.fillRect(cx+x*sc,cy+y*sc,1.3,1.3);}
+  render2D(cn,w,h,t,_i,st,ctx){
+    const s=ctx.palette.stops[2],{a,b,c,d}={a:-2.24,b:.43,c:-.65,d:-2.43,...st.params};
+    cn.fillStyle=`rgba(${(s[0]*255)|0},${(s[1]*255)|0},${(s[2]*255)|0},.35)`;let x=.1,y=.1;
+    const sc=Math.min(w,h)*.2,cx=w*.5,cy=h*.5,da=Math.sin(t*.25)*.06;
+    for(let i=0;i<2200;i++){const nx=Math.sin((a+da)*y)-Math.cos(b*x),ny=Math.sin(c*x)-Math.cos(d*y);x=nx;y=ny;cn.fillRect(cx+x*sc,cy+y*sc,1.3,1.3);}
   },
   dispose(_gl,ctx){if(!this._r)return;for(const k of["prog","vao","pb","vb"])ctx?.del?.(this._r[k]);this._r=null;},
 };

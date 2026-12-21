@@ -801,6 +801,7 @@
   "nav.health": "Health",
   "nav.login": "LOGIN",
   "nav.node": "[NODE]",
+  "nav.skip_content": "Skip to main content",
   "nav.rss": "RSS",
   "nav.sitemap": "Sitemap",
   "notif.and_more.few": "and {count} more",

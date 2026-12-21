@@ -126,6 +126,7 @@ func (h *SEOAdminHandler) buildViewData(r *http.Request) SEOAdminViewData {
 	gs := seo.LoadGlobalSettings(all)
 
 	sess, user := currentSession(r)
+	sc.CurrentUser = user
 	var csrfTok, username string
 	if sess != nil {
 		csrfTok = sess.CSRFToken

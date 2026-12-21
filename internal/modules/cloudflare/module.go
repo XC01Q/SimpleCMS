@@ -72,15 +72,21 @@ func (m *Module) AdminRoutes(r module.Router) {
 		return
 	}
 	cfLimiter := auth.NewRateLimiter(2.0, 15)
-	r.Handle("GET /cloudflare", adm.RequireAuth(http.HandlerFunc(cfH.HandlePage)))
-	r.Handle("POST /cloudflare/network", cfLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(cfH.HandleNetworkUpdate)))))
-	r.Handle("POST /cloudflare/refresh-ranges", cfLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(cfH.HandleRefreshRanges)))))
-	r.Handle("POST /cloudflare/connect", cfLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(cfH.HandleTokenConnect)))))
-	r.Handle("POST /cloudflare/verify", cfLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(cfH.HandleTokenVerify)))))
-	r.Handle("POST /cloudflare/disconnect", cfLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(cfH.HandleTokenDisconnect)))))
-	r.Handle("POST /cloudflare/turnstile", cfLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(cfH.HandleTurnstileSave)))))
-	r.Handle("POST /cloudflare/plan", cfLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(cfH.HandlePlan)))))
-	r.Handle("POST /cloudflare/apply", cfLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(cfH.HandleApply)))))
+	canRead := func(h http.Handler) http.Handler {
+		return adm.RequireAuth(adm.RequirePermission("cloudflare.read", h))
+	}
+	canManage := func(h http.Handler) http.Handler {
+		return cfLimiter.Middleware(adm.RequireAuth(adm.RequirePermission("cloudflare.manage", adm.RequireCSRF(h))))
+	}
+	r.Handle("GET /cloudflare", canRead(http.HandlerFunc(cfH.HandlePage)))
+	r.Handle("POST /cloudflare/network", canManage(http.HandlerFunc(cfH.HandleNetworkUpdate)))
+	r.Handle("POST /cloudflare/refresh-ranges", canManage(http.HandlerFunc(cfH.HandleRefreshRanges)))
+	r.Handle("POST /cloudflare/connect", canManage(http.HandlerFunc(cfH.HandleTokenConnect)))
+	r.Handle("POST /cloudflare/verify", canManage(http.HandlerFunc(cfH.HandleTokenVerify)))
+	r.Handle("POST /cloudflare/disconnect", canManage(http.HandlerFunc(cfH.HandleTokenDisconnect)))
+	r.Handle("POST /cloudflare/turnstile", canManage(http.HandlerFunc(cfH.HandleTurnstileSave)))
+	r.Handle("POST /cloudflare/plan", canManage(http.HandlerFunc(cfH.HandlePlan)))
+	r.Handle("POST /cloudflare/apply", canManage(http.HandlerFunc(cfH.HandleApply)))
 }
 
 func (m *Module) NavItems() []module.NavItem {

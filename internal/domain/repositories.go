@@ -28,6 +28,7 @@ type SessionRepository interface {
 	Create(ctx context.Context, session *Session) error
 	Get(ctx context.Context, id string) (*Session, error)
 	Delete(ctx context.Context, id string) error
+	DeleteByUserID(ctx context.Context, userID int64) error
 	DeleteExpired(ctx context.Context) (int64, error)
 }
 

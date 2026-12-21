@@ -13,15 +13,15 @@ SimpleCMS konfiguriert Infrastruktur über Umgebungsvariablen (`.env` in Docker 
 | `SIMPLECMS_MEDIA_DIR` | `./data/media` | Speicherverzeichnis für hochgeladene und gerasterte Medien. |
 | `SIMPLECMS_BASE_URL` | `http://localhost:8080` | Öffentliche kanonische Basis-URL für OpenGraph, Sitemap, RSS, IndexNow und Weiterleitungen. |
 | `SIMPLECMS_SECRET` | `""` | **In Produktion erforderlich** (mind. 16 Zeichen): leitet HMAC-Schlüssel für Cookies/CSRF, AES-256-GCM (HKDF) und `X-Origin-Auth` ab. Ohne Wert pro Start flüchtig. |
-| `SIMPLECMS_SECURE_COOKIES` | `true` | Setzt das `Secure`-Flag für Auth-/CSRF-Cookies (`false` nur für lokale `http://`-Tests). |
+| `SIMPLECMS_SECURE_COOKIES` | `false` | Setzt das `Secure`-Flag für Auth-/CSRF-Cookies (`true` hinter HTTPS in Produktion empfohlen; `false` für lokales `http://localhost`). |
 | `SIMPLECMS_ADMIN_PATH` | `/_sysadmin` | Benutzerdefiniertes Präfix für das Admin-Panel (altes `/_sysadmin` liefert `404`). |
 | `SIMPLECMS_METRICS_TOKEN` | `""` | Bearer-Token zur Aktivierung von `GET /metrics` im Prometheus-Format (`404` wenn leer). |
-| `SIMPLECMS_HEALTHCHECK_INTERVAL` | `300s` | Intervall des Hintergrund-Workers für Construct-Healthchecks (`<= 0` deaktiviert). |
+| `SIMPLECMS_HEALTHCHECK_INTERVAL` | `5m` | Intervall des Hintergrund-Workers für Construct-Healthchecks (`<= 0` deaktiviert). |
 | `SIMPLECMS_DISABLE_HEALTHCHECKS` | `false` | Auf `true` setzen, um ausgehende Healthcheck-Anfragen zum Schutz der Server-IP zu unterbinden. |
 | `SIMPLECMS_CF_MODE` | `off` | Cloudflare-Integrationsmodus: `off`, `proxy` oder `tunnel`. |
 | `SIMPLECMS_CF_ORIGIN_LOCK` | `false` | Blockiert direkte nicht vertrauenswürdige Anfragen bei `true` (`Hijack+Close` außerhalb von `off`). |
-| `SIMPLECMS_ORIGIN_AUTH_TOKEN` | `""` | Gemeinsames HKDF-Secret für `X-Origin-Auth`, geprüft in konstanter Zeit (`simplecms origin-auth-token`). |
-| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16` | Kommagetrennte Proxy-/Bridge-CIDRs für `CF-Connecting-IP` und `X-Origin-Auth`. |
+| `SIMPLECMS_ORIGIN_AUTH_TOKEN` | `""` | Gemeinsames HKDF-Secret für `Caddyfile.cloudflare` in `X-Origin-Auth` (vom Server aus `SIMPLECMS_SECRET` abgeleitet; Ausgabe über `simplecms origin-auth-token`). |
+| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8` | Kommagetrennte Proxy-/Bridge-CIDRs für `CF-Connecting-IP` und `X-Origin-Auth`. |
 | `SIMPLECMS_TURNSTILE_SITEKEY` | `""` | Env-Überschreibung für den öffentlichen Cloudflare-Turnstile-Schlüssel (Vorrang vor DB). |
 | `SIMPLECMS_TURNSTILE_SECRET` | `""` | Env-Überschreibung für das Turnstile-`siteverify`-Secret (niemals in HTML, Logs oder Exporten). |
 | `CLOUDFLARE_TUNNEL_TOKEN` | `""` | Zero-Trust-Tunnel-Token für den `cloudflared`-Service unter `--profile tunnel`. |
@@ -30,7 +30,7 @@ SimpleCMS konfiguriert Infrastruktur über Umgebungsvariablen (`.env` in Docker 
 | `SIMPLECMS_AUTO_SETUP` | `false` | Aktiviert nicht-interaktives Headless-Setup bei neuer Datenbank. |
 | `SIMPLECMS_ADMIN_USER` | `""` | Initialer Admin-Benutzername bei `SIMPLECMS_AUTO_SETUP=true`. |
 | `SIMPLECMS_ADMIN_PASS` | `""` | Initiales Admin-Passwort (>= 10 Zeichen) bei `SIMPLECMS_AUTO_SETUP=true`. |
-| `SIMPLECMS_SITE_NAME` | `""` | Initialer Seitentitel beim Headless-Auto-Setup. |
+| `SIMPLECMS_SITE_NAME` | `SimpleCMS` | Initialer Seitentitel beim Headless-Auto-Setup. |
 | `SIMPLECMS_PRESET` | `blog` | Modul-Bereitstellungspreset (`minimal`, `blog`, `community`, `full`). |
 | `SIMPLECMS_MODULES` | `""` | Explizite kommagetrennte Modulliste oder `all` (überschreibt Preset und DB-Flags). |
 | `SIMPLECMS_SMTP_HOST` | `""` | Externer SMTP-Relay-Host (lokale Hosts sind zum Schutz der Origin-IP blockiert). |

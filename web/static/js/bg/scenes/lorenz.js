@@ -48,7 +48,7 @@ export default {
     const fBuf = ctx.buf(frac); const lf = gl.getAttribLocation(prog, "f");
     if (lf >= 0) { gl.enableVertexAttribArray(lf); gl.vertexAttribPointer(lf, 1, gl.FLOAT, false, 0, 0); }
     gl.bindVertexArray(null);
-    this._res = { prog, vao, pBuf, fBuf, steps, asp: 16 / 9, rx: 0.25, ry: 0, phase: 0 };
+    this._res = { prog, vao, pBuf, fBuf, u: ctx.ul(gl, prog, ["uMVP", "uMorph", "uPhase", "uC", "uA"]), steps, asp: 16 / 9, rx: 0.25, ry: 0, phase: 0 };
   },
 
   resize(w, h) { if (this._res) this._res.asp = Math.max(0.2, w / Math.max(1, h)); },
@@ -62,29 +62,29 @@ export default {
 
   render(gl, st, ctx) {
     const r = this._res; if (!gl || !r) return;
-    const mvp = ctx.mat4.mul(ctx.mat4.persp(0.85, r.asp, 0.1, 20), ctx.mat4.rotXY(r.rx, r.ry, 3.3));
-    gl.enable(gl.DEPTH_TEST); gl.useProgram(r.prog); gl.bindVertexArray(r.vao);
-    gl.uniformMatrix4fv(gl.getUniformLocation(r.prog, "uMVP"), false, mvp);
-    gl.uniform1f(gl.getUniformLocation(r.prog, "uMorph"), st.morph);
-    gl.uniform1f(gl.getUniformLocation(r.prog, "uPhase"), r.phase);
-    gl.uniform3fv(gl.getUniformLocation(r.prog, "uC"), new Float32Array(ctx.palette.stops.flat()));
-    gl.uniform1f(gl.getUniformLocation(r.prog, "uA"), st.opacity);
-    const prim = st.renderMode === "points" ? gl.POINTS : gl.LINE_STRIP;
-    gl.drawArrays(prim, 0, r.steps);
-    gl.bindVertexArray(null);
+    const u = r.u, mvp = ctx.mat4.mvp(0.85, r.asp, 0.1, 20, r.rx, r.ry, 3.3);
+    gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.useProgram(r.prog); gl.bindVertexArray(r.vao);
+    gl.uniformMatrix4fv(u.uMVP, false, mvp);
+    gl.uniform1f(u.uMorph, st.morph);
+    gl.uniform1f(u.uPhase, r.phase);
+    gl.uniform3fv(u.uC, ctx.palBuf);
+    gl.uniform1f(u.uA, st.opacity);
+    gl.drawArrays(st.renderMode === "points" ? gl.POINTS : gl.LINE_STRIP, 0, r.steps);
+    gl.depthMask(true); gl.bindVertexArray(null);
   },
 
   render2D(c, w, h, t, _inp, st, ctx) {
-    const col = ctx.palette.stops[0].map((v) => Math.round(v * 255));
-    c.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},0.55)`;
+    const s = ctx.palette.stops[0];
+    c.strokeStyle = `rgba(${(s[0] * 255) | 0},${(s[1] * 255) | 0},${(s[2] * 255) | 0},0.55)`;
     c.lineWidth = 1.3;
     const { sigma, rho, beta } = { sigma: 10, rho: 28, beta: 2.667, ...st.params };
     let x = 0.2, y = 0, z = 0, dt = 0.008;
+    const ct = Math.cos(t * 0.2), sn = Math.sin(t * 0.2), sc = Math.min(w, h) * 0.015, scZ = Math.min(w, h) * 0.014;
     c.beginPath();
     for (let i = 0; i < 1600; i++) {
       x += sigma * (y - x) * dt; y += (x * (rho - z) - y) * dt; z += (x * y - beta * z) * dt;
-      const px = w * 0.5 + (x * Math.cos(t * 0.2) - y * Math.sin(t * 0.2)) * (Math.min(w, h) * 0.015);
-      const py = h * 0.5 - (z - 25) * (Math.min(w, h) * 0.014);
+      const px = w * 0.5 + (x * ct - y * sn) * sc;
+      const py = h * 0.5 - (z - 25) * scZ;
       if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
     }
     c.stroke();

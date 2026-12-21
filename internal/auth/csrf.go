@@ -27,9 +27,8 @@ type CSRFManager struct {
 	settings      domain.SettingsRepository
 	secureCookies bool
 
-	secretOnce sync.Once
-	secret     []byte
-	secretErr  error
+	secretMu sync.RWMutex
+	secret   []byte
 }
 
 // NewCSRFManager creates a CSRFManager.
@@ -41,31 +40,39 @@ func NewCSRFManager(settings domain.SettingsRepository, secureCookies bool) *CSR
 }
 
 func (c *CSRFManager) getSecret(ctx context.Context) ([]byte, error) {
-	c.secretOnce.Do(func() {
-		raw, err := c.settings.Get(ctx, csrfSecretKey)
-		if err == nil && len(raw) >= 64 {
-			decoded, decErr := hex.DecodeString(raw)
-			if decErr == nil && len(decoded) >= 32 {
-				c.secret = decoded
-				return
-			}
-		} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
-			c.secretErr = err
-			return
-		}
+	c.secretMu.RLock()
+	if len(c.secret) >= 32 {
+		s := c.secret
+		c.secretMu.RUnlock()
+		return s, nil
+	}
+	c.secretMu.RUnlock()
 
-		buf := make([]byte, 32)
-		if _, err := rand.Read(buf); err != nil {
-			c.secretErr = fmt.Errorf("generate csrf secret: %w", err)
-			return
+	c.secretMu.Lock()
+	defer c.secretMu.Unlock()
+	if len(c.secret) >= 32 {
+		return c.secret, nil
+	}
+	raw, err := c.settings.Get(ctx, csrfSecretKey)
+	if err == nil && len(raw) >= 64 {
+		decoded, decErr := hex.DecodeString(raw)
+		if decErr == nil && len(decoded) >= 32 {
+			c.secret = decoded
+			return c.secret, nil
 		}
-		if err := c.settings.Set(ctx, csrfSecretKey, hex.EncodeToString(buf)); err != nil {
-			c.secretErr = fmt.Errorf("persist csrf secret: %w", err)
-			return
-		}
-		c.secret = buf
-	})
-	return c.secret, c.secretErr
+	} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return nil, err
+	}
+
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return nil, fmt.Errorf("generate csrf secret: %w", err)
+	}
+	if err := c.settings.Set(ctx, csrfSecretKey, hex.EncodeToString(buf)); err != nil {
+		return nil, fmt.Errorf("persist csrf secret: %w", err)
+	}
+	c.secret = buf
+	return c.secret, nil
 }
 
 // GenerateToken generates a 32-byte random hex CSRF token.

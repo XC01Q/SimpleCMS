@@ -59,7 +59,7 @@ func New(deps Deps) *Module {
 func (m *Module) ID() string             { return "reactions" }
 func (m *Module) Version() string        { return "1.0.0" }
 func (m *Module) Deps() []string         { return []string{"core", "accounts"} }
-func (m *Module) OptionalDeps() []string { return []string{"notifications"} }
+func (m *Module) OptionalDeps() []string { return []string{"notifications", "analytics"} }
 func (m *Module) Migrations() fs.FS      { return migrationsFS }
 
 func (m *Module) Settings() []module.SettingDef {

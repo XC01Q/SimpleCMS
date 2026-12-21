@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -354,15 +355,21 @@ func (h *PublicHandler) HandleLangSwitch(w http.ResponseWriter, r *http.Request)
 		Secure:   isHTTPS,
 	})
 
-	next := sanitizeLocalPath(r.URL.Query().Get("next"), h.adminBase())
-	if next == "" {
-		next = sanitizeLocalPath(r.FormValue("next"), h.adminBase())
+	rawNext := r.URL.Query().Get("next")
+	if strings.TrimSpace(rawNext) == "" {
+		rawNext = r.FormValue("next")
 	}
+	next := sanitizeLocalPath(rawNext, h.adminBase())
 	_, stripped, _ := StripLangPrefix(next)
-	if stripped == "" {
-		stripped = "/"
+	stripped = sanitizeLocalPath(stripped, h.adminBase())
+
+	isAdmin := false
+	if h.adminAuth != nil {
+		if _, u, authErr := h.adminAuth.Authenticate(r); authErr == nil && u != nil {
+			isAdmin = true
+		}
 	}
-	if strings.HasPrefix(stripped, h.adminBase()) {
+	if isAdmin && strings.HasPrefix(stripped, h.adminBase()) {
 		// #nosec G124 -- non-PII admin UI language preference cookie; Secure tracks TLS scheme for localhost compatibility
 		http.SetCookie(w, &http.Cookie{
 			Name:     "admin_lang",
@@ -373,21 +380,30 @@ func (h *PublicHandler) HandleLangSwitch(w http.ResponseWriter, r *http.Request)
 			HttpOnly: true,
 			Secure:   isHTTPS,
 		})
-		// #nosec G706 G710 -- stripped validated via sanitizeLocalPath as relative local path
-		http.Redirect(w, r, stripped, http.StatusSeeOther)
+		http.Redirect(w, r, safeRelativeURL(stripped), http.StatusSeeOther) // #nosec G710 -- strictly validated relative path via safeRelativeURL
 		return
 	}
-	target := LangPath(norm, sc.SiteLang, stripped)
-	// #nosec G706 G710 -- target validated via sanitizeLocalPath + LangPath relative prefix
-	http.Redirect(w, r, target, http.StatusSeeOther)
+	target := safeRelativeURL(LangPath(norm, sc.SiteLang, stripped))
+	http.Redirect(w, r, target, http.StatusSeeOther) // #nosec G710 -- strictly validated relative path via safeRelativeURL
 }
 
 func sanitizeLocalPath(raw, _ string) string {
+	return safeRelativeURL(raw)
+}
+
+func safeRelativeURL(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" || s[0] != '/' || strings.HasPrefix(s, "//") || strings.ContainsAny(s, "\\\r\n") {
 		return "/"
 	}
-	return s
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.Path == "" || u.Path[0] != '/' || strings.HasPrefix(u.Path, "//") {
+		return "/"
+	}
+	if u.RawQuery != "" {
+		return u.Path + "?" + u.RawQuery
+	}
+	return u.Path
 }
 
 var langHomePaths = map[string]string{

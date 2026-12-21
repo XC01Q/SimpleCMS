@@ -229,6 +229,18 @@ func (t *Tracker) ActiveReaders() int {
 
 func (t *Tracker) recordActiveReader(hash string, now time.Time) {
 	t.activeMu.Lock()
+	if _, exists := t.active[hash]; !exists && len(t.active) >= 20000 {
+		cutoff := now.Add(-activeReaderTTL)
+		for k, seen := range t.active {
+			if seen.Before(cutoff) {
+				delete(t.active, k)
+			}
+		}
+		if len(t.active) >= 20000 {
+			t.activeMu.Unlock()
+			return
+		}
+	}
 	t.active[hash] = now
 	t.activeMu.Unlock()
 }

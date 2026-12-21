@@ -15,7 +15,7 @@
       {{else}}
         <div class="node-banner-fallback mono">
           <div>
-            <div style="font-size:1.25rem; font-weight:700;">{{.SiteName}}</div>
+            <h1 style="margin:0; font-size:1.25rem; font-weight:700;">{{.SiteName}}</h1>
             <div class="kv-key">{{if .SiteSubtitle}}{{.SiteSubtitle}}{{else}}{{T .Lang "home.default_subtitle"}}{{end}}</div>
           </div>
           <svg width="110" height="72" viewBox="0 0 110 72" aria-hidden="true">
@@ -60,11 +60,11 @@
             <div class="meter-group mono">
               <div>
                 <div class="meter-label"><span>{{T .Lang "home.ram_heap"}}</span><span id="hud-ram">{{printf "%.1f" .MemMB}} {{T .Lang "time.unit_mb"}}</span></div>
-                <div class="meter-bar"><div id="hud-ram-bar" class="meter-fill" style="width: 24%;"></div></div>
+                <div class="meter-bar"><div id="hud-ram-bar" class="meter-fill" style="transform:scaleX(0.24);"></div></div>
               </div>
               <div>
                 <div class="meter-label"><span>{{T .Lang "home.uptime"}}</span><span id="hud-uptime">{{T .Lang "time.sec_short" "count" .Metrics.UptimeSec}}</span></div>
-                <div class="meter-bar"><div class="meter-fill warn" style="width: 68%;"></div></div>
+                <div class="meter-bar"><div class="meter-fill warn" style="transform:scaleX(0.68);"></div></div>
               </div>
               <div class="meter-label">
                 <span>{{T .Lang "home.readers_live"}} <strong id="hud-readers">{{.Metrics.ActiveReaders}}</strong></span>
@@ -101,7 +101,7 @@
           <div class="subpanel-header mono">{{T .Lang "home.cli_title"}}</div>
           <div class="subpanel-body">
             <div class="cli-window mono">
-              <div id="cli-output" class="cli-output">{{T .Lang "home.cli_ready"}}</div>
+              <div id="cli-output" class="cli-output" role="log" aria-live="polite">{{T .Lang "home.cli_ready"}}</div>
               <form id="cli-form" class="cli-form" autocomplete="off">
                 <span class="cli-prompt">guest@node:~$</span>
                 <input id="cli-input" class="cli-input" type="text" placeholder="{{T .Lang "home.cli_placeholder"}}" aria-label="{{T .Lang "home.cli_aria"}}">

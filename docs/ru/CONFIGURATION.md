@@ -13,15 +13,15 @@
 | `SIMPLECMS_MEDIA_DIR` | `./data/media` | Каталог загруженных и преобразованных медиафайлов. |
 | `SIMPLECMS_BASE_URL` | `http://localhost:8080` | Канонический публичный URL для OpenGraph, Sitemap, RSS, IndexNow и редиректов. |
 | `SIMPLECMS_SECRET` | `""` | **Обязателен в продакшене** (от 16 символов): ключ HMAC для cookie/CSRF, AES-256-GCM (HKDF) в БД и `X-Origin-Auth`. Без него генерируется временно при запуске. |
-| `SIMPLECMS_SECURE_COOKIES` | `true` | Флаг `Secure` для cookie авторизации и CSRF (`false` нужен только для локального теста по `http://`). |
+| `SIMPLECMS_SECURE_COOKIES` | `false` | Флаг `Secure` для cookie авторизации и CSRF (`true` рекомендуется за HTTPS в продакшене; `false` для локального `http://localhost`). |
 | `SIMPLECMS_ADMIN_PATH` | `/_sysadmin` | Пользовательский префикс админки (стандартный `/_sysadmin` отдаёт обычный `404` после переопределения). |
 | `SIMPLECMS_METRICS_TOKEN` | `""` | Bearer-токен для доступа к `GET /metrics` (Prometheus); если пусто — маршрут возвращает `404`. |
-| `SIMPLECMS_HEALTHCHECK_INTERVAL` | `300s` | Интервал фоновых проверок URL проектов Construct (`<= 0` отключает планировщик). |
+| `SIMPLECMS_HEALTHCHECK_INTERVAL` | `5m` | Интервал фоновых проверок URL проектов Construct (`<= 0` отключает планировщик). |
 | `SIMPLECMS_DISABLE_HEALTHCHECKS` | `false` | При `true` полностью запрещает исходящие healthcheck-запросы для защиты IP origin. |
 | `SIMPLECMS_CF_MODE` | `off` | Режим интеграции с Cloudflare: `off`, `proxy` или `tunnel`. |
 | `SIMPLECMS_CF_ORIGIN_LOCK` | `false` | Блокирует прямые недоверенные обращения при `true` (`Hijack+Close` вне режима `off`). |
-| `SIMPLECMS_ORIGIN_AUTH_TOKEN` | `""` | Общий HKDF-токен в заголовке `X-Origin-Auth` (печатается командой `simplecms origin-auth-token`). |
-| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16` | Список доверенных CIDR-прокси и мостов Docker для `CF-Connecting-IP` и `X-Origin-Auth`. |
+| `SIMPLECMS_ORIGIN_AUTH_TOKEN` | `""` | Общий HKDF-токен для `Caddyfile.cloudflare` в заголовке `X-Origin-Auth` (сервер вычисляет его из `SIMPLECMS_SECRET`; печатается командой `simplecms origin-auth-token`). |
+| `SIMPLECMS_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8` | Список доверенных CIDR-прокси и мостов Docker для `CF-Connecting-IP` и `X-Origin-Auth`. |
 | `SIMPLECMS_TURNSTILE_SITEKEY` | `""` | Переменная-оверрайд публичного ключа виджета Cloudflare Turnstile (приоритетнее БД). |
 | `SIMPLECMS_TURNSTILE_SECRET` | `""` | Переменная-оверрайд секрета Turnstile `siteverify` (не попадает в HTML, логи и экспорты). |
 | `CLOUDFLARE_TUNNEL_TOKEN` | `""` | Токен Cloudflare Zero Trust Tunnel для сервиса `cloudflared` в `--profile tunnel`. |
@@ -30,7 +30,7 @@
 | `SIMPLECMS_AUTO_SETUP` | `false` | Включает автоматическую неинтерактивную установку при пустой БД. |
 | `SIMPLECMS_ADMIN_USER` | `""` | Логин первого администратора при `SIMPLECMS_AUTO_SETUP=true`. |
 | `SIMPLECMS_ADMIN_PASS` | `""` | Пароль администратора (>= 10 символов) при `SIMPLECMS_AUTO_SETUP=true`. |
-| `SIMPLECMS_SITE_NAME` | `""` | Название сайта при автоустановке. |
+| `SIMPLECMS_SITE_NAME` | `SimpleCMS` | Название сайта при автоустановке. |
 | `SIMPLECMS_PRESET` | `blog` | Пресет развёртывания модулей (`minimal`, `blog`, `community`, `full`). |
 | `SIMPLECMS_MODULES` | `""` | Явный список модулей через запятую или `all` (переопределяет пресет и флаги в БД). |
 | `SIMPLECMS_SMTP_HOST` | `""` | Хост внешнего SMTP-релея (localhost и приватные сети заблокированы для защиты IP origin). |

@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/simplecms/simplecms/internal/security"
 )
 
 var (
@@ -63,13 +65,8 @@ func ValidateRelayConfig(cfg Config) error {
 		return fmt.Errorf("invalid SMTP From address")
 	}
 	if !cfg.AllowLocalForTest {
-		if host == "localhost" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+		if err := security.ValidatePublicHost(host); err != nil {
 			return ErrLocalSMTPRefused
-		}
-		if ip := net.ParseIP(host); ip != nil {
-			if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
-				return ErrLocalSMTPRefused
-			}
 		}
 	}
 	return nil
@@ -91,25 +88,43 @@ func (s *Sender) Send(ctx context.Context, to, subject, body string) error {
 
 	addr := net.JoinHostPort(strings.TrimSpace(s.cfg.Host), strconv.Itoa(s.cfg.Port))
 	dialer := &net.Dialer{Timeout: s.cfg.Timeout}
+	if !s.cfg.AllowLocalForTest {
+		dialer.Control = security.SafeDialControl
+	}
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("dial external SMTP relay: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(s.cfg.Timeout))
 
-	client, err := smtp.NewClient(conn, strings.TrimSpace(s.cfg.Host))
+	host := strings.TrimSpace(s.cfg.Host)
+	tlsCfg := &tls.Config{
+		ServerName: host,
+		MinVersion: tls.VersionTLS12,
+	}
+	if !s.cfg.AllowLocalForTest && s.cfg.Port == 465 {
+		tlsConn := tls.Client(conn, tlsCfg)
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			return fmt.Errorf("SMTP implicit TLS handshake failed: %w", err)
+		}
+		conn = tlsConn
+		defer func() { _ = tlsConn.Close() }()
+	}
+
+	client, err := smtp.NewClient(conn, host)
 	if err != nil {
 		return fmt.Errorf("init SMTP client: %w", err)
 	}
 	defer func() { _ = client.Close() }()
 
-	if ok, _ := client.Extension("STARTTLS"); ok {
-		tlsCfg := &tls.Config{
-			ServerName: strings.TrimSpace(s.cfg.Host),
-			MinVersion: tls.VersionTLS12,
-		}
-		if err := client.StartTLS(tlsCfg); err != nil {
-			return fmt.Errorf("SMTP STARTTLS failed: %w", err)
+	if s.cfg.Port != 465 || s.cfg.AllowLocalForTest {
+		if ok, _ := client.Extension("STARTTLS"); ok {
+			if err := client.StartTLS(tlsCfg); err != nil {
+				return fmt.Errorf("SMTP STARTTLS failed: %w", err)
+			}
+		} else if !s.cfg.AllowLocalForTest {
+			return fmt.Errorf("SMTP relay does not advertise required STARTTLS")
 		}
 	}
 

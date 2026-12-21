@@ -318,7 +318,7 @@
         <div class="subpanel-body">
           <div class="kv-key mono" style="margin-bottom:0.75rem;">{{T .Lang "admin.cloudflare.checklist_intro"}}</div>
           {{if .IPLeaks}}
-          <table class="data-table mono">
+          <div class="table-wrap"><table class="data-table mono">
             <thead><tr><th>{{T .Lang "admin.cloudflare.th_status"}}</th><th>TARGET</th><th>{{T .Lang "admin.cloudflare.th_detail"}}</th></tr></thead>
             <tbody>
               {{range .IPLeaks}}
@@ -329,7 +329,7 @@
               </tr>
               {{end}}
             </tbody>
-          </table>
+          </table></div>
           {{else}}
           <div class="kv-key mono">{{T .Lang "admin.cloudflare.leak_empty"}}</div>
           {{end}}
@@ -341,7 +341,7 @@
     <div class="subpanel">
       <div class="subpanel-header mono">{{T .Lang "admin.cloudflare.audit_log"}}</div>
       <div class="subpanel-body">
-        <table class="data-table mono">
+        <div class="table-wrap"><table class="data-table mono">
           <thead><tr><th>{{T .Lang "admin.cloudflare.th_time"}}</th><th>{{T .Lang "admin.cloudflare.th_actor"}}</th><th>{{T .Lang "admin.cloudflare.th_action"}}</th><th>{{T .Lang "admin.cloudflare.th_status"}}</th><th>{{T .Lang "admin.cloudflare.th_detail"}}</th></tr></thead>
           <tbody>
             {{range .Audits}}
@@ -356,7 +356,7 @@
             <tr><td colspan="5" class="kv-key">{{T .Lang "admin.cloudflare.audit_empty"}}</td></tr>
             {{end}}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </div>
   </div>

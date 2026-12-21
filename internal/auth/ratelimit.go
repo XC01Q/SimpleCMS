@@ -70,6 +70,16 @@ func (rl *RateLimiter) Allow(ip string) bool {
 
 	b, ok := rl.buckets[ip]
 	if !ok {
+		if len(rl.buckets) >= 20000 {
+			for k, entry := range rl.buckets {
+				if now.Sub(entry.lastSeen) > 10*time.Minute {
+					delete(rl.buckets, k)
+				}
+			}
+			if len(rl.buckets) >= 20000 {
+				return false
+			}
+		}
 		rl.buckets[ip] = &bucket{
 			tokens:   rl.burst - 1,
 			lastSeen: now,

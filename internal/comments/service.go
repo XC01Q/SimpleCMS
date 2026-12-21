@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -264,7 +265,10 @@ func (s *Service) Create(ctx context.Context, r *http.Request, user *domain.User
 		}
 		var reqHost string
 		if r != nil {
-			reqHost = r.Host
+			reqHost = strings.TrimSpace(r.Host)
+			if h, _, splitErr := net.SplitHostPort(reqHost); splitErr == nil {
+				reqHost = h
+			}
 		}
 		if err := s.turnstile.Verify(ctx, in.TurnstileToken, auth.ClientIP(r), reqHost, "comment"); err != nil {
 			s.limiter.RecordFailure(r, actorKey)
@@ -469,6 +473,19 @@ func (s *Service) Edit(ctx context.Context, user *domain.User, commentID int64, 
 	if c.Status == domain.CommentStatusDeleted {
 		return nil, domain.ErrValidation
 	}
+	if !isMod {
+		if user.Status != "" && user.Status != domain.UserStatusActive {
+			return nil, domain.ErrForbidden
+		}
+		if s.isModerationEnabled() && s.modRepo != nil {
+			if act, mErr := s.modRepo.HasActiveMute(ctx, user.ID, time.Now().UTC()); mErr == nil && act != nil {
+				return nil, fmt.Errorf("%w: muted (%s)", domain.ErrForbidden, act.Reason)
+			}
+		}
+		if disabled, _ := s.repo.IsTargetDisabled(ctx, c.TargetType, c.TargetID); disabled {
+			return nil, fmt.Errorf("%w: comments are disabled on this entry", domain.ErrForbidden)
+		}
+	}
 	cfg := s.LoadConfig(ctx)
 	if !isMod && time.Since(c.CreatedAt) > time.Duration(cfg.EditWindowMin)*time.Minute {
 		return nil, fmt.Errorf("%w: comment edit window (%dm) expired", domain.ErrForbidden, cfg.EditWindowMin)
@@ -478,8 +495,20 @@ func (s *Service) Edit(ctx context.Context, user *domain.User, commentID int64, 
 	if bodyMD == "" || len([]rune(bodyMD)) > cfg.MaxLength {
 		return nil, fmt.Errorf("%w: invalid comment length", domain.ErrValidation)
 	}
-	if CountLinks(bodyMD) > cfg.MaxLinks {
+	lowBody := strings.ToLower(bodyMD)
+	for _, sw := range cfg.StopWords {
+		if strings.Contains(lowBody, sw) {
+			return nil, fmt.Errorf("%w: comment matches restricted term", domain.ErrValidation)
+		}
+	}
+	linkCount := CountLinks(bodyMD)
+	if linkCount > cfg.MaxLinks {
 		return nil, fmt.Errorf("%w: too many links", domain.ErrValidation)
+	}
+	if linkCount > 0 && cfg.MinAccountAgeLinksHours > 0 && !isMod {
+		if time.Since(user.CreatedAt) < time.Duration(cfg.MinAccountAgeLinksHours)*time.Hour {
+			return nil, fmt.Errorf("%w: account must be at least %dh old to post links", domain.ErrForbidden, cfg.MinAccountAgeLinksHours)
+		}
 	}
 	rendered, err := s.renderer.Render(bodyMD)
 	if err != nil {
@@ -534,10 +563,6 @@ func (s *Service) Report(ctx context.Context, user *domain.User, commentID int64
 		return false, err
 	}
 	cfg := s.LoadConfig(ctx)
-	_, hidden, err := s.repo.IncrementReportAndAutoHide(ctx, commentID, cfg.AutohideReports)
-	if err != nil {
-		return false, err
-	}
 	reason := strings.ToLower(strings.TrimSpace(reasonCode))
 	if reason == "" {
 		reason = "other"
@@ -545,6 +570,19 @@ func (s *Service) Report(ctx context.Context, user *domain.User, commentID int64
 	det := strings.TrimSpace(details)
 
 	if s.isModerationEnabled() && s.bus != nil {
+		// Record local dedup row first (unique index on (comment_id, reporter_id)) to block repeat report floods.
+		if err := s.repo.CreateLocalReport(ctx, &domain.CommentReport{
+			CommentID:  c.ID,
+			ReporterID: user.ID,
+			ReasonCode: reason,
+			Details:    det,
+		}); err != nil {
+			return false, err
+		}
+		_, hidden, err := s.repo.IncrementReportAndAutoHide(ctx, commentID, cfg.AutohideReports)
+		if err != nil {
+			return false, err
+		}
 		eventbus.PublishTyped(s.bus, eventbus.EventReportCreated, eventbus.ReportEventPayload{
 			TargetType:  domain.ModTargetComment,
 			TargetID:    c.ID,
@@ -553,13 +591,21 @@ func (s *Service) Report(ctx context.Context, user *domain.User, commentID int64
 			ReasonCode:  reason,
 			Details:     det,
 		})
-	} else {
-		_ = s.repo.CreateLocalReport(ctx, &domain.CommentReport{
-			CommentID:  c.ID,
-			ReporterID: user.ID,
-			ReasonCode: reason,
-			Details:    det,
-		})
+		s.recordAudit(ctx, user.Username, "comments.report", fmt.Sprintf("comment:%d", c.ID), "ok", reason)
+		return hidden, nil
+	}
+
+	if err := s.repo.CreateLocalReport(ctx, &domain.CommentReport{
+		CommentID:  c.ID,
+		ReporterID: user.ID,
+		ReasonCode: reason,
+		Details:    det,
+	}); err != nil {
+		return false, err
+	}
+	_, hidden, err := s.repo.IncrementReportAndAutoHide(ctx, commentID, cfg.AutohideReports)
+	if err != nil {
+		return false, err
 	}
 	s.recordAudit(ctx, user.Username, "comments.report", fmt.Sprintf("comment:%d", c.ID), "ok", reason)
 	return hidden, nil

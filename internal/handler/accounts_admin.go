@@ -277,6 +277,12 @@ func (h *AccountsAdminHandler) HandleInviteCreate(w http.ResponseWriter, r *http
 		return
 	}
 	roleName := strings.TrimSpace(r.FormValue("role"))
+	if roleName != "" && !strings.EqualFold(roleName, rbac.RoleReader) {
+		if h.rbacSvc != nil && !h.rbacSvc.Can(r.Context(), user, rbac.PermRoleManage, nil) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+	}
 	ttlHours, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("ttl_hours")))
 	rawCode, _, err := h.accounts.CreateInvite(r.Context(), user.Username, user.ID, roleName, ttlHours)
 	if err != nil {
@@ -288,6 +294,8 @@ func (h *AccountsAdminHandler) HandleInviteCreate(w http.ResponseWriter, r *http
 	data := h.buildViewData(r)
 	data.NewInviteCode = rawCode
 	data.Success = i18n.T(data.Lang, "admin.users.msg_invite_created")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
 	h.renderer.RenderPage(w, http.StatusOK, "admin_users.html", data)
 }
 

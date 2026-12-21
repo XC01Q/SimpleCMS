@@ -1,0 +1,25 @@
+name: Feature Request
+description: Propose a new feature or module improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What problem does this solve? Does it belong in core or an opt-in module?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Alignment with SimpleCMS principles
+      options:
+        - label: Works without Node.js / npm / frontend bundlers
+        - label: Preserves strict CSP and privacy-by-default guarantees
+        - label: Can be implemented as an opt-in module (or clearly belongs in core)

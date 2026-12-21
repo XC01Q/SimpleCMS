@@ -102,8 +102,9 @@ func (h *ReactionsHandler) HandleToggleReaction(w http.ResponseWriter, r *http.R
 		if us != nil {
 			csrfTok = us.CSRFToken
 		}
+		authorID, _ := strconv.ParseInt(strings.TrimSpace(r.FormValue("author_id")), 10, 64)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(h.renderReactionBarHTML(ctx, sc.Lang, u, csrfTok, targetType, targetID, 0, &summary))) // #nosec G705 -- HTML escaped inside helper
+		_, _ = w.Write([]byte(h.renderReactionBarHTML(ctx, sc.Lang, u, csrfTok, targetType, targetID, authorID, &summary))) // #nosec G705 -- HTML escaped inside helper
 		return
 	}
 	http.Redirect(w, r, safeFixedReturnPath(targetType), http.StatusSeeOther)
@@ -373,7 +374,7 @@ func (h *ReactionsHandler) renderReactionBarHTML(ctx context.Context, lang strin
 		}
 	}
 
-	barID := fmt.Sprintf("reaction-bar-%s-%d", targetType, targetID)
+	barID := html.EscapeString(fmt.Sprintf("reaction-bar-%s-%d", targetType, targetID))
 	var b strings.Builder
 	fmt.Fprintf(&b, `<div class="reaction-bar" id="%s">`, barID)
 	for _, kind := range kinds {
@@ -385,8 +386,8 @@ func (h *ReactionsHandler) renderReactionBarHTML(ctx context.Context, lang strin
 		}
 		if user != nil {
 			fmt.Fprintf(&b, `<form method="post" action="/reactions/toggle" hx-post="/reactions/toggle" hx-target="#%s" hx-swap="outerHTML" class="inline-form">`, barID)
-			fmt.Fprintf(&b, `<input type="hidden" name="_csrf" value="%s"/><input type="hidden" name="target_type" value="%s"/><input type="hidden" name="target_id" value="%d"/><input type="hidden" name="kind" value="%s"/>`,
-				html.EscapeString(userCSRF), html.EscapeString(targetType), targetID, html.EscapeString(kind))
+			fmt.Fprintf(&b, `<input type="hidden" name="_csrf" value="%s"/><input type="hidden" name="target_type" value="%s"/><input type="hidden" name="target_id" value="%d"/><input type="hidden" name="author_id" value="%d"/><input type="hidden" name="kind" value="%s"/>`,
+				html.EscapeString(userCSRF), html.EscapeString(targetType), targetID, authorID, html.EscapeString(kind))
 			fmt.Fprintf(&b, `<button type="submit" class="reaction-pill%s" aria-label="%s">%s <span>%d</span></button></form>`,
 				activeCls, html.EscapeString(kind), glyph, cnt)
 		} else {
@@ -417,7 +418,7 @@ func (h *ReactionsHandler) renderReactionBarHTML(ctx context.Context, lang strin
 }
 
 func (h *ReactionsHandler) renderSubscribeButtonHTML(lang, userCSRF, subType string, targetID int64, active bool) string {
-	id := fmt.Sprintf("sub-btn-%s-%d", subType, targetID)
+	id := html.EscapeString(fmt.Sprintf("sub-btn-%s-%d", subType, targetID))
 	cls := ""
 	key := "reactions.subscribe"
 	if active {

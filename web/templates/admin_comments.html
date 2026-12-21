@@ -28,7 +28,7 @@
         <div class="subpanel-header mono">{{T .Lang "comments.queue_heading"}}</div>
         <div class="subpanel-body">
           {{if .Comments}}
-          <table class="data-table">
+          <div class="table-wrap"><table class="data-table">
             <thead>
               <tr>
                 <th>{{T .Lang "admin.col.id"}}</th>
@@ -60,14 +60,14 @@
               </tr>
               {{end}}
             </tbody>
-          </table>
+          </table></div>
           {{else}}
           <p class="mono kv-key">{{T .Lang "comments.no_comments"}}</p>
           {{end}}
 
           {{if .LocalReports}}
           <h4 class="mono">{{T .Lang "comments.local_reports_heading"}}</h4>
-          <table class="data-table">
+          <div class="table-wrap"><table class="data-table">
             <thead>
               <tr>
                 <th>{{T .Lang "admin.col.id"}}</th>
@@ -93,7 +93,7 @@
               </tr>
               {{end}}
             </tbody>
-          </table>
+          </table></div>
           {{end}}
         </div>
       </section>

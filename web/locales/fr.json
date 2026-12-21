@@ -801,6 +801,7 @@
   "nav.health": "Santé",
   "nav.login": "CONNEXION",
   "nav.node": "[NŒUD]",
+  "nav.skip_content": "Aller au contenu principal",
   "nav.rss": "RSS",
   "nav.sitemap": "Sitemap",
   "notif.and_more.few": "et {count} autres",

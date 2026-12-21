@@ -1,4 +1,24 @@
-# Enforce LF line endings on shell scripts committed from Windows
+# Enforce LF line endings across scripts, configs, and source files
+.gitattributes text eol=lf
+.gitignore text eol=lf
+.dockerignore text eol=lf
+.editorconfig text eol=lf
 *.sh text eol=lf
+*.go text eol=lf
+*.sql text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+Makefile text eol=lf
+Dockerfile text eol=lf
 Caddyfile* text eol=lf
 *.caddy text eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary
+*.woff2 binary

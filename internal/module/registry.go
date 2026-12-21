@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
@@ -68,8 +69,9 @@ type runningJob struct {
 
 // Registry manages registered modules, dependency resolution, presets, routes, jobs, and runtime state.
 type Registry struct {
-	mu       sync.RWMutex
-	modules  map[string]Module
+	lifecycleMu sync.Mutex
+	mu          sync.RWMutex
+	modules     map[string]Module
 	order    []string
 	resolved []Module
 	enabled  map[string]bool
@@ -384,6 +386,14 @@ func (r *Registry) applyPresetLocked(ctx context.Context, presetName string, per
 
 // ApplyPreset switches active modules to presetName cleanly without deleting module tables or rows.
 func (r *Registry) ApplyPreset(ctx context.Context, presetName string) error {
+	r.lifecycleMu.Lock()
+	defer r.lifecycleMu.Unlock()
+
+	p, ok := GetPreset(presetName)
+	if !ok {
+		return fmt.Errorf("%w: %q", ErrInvalidPreset, presetName)
+	}
+
 	r.mu.Lock()
 	if _, err := r.resolveLocked(); err != nil {
 		r.mu.Unlock()
@@ -393,15 +403,41 @@ func (r *Registry) ApplyPreset(ctx context.Context, presetName string) error {
 	for k, v := range r.enabled {
 		prev[k] = v
 	}
-	if err := r.applyPresetLocked(ctx, presetName, true); err != nil {
-		r.mu.Unlock()
-		return err
+	prevActive := r.active
+	want := make(map[string]bool, len(p.Modules))
+	for _, id := range p.Modules {
+		want[id] = true
+	}
+	if _, hasCore := r.modules["core"]; hasCore {
+		want["core"] = true
+	}
+	next := make(map[string]bool, len(r.order))
+	for _, id := range r.order {
+		if want[id] {
+			next[id] = true
+		}
 	}
 	resolved := make([]Module, len(r.resolved))
 	copy(resolved, r.resolved)
-	next := make(map[string]bool, len(r.enabled))
-	for k, v := range r.enabled {
-		next[k] = v
+	r.mu.Unlock()
+
+	// Run migrations for newly enabled modules BEFORE mutating state or persisting.
+	for _, m := range resolved {
+		id := m.ID()
+		if !prev[id] && next[id] {
+			if err := r.migrateOne(ctx, m); err != nil {
+				return err
+			}
+		}
+	}
+
+	r.mu.Lock()
+	err := r.applyPresetLocked(ctx, presetName, true)
+	if err != nil {
+		r.enabled = prev
+		r.active = prevActive
+		r.mu.Unlock()
+		return err
 	}
 	active := r.active
 	r.mu.Unlock()
@@ -409,9 +445,6 @@ func (r *Registry) ApplyPreset(ctx context.Context, presetName string) error {
 	for _, m := range resolved {
 		id := m.ID()
 		if !prev[id] && next[id] {
-			if err := r.migrateOne(ctx, m); err != nil {
-				return err
-			}
 			r.startModuleJobs(m)
 			eventbus.PublishTyped(r.bus, eventbus.EventModuleEnabled, eventbus.ModuleEventPayload{ModuleID: id, Version: m.Version()})
 		} else if prev[id] && !next[id] {
@@ -465,6 +498,9 @@ func (r *Registry) SyncModuleStates(ctx context.Context, states map[string]bool)
 
 // Enable enables id along with any disabled hard dependencies, runs migrations, and starts jobs.
 func (r *Registry) Enable(ctx context.Context, id string) ([]string, error) {
+	r.lifecycleMu.Lock()
+	defer r.lifecycleMu.Unlock()
+
 	id = strings.TrimSpace(strings.ToLower(id))
 	r.mu.Lock()
 	if _, err := r.resolveLocked(); err != nil {
@@ -492,7 +528,6 @@ func (r *Registry) Enable(ctx context.Context, id string) ([]string, error) {
 	var newlyEnabled []Module
 	for _, m := range r.resolved {
 		if toEnable[m.ID()] {
-			r.enabled[m.ID()] = true
 			newlyEnabled = append(newlyEnabled, m)
 		}
 	}
@@ -505,7 +540,19 @@ func (r *Registry) Enable(ctx context.Context, id string) ([]string, error) {
 		}
 		enabledIDs = append(enabledIDs, m.ID())
 	}
+
+	r.mu.Lock()
+	for _, m := range newlyEnabled {
+		r.enabled[m.ID()] = true
+	}
+	r.mu.Unlock()
+
 	if err := r.PersistStates(ctx); err != nil {
+		r.mu.Lock()
+		for _, m := range newlyEnabled {
+			r.enabled[m.ID()] = false
+		}
+		r.mu.Unlock()
 		return enabledIDs, err
 	}
 	for _, m := range newlyEnabled {
@@ -520,6 +567,9 @@ func (r *Registry) Enable(ctx context.Context, id string) ([]string, error) {
 
 // Disable turns off id (plus enabled dependents when cascade=true), stops its jobs, and preserves all DB data.
 func (r *Registry) Disable(ctx context.Context, id string, cascade bool) ([]string, error) {
+	r.lifecycleMu.Lock()
+	defer r.lifecycleMu.Unlock()
+
 	id = strings.TrimSpace(strings.ToLower(id))
 	if id == "core" {
 		return nil, ErrCoreProtected
@@ -585,7 +635,16 @@ func (r *Registry) Disable(ctx context.Context, id string, cascade bool) ([]stri
 		disabledIDs = append(disabledIDs, m.ID())
 	}
 	if err := r.PersistStates(ctx); err != nil {
-		return disabledIDs, err
+		r.mu.Lock()
+		for _, m := range disabled {
+			r.enabled[m.ID()] = true
+		}
+		r.mu.Unlock()
+		// Restart in dependency order (reverse of disabled slice).
+		for i := len(disabled) - 1; i >= 0; i-- {
+			r.startModuleJobs(disabled[i])
+		}
+		return nil, err
 	}
 	for _, m := range disabled {
 		eventbus.PublishTyped(r.bus, eventbus.EventModuleDisabled, eventbus.ModuleEventPayload{
@@ -734,6 +793,11 @@ func (r *Registry) startModuleJobs(m Module) {
 		r.jobs[modID] = append(r.jobs[modID], runningJob{cancel: cancel, done: done})
 		go func() {
 			defer close(done)
+			defer func() {
+				if rec := recover(); rec != nil {
+					r.logger.Error("module background job panicked", "module", modID, "job", j.Name, "panic", rec)
+				}
+			}()
 			if err := j.Run(jobCtx); err != nil && !errors.Is(err, context.Canceled) {
 				r.logger.Warn("module background job stopped with error", "module", modID, "job", j.Name, "error", err)
 			}
@@ -757,7 +821,11 @@ func (r *Registry) stopModuleJobs(modID string) {
 
 // StopJobs cancels all running module workers and waits for clean shutdown.
 func (r *Registry) StopJobs() {
+	r.lifecycleMu.Lock()
+	defer r.lifecycleMu.Unlock()
+
 	r.jobsMu.Lock()
+	r.rootCtx = nil
 	all := r.jobs
 	r.jobs = make(map[string][]runningJob)
 	r.jobsMu.Unlock()
@@ -946,7 +1014,7 @@ func (r *Registry) Statuses(ctx context.Context) []ModuleStatus {
 		var healthErr string
 		var warnings []string
 		if enabled[id] {
-			if err := m.Health(); err != nil {
+			if err := checkModuleHealth(ctx, m); err != nil {
 				healthErr = err.Error()
 				warnings = append(warnings, healthErr)
 			}
@@ -966,6 +1034,20 @@ func (r *Registry) Statuses(ctx context.Context) []ModuleStatus {
 		})
 	}
 	return statuses
+}
+
+func checkModuleHealth(ctx context.Context, m Module) (err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			err = fmt.Errorf("health check panicked: %v", rec)
+		}
+	}()
+	if hc, ok := m.(HealthCheckerWithContext); ok {
+		hCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		return hc.HealthContext(hCtx)
+	}
+	return m.Health()
 }
 
 // AllPermissions collects all RBAC permission declarations across registered modules in topological order.

@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/simplecms/simplecms/internal/auth"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
 	"github.com/simplecms/simplecms/internal/metrics"
+	"github.com/simplecms/simplecms/internal/security"
 )
 
 // SSEHandler streams live telemetry and admin log events via Server-Sent Events.
@@ -16,6 +18,7 @@ type SSEHandler struct {
 	settings domain.SettingsRepository
 	bus      *eventbus.Bus
 	metrics  *metrics.Collector
+	sseLimit *security.SSELimiter
 }
 
 // NewSSEHandler creates an SSEHandler.
@@ -24,6 +27,7 @@ func NewSSEHandler(settings domain.SettingsRepository, bus *eventbus.Bus, collec
 		settings: settings,
 		bus:      bus,
 		metrics:  collector,
+		sseLimit: security.NewSSELimiter(5, 200),
 	}
 }
 
@@ -40,6 +44,12 @@ func (h *SSEHandler) HandlePublicMetrics(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	release, ok := h.sseLimit.Acquire(auth.ClientIP(r))
+	if !ok {
+		http.Error(w, "Too many active streams", http.StatusTooManyRequests)
+		return
+	}
+	defer release()
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")

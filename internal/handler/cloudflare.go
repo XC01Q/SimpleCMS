@@ -77,6 +77,7 @@ type CloudflareHandler struct {
 	apiBaseURL string
 	adminPath  string
 	modCheck   func(string) bool
+	authorizer domain.Authorizer
 }
 
 // NewCloudflareHandler creates a CloudflareHandler.
@@ -121,6 +122,11 @@ func (h *CloudflareHandler) SetModuleChecker(fn func(string) bool) {
 	h.modCheck = fn
 }
 
+// SetAuthorizer installs the RBAC authorizer used for defense-in-depth privilege checks.
+func (h *CloudflareHandler) SetAuthorizer(authz domain.Authorizer) {
+	h.authorizer = authz
+}
+
 func (h *CloudflareHandler) adminBase() string {
 	if h.adminPath == "" {
 		return "/_sysadmin"
@@ -151,6 +157,9 @@ func (h *CloudflareHandler) verifyAdminPassword(ctx context.Context, r *http.Req
 	if user == nil {
 		return nil, domain.ErrUnauthorized
 	}
+	if h.authorizer != nil && !h.authorizer.Can(ctx, user, "cloudflare.manage", nil) {
+		return nil, domain.ErrForbidden
+	}
 	freshUser, err := h.users.GetByID(ctx, user.ID)
 	if err != nil {
 		return nil, err
@@ -168,6 +177,7 @@ func (h *CloudflareHandler) buildViewData(r *http.Request) CloudflareViewData {
 	sc.AdminPath = h.adminBase()
 	ApplyModuleChecker(&sc, h.modCheck)
 	sess, user := currentSession(r)
+	sc.CurrentUser = user
 	var csrfTok, username string
 	if sess != nil {
 		csrfTok = sess.CSRFToken
@@ -639,6 +649,10 @@ func (h *CloudflareHandler) HandleApply(w http.ResponseWriter, r *http.Request) 
 	vd.OneTimeOriginCert = oneTimeCert
 	vd.OneTimeOriginKey = oneTimeKey
 	vd.Success = "Cloudflare Apply completed."
+	if oneTimeTunnelTok != "" || oneTimeCert != "" || oneTimeKey != "" {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Pragma", "no-cache")
+	}
 	h.renderer.RenderPage(w, http.StatusOK, "admin_cloudflare.html", vd)
 }
 

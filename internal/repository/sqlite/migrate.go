@@ -51,6 +51,12 @@ func (d *DB) MigrateModule(ctx context.Context, moduleID string, fsys fs.FS) err
 		return err
 	}
 
+	appliedAny := false
+	defer func() {
+		if appliedAny {
+			d.BumpSchemaEpoch()
+		}
+	}()
 	for _, m := range migrations {
 		if applied[m.version] {
 			continue
@@ -74,6 +80,7 @@ func (d *DB) MigrateModule(ctx context.Context, moduleID string, fsys fs.FS) err
 		if err := tx.Commit(); err != nil {
 			return fmt.Errorf("commit %s migration %d (%s): %w", moduleID, m.version, m.name, err)
 		}
+		appliedAny = true
 	}
 
 	return nil
@@ -102,6 +109,12 @@ func (d *DB) RollbackModule(ctx context.Context, moduleID string, fsys fs.FS, ta
 		return downs[i].version > downs[j].version
 	})
 
+	rolledBackAny := false
+	defer func() {
+		if rolledBackAny {
+			d.BumpSchemaEpoch()
+		}
+	}()
 	for _, m := range downs {
 		if m.version <= targetVersion || !applied[m.version] {
 			continue
@@ -121,6 +134,7 @@ func (d *DB) RollbackModule(ctx context.Context, moduleID string, fsys fs.FS, ta
 		if err := tx.Commit(); err != nil {
 			return fmt.Errorf("commit rollback %s v%d: %w", moduleID, m.version, err)
 		}
+		rolledBackAny = true
 	}
 	return nil
 }

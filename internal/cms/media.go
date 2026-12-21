@@ -25,6 +25,9 @@ const (
 	// MaxUploadBytes restricts uploaded images to 5 MB.
 	MaxUploadBytes = 5 << 20
 	maxImageWidth  = 1600
+	maxImageHeight = 1600
+	maxImageDim    = 8192
+	maxImagePixels = 25_000_000
 )
 
 // MediaService handles validated image uploads, resizing, and Floyd-Steinberg dithering.
@@ -72,12 +75,20 @@ func (s *MediaService) Upload(ctx context.Context, originalName string, r io.Rea
 		return nil, fmt.Errorf("%w: unsupported file type %q (allowed: png, jpeg, gif)", domain.ErrValidation, mimeType)
 	}
 
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid image header: %v", domain.ErrValidation, err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxImageDim || cfg.Height > maxImageDim || int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
+		return nil, fmt.Errorf("%w: image dimensions %dx%d exceed safety limits", domain.ErrValidation, cfg.Width, cfg.Height)
+	}
+
 	img, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return nil, fmt.Errorf("%w: invalid image payload: %v", domain.ErrValidation, err)
 	}
 
-	img = resizeToMaxWidth(img, maxImageWidth)
+	img = resizeToFit(img, maxImageWidth, maxImageHeight)
 	bounds := img.Bounds()
 	id := uuid.NewString()
 	storedName := id + ext
@@ -198,15 +209,24 @@ func allowedImageExt(mimeType string) (string, bool) {
 	}
 }
 
-func resizeToMaxWidth(src image.Image, maxW int) image.Image {
+func resizeToFit(src image.Image, maxW, maxH int) image.Image {
 	b := src.Bounds()
 	w := b.Dx()
 	h := b.Dy()
-	if w <= maxW || w <= 0 || h <= 0 {
+	if w <= 0 || h <= 0 || (w <= maxW && h <= maxH) {
 		return src
 	}
-	newW := maxW
-	newH := (h * newW) / w
+	var newW, newH int
+	if int64(w)*int64(maxH) >= int64(h)*int64(maxW) {
+		newW = maxW
+		newH = int((int64(h) * int64(newW)) / int64(w))
+	} else {
+		newH = maxH
+		newW = int((int64(w) * int64(newH)) / int64(h))
+	}
+	if newW < 1 {
+		newW = 1
+	}
 	if newH < 1 {
 		newH = 1
 	}
@@ -227,18 +247,21 @@ func ApplyFloydSteinbergDither(src image.Image) image.Image {
 	b := src.Bounds()
 	w := b.Dx()
 	h := b.Dy()
+	if w <= 0 || h <= 0 {
+		return image.NewGray(image.Rect(0, 0, 1, 1))
+	}
 
 	// Composite onto a dark #161618 background to handle alpha cleanly.
 	rgba := image.NewRGBA(image.Rect(0, 0, w, h))
 	draw.Draw(rgba, rgba.Bounds(), &image.Uniform{C: color.RGBA{R: 22, G: 22, B: 24, A: 255}}, image.Point{}, draw.Src)
 	draw.Draw(rgba, rgba.Bounds(), src, b.Min, draw.Over)
 
-	lum := make([][]float64, h)
+	lum := make([]float64, w*h)
 	for y := 0; y < h; y++ {
-		lum[y] = make([]float64, w)
+		row := y * w
 		for x := 0; x < w; x++ {
 			c := rgba.RGBAAt(x, y)
-			lum[y][x] = 0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)
+			lum[row+x] = 0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)
 		}
 	}
 
@@ -246,22 +269,25 @@ func ApplyFloydSteinbergDither(src image.Image) image.Image {
 	palette := [4]float64{0, 85, 170, 255}
 
 	for y := 0; y < h; y++ {
+		row := y * w
 		for x := 0; x < w; x++ {
-			oldVal := lum[y][x]
+			idx := row + x
+			oldVal := lum[idx]
 			newVal := nearestLevel(oldVal, palette[:])
 			out.SetGray(x, y, color.Gray{Y: uint8(newVal)})
 			errVal := oldVal - newVal
 
 			if x+1 < w {
-				lum[y][x+1] += errVal * (7.0 / 16.0)
+				lum[idx+1] += errVal * (7.0 / 16.0)
 			}
 			if y+1 < h {
+				nextRow := row + w
 				if x-1 >= 0 {
-					lum[y+1][x-1] += errVal * (3.0 / 16.0)
+					lum[nextRow+x-1] += errVal * (3.0 / 16.0)
 				}
-				lum[y+1][x] += errVal * (5.0 / 16.0)
+				lum[nextRow+x] += errVal * (5.0 / 16.0)
 				if x+1 < w {
-					lum[y+1][x+1] += errVal * (1.0 / 16.0)
+					lum[nextRow+x+1] += errVal * (1.0 / 16.0)
 				}
 			}
 		}

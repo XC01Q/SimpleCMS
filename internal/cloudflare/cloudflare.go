@@ -246,9 +246,18 @@ func (m *Manager) ClientIP(r *http.Request) string {
 	case ModeOff:
 		if isProxy {
 			if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-				first := strings.TrimSpace(strings.Split(xff, ",")[0])
-				if parsed, err := netip.ParseAddr(first); err == nil {
-					return parsed.Unmap().String()
+				parts := strings.Split(xff, ",")
+				for i := len(parts) - 1; i >= 0; i-- {
+					cand := strings.TrimSpace(parts[i])
+					if parsed, err := netip.ParseAddr(cand); err == nil {
+						unmapped := parsed.Unmap()
+						m.mu.RLock()
+						trusted := m.isTrustedProxyLocked(unmapped)
+						m.mu.RUnlock()
+						if !trusted {
+							return unmapped.String()
+						}
+					}
 				}
 			}
 		}

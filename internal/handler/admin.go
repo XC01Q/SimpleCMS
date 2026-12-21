@@ -1,16 +1,17 @@
 package handler
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/simplecms/simplecms/internal/accounts"
 	"github.com/simplecms/simplecms/internal/analytics"
 	"github.com/simplecms/simplecms/internal/auth"
 	"github.com/simplecms/simplecms/internal/cms"
@@ -20,6 +21,7 @@ import (
 	"github.com/simplecms/simplecms/internal/metrics"
 	"github.com/simplecms/simplecms/internal/module"
 	"github.com/simplecms/simplecms/internal/rbac"
+	"github.com/simplecms/simplecms/internal/security"
 	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/internal/turnstile"
 )
@@ -49,10 +51,14 @@ type AdminHandler struct {
 	turnstile  *turnstile.Service
 	indexNow   *seo.IndexNowService
 	cfPurgeFn  func(ctx context.Context, urls []string)
-	registry   *module.Registry
-	authorizer domain.Authorizer
-	modCheck   func(string) bool
-	adminPath  string
+	registry     *module.Registry
+	authorizer   domain.Authorizer
+	audit        domain.AuditRepository
+	loginLimiter *accounts.AccountLimiter
+	sseLimit     *security.SSELimiter
+	baseURL      string
+	modCheck     func(string) bool
+	adminPath    string
 }
 
 var dummyPasswordHash string
@@ -109,9 +115,21 @@ func NewAdminHandler(
 		analytics:  analyticsRepo,
 		tracker:    tracker,
 		collector:  collector,
-		bus:        bus,
-		turnstile:  ts,
+		bus:          bus,
+		turnstile:    ts,
+		loginLimiter: accounts.NewAccountLimiter(1*time.Second, 60*time.Second, 5),
+		sseLimit:     security.NewSSELimiter(5, 200),
 	}
+}
+
+// SetBaseURL installs the fallback base URL (SIMPLECMS_BASE_URL) for URL validation.
+func (h *AdminHandler) SetBaseURL(u string) {
+	h.baseURL = strings.TrimRight(strings.TrimSpace(u), "/")
+}
+
+// SetAuditRepo attaches the audit log repository for sensitive admin actions (e.g., backups).
+func (h *AdminHandler) SetAuditRepo(repo domain.AuditRepository) {
+	h.audit = repo
 }
 
 // RequireAuth enforces valid signed admin session cookies.
@@ -248,33 +266,72 @@ func (h *AdminHandler) HandleLoginPost(w http.ResponseWriter, r *http.Request) {
 	username := strings.TrimSpace(r.FormValue("username"))
 	password := r.FormValue("password")
 
+	if h.loginLimiter != nil {
+		if ok, retryAfter := h.loginLimiter.Check(r, username); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(retryAfter.Seconds()))))
+			h.renderLoginError(w, r, "Too many failed attempts. Please wait before trying again.")
+			return
+		}
+	}
+
 	user, err := h.users.GetByUsername(r.Context(), username)
 	if err != nil {
 		if dummyPasswordHash != "" {
 			_, _ = auth.VerifyPassword(password, dummyPasswordHash)
+		}
+		if h.loginLimiter != nil {
+			h.loginLimiter.RecordFailure(r, username)
 		}
 		h.renderLoginError(w, r, "Invalid username or password")
 		return
 	}
 	ok, err := auth.VerifyPassword(password, user.PasswordHash)
 	if err != nil || !ok {
+		if h.loginLimiter != nil {
+			h.loginLimiter.RecordFailure(r, username)
+		}
 		h.renderLoginError(w, r, "Invalid username or password")
 		return
 	}
 	if user.Status != "" && user.Status != domain.UserStatusActive {
+		if h.loginLimiter != nil {
+			h.loginLimiter.RecordFailure(r, username)
+		}
 		h.renderLoginError(w, r, "Invalid username or password")
 		return
 	}
 	if h.authorizer != nil {
-		canPanel := h.authorizer.Can(r.Context(), user, "core.admin", nil) ||
-			h.authorizer.Can(r.Context(), user, rbac.PermModerationReview, nil) ||
-			h.authorizer.Can(r.Context(), user, rbac.PermRoleManage, nil) ||
-			h.authorizer.Can(r.Context(), user, rbac.PermUserManage, nil) ||
-			h.authorizer.Can(r.Context(), user, rbac.PermModuleManage, nil)
+		panelPerms := []string{
+			"core.admin",
+			rbac.PermModerationReview,
+			rbac.PermCommentModerate,
+			rbac.PermRoleManage,
+			rbac.PermUserManage,
+			rbac.PermModuleManage,
+			"datalogs.read",
+			"constructs.read",
+			"seo.read",
+			"cloudflare.read",
+			"core.media",
+			"core.settings",
+		}
+		canPanel := false
+		for _, perm := range panelPerms {
+			if h.authorizer.Can(r.Context(), user, perm, nil) {
+				canPanel = true
+				break
+			}
+		}
 		if !canPanel {
+			if h.loginLimiter != nil {
+				h.loginLimiter.RecordFailure(r, username)
+			}
 			h.renderLoginError(w, r, "Invalid username or password")
 			return
 		}
+	}
+	if h.loginLimiter != nil {
+		h.loginLimiter.RecordSuccess(username)
 	}
 
 	if _, err := h.authMgr.CreateSession(r.Context(), w, user.ID); err != nil {
@@ -283,8 +340,31 @@ func (h *AdminHandler) HandleLoginPost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	dest := h.adminBase()
-	if h.authorizer != nil && !h.authorizer.Can(r.Context(), user, "core.admin", nil) && h.authorizer.Can(r.Context(), user, rbac.PermModerationReview, nil) {
-		dest = h.adminBase() + "/moderation"
+	if h.authorizer != nil && !h.authorizer.Can(r.Context(), user, "core.admin", nil) {
+		switch {
+		case h.authorizer.Can(r.Context(), user, rbac.PermModerationReview, nil):
+			dest = h.adminBase() + "/moderation"
+		case h.authorizer.Can(r.Context(), user, rbac.PermCommentModerate, nil):
+			dest = h.adminBase() + "/comments"
+		case h.authorizer.Can(r.Context(), user, "datalogs.read", nil):
+			dest = h.adminBase() + "/posts"
+		case h.authorizer.Can(r.Context(), user, "constructs.read", nil):
+			dest = h.adminBase() + "/constructs"
+		case h.authorizer.Can(r.Context(), user, "core.media", nil):
+			dest = h.adminBase() + "/media"
+		case h.authorizer.Can(r.Context(), user, rbac.PermModuleManage, nil):
+			dest = h.adminBase() + "/modules"
+		case h.authorizer.Can(r.Context(), user, "core.settings", nil):
+			dest = h.adminBase() + "/settings"
+		case h.authorizer.Can(r.Context(), user, rbac.PermRoleManage, nil):
+			dest = h.adminBase() + "/roles"
+		case h.authorizer.Can(r.Context(), user, rbac.PermUserManage, nil):
+			dest = h.adminBase() + "/users"
+		case h.authorizer.Can(r.Context(), user, "seo.read", nil):
+			dest = h.adminBase() + "/seo"
+		case h.authorizer.Can(r.Context(), user, "cloudflare.read", nil):
+			dest = h.adminBase() + "/cloudflare"
+		}
 	}
 	// #nosec G710 -- fixed internal admin route prefix
 	http.Redirect(w, r, dest, http.StatusSeeOther)
@@ -410,6 +490,9 @@ func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 	canonicalURL := strings.TrimSpace(r.FormValue("canonical_url"))
 	allSettings, _ := h.settings.GetAll(r.Context())
 	baseDomain := strings.TrimRight(strings.TrimSpace(allSettings["site_domain"]), "/")
+	if baseDomain == "" {
+		baseDomain = h.baseURL
+	}
 	noIndexVal := r.FormValue("noindex") == "true" || r.FormValue("noindex") == "on"
 
 	post := &domain.Post{
@@ -448,9 +531,9 @@ func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 					post.AuthorID = existingPost.AuthorID
 					post.ModerationStatus = existingPost.ModerationStatus
 					post.ModeratorVerified = existingPost.ModeratorVerified
-					if user != nil && h.authorizer != nil && existingPost.AuthorID > 0 && existingPost.AuthorID != user.ID &&
-						!h.authorizer.Can(r.Context(), user, rbac.PermPostPublishDirect, nil) {
-						http.Error(w, "Forbidden", http.StatusForbidden)
+					if h.authorizer != nil && (user == nil || (existingPost.AuthorID != user.ID &&
+						!h.authorizer.Can(r.Context(), user, rbac.PermPostPublishDirect, nil))) {
+						http.NotFound(w, r)
 						return
 					}
 					err = h.posts.Update(r.Context(), post)
@@ -513,12 +596,21 @@ func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 
 // HandlePostDelete deletes a post by ID.
 func (h *AdminHandler) HandlePostDelete(w http.ResponseWriter, r *http.Request) {
+	_, user := currentSession(r)
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		http.NotFound(w, r)
 		return
 	}
-	existing, _ := h.posts.GetByID(r.Context(), id)
+	existing, err := h.posts.GetByID(r.Context(), id)
+	if err != nil || existing == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if h.authorizer != nil && (user == nil || (existing.AuthorID != user.ID && !h.authorizer.Can(r.Context(), user, rbac.PermPostPublishDirect, nil))) {
+		http.NotFound(w, r)
+		return
+	}
 	if err := h.posts.Delete(r.Context(), id); err != nil && !errors.Is(err, domain.ErrNotFound) {
 		http.Error(w, "Delete failed", http.StatusInternalServerError)
 		return
@@ -605,6 +697,10 @@ func (h *AdminHandler) HandleConstructSave(w http.ResponseWriter, r *http.Reques
 			if getErr != nil {
 				err = getErr
 			} else {
+				if h.authorizer != nil && (user == nil || (existing.AuthorID != user.ID && !h.authorizer.Can(r.Context(), user, rbac.PermProjectPublishDirect, nil))) {
+					http.NotFound(w, r)
+					return
+				}
 				c.ID = id
 				c.Status = existing.Status
 				c.LastLatencyMS = existing.LastLatencyMS
@@ -642,13 +738,18 @@ func (h *AdminHandler) HandleConstructSave(w http.ResponseWriter, r *http.Reques
 
 // HandleConstructProbe triggers an immediate healthcheck probe for a construct.
 func (h *AdminHandler) HandleConstructProbe(w http.ResponseWriter, r *http.Request) {
+	_, user := currentSession(r)
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		http.NotFound(w, r)
 		return
 	}
 	c, err := h.constructs.GetByID(r.Context(), id)
-	if err != nil {
+	if err != nil || c == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if h.authorizer != nil && (user == nil || (c.AuthorID != user.ID && !h.authorizer.Can(r.Context(), user, rbac.PermProjectPublishDirect, nil))) {
 		http.NotFound(w, r)
 		return
 	}
@@ -658,8 +759,18 @@ func (h *AdminHandler) HandleConstructProbe(w http.ResponseWriter, r *http.Reque
 
 // HandleConstructDelete deletes a construct by ID.
 func (h *AdminHandler) HandleConstructDelete(w http.ResponseWriter, r *http.Request) {
+	_, user := currentSession(r)
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	existing, err := h.constructs.GetByID(r.Context(), id)
+	if err != nil || existing == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if h.authorizer != nil && (user == nil || (existing.AuthorID != user.ID && !h.authorizer.Can(r.Context(), user, rbac.PermProjectPublishDirect, nil))) {
 		http.NotFound(w, r)
 		return
 	}
@@ -752,7 +863,9 @@ func (h *AdminHandler) extraSettingGroups(ctx context.Context) []DynamicSettingG
 		var fields []DynamicSettingField
 		for _, def := range defs {
 			val := def.Default
-			if loaded, err := h.registry.LoadModuleSetting(ctx, def); err == nil {
+			if def.Sensitive {
+				val = ""
+			} else if loaded, err := h.registry.LoadModuleSetting(ctx, def); err == nil {
 				val = loaded
 			}
 			fields = append(fields, DynamicSettingField{Def: def, Value: val})
@@ -822,7 +935,18 @@ func (h *AdminHandler) HandleSettingsPost(w http.ResponseWriter, r *http.Request
 			for _, f := range grp.Fields {
 				formKey := "mod_setting_" + f.Def.Key
 				if _, ok := r.Form[formKey]; ok {
-					_ = h.registry.SaveModuleSetting(r.Context(), f.Def, r.FormValue(formKey))
+					val := r.FormValue(formKey)
+					if f.Def.Sensitive && strings.TrimSpace(val) == "" {
+						continue
+					}
+					if err := h.registry.SaveModuleSetting(r.Context(), f.Def, val); err != nil {
+						data := h.baseData(r, "settings", "03 // RUNTIME_SETTINGS")
+						data.Settings, _ = h.settings.GetAll(r.Context())
+						data.ExtraSettingModules = h.extraSettingGroups(r.Context())
+						data.Error = err.Error()
+						h.renderer.RenderPage(w, http.StatusUnprocessableEntity, "admin_settings.html", data)
+						return
+					}
 				}
 			}
 		}
@@ -835,29 +959,59 @@ func (h *AdminHandler) HandleSettingsPost(w http.ResponseWriter, r *http.Request
 }
 
 // HandleBackupZip streams a full SQLite VACUUM INTO + media .zip archive.
-func (h *AdminHandler) HandleBackupZip(w http.ResponseWriter, r *http.Request) {
-	var buf bytes.Buffer
-	if err := h.backup.WriteFullBackupZip(r.Context(), &buf); err != nil {
-		http.Error(w, "Failed to generate backup", http.StatusInternalServerError)
-		return
+type lazyZIPWriter struct {
+	w       http.ResponseWriter
+	fname   string
+	started bool
+}
+
+func (lw *lazyZIPWriter) Write(p []byte) (int, error) {
+	if !lw.started {
+		lw.w.Header().Set("Content-Type", "application/zip")
+		lw.w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, lw.fname))
+		lw.w.Header().Set("Cache-Control", "no-store")
+		lw.started = true
 	}
+	return lw.w.Write(p)
+}
+
+func (h *AdminHandler) HandleBackupZip(w http.ResponseWriter, r *http.Request) {
 	fname := fmt.Sprintf("simplecms-backup-%s.zip", time.Now().UTC().Format("20060102-150405"))
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, fname))
-	_, _ = w.Write(buf.Bytes())
+	lw := &lazyZIPWriter{w: w, fname: fname}
+	if err := h.backup.WriteFullBackupZip(r.Context(), lw); err != nil {
+		slog.Error("full backup zip failed", "error", err)
+		if !lw.started {
+			http.Error(w, "Failed to generate backup", http.StatusInternalServerError)
+			return
+		}
+		panic(http.ErrAbortHandler)
+	}
+	if h.audit != nil {
+		actor := "admin"
+		if _, u := currentSession(r); u != nil {
+			actor = u.Username
+		}
+		_ = h.audit.Record(r.Context(), &domain.AuditEntry{
+			Actor:  actor,
+			Action: "backup.download",
+			Target: fname,
+			Status: "ok",
+		})
+	}
 }
 
 // HandleExportMarkdownZip streams all posts as YAML-frontmatter .md files inside a .zip archive.
 func (h *AdminHandler) HandleExportMarkdownZip(w http.ResponseWriter, r *http.Request) {
-	var buf bytes.Buffer
-	if err := h.backup.WriteMarkdownExportZip(r.Context(), &buf); err != nil {
-		http.Error(w, "Failed to export markdown", http.StatusInternalServerError)
-		return
-	}
 	fname := fmt.Sprintf("simplecms-datalogs-%s.zip", time.Now().UTC().Format("20060102-150405"))
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, fname))
-	_, _ = w.Write(buf.Bytes())
+	lw := &lazyZIPWriter{w: w, fname: fname}
+	if err := h.backup.WriteMarkdownExportZip(r.Context(), lw); err != nil {
+		slog.Error("markdown export zip failed", "error", err)
+		if !lw.started {
+			http.Error(w, "Failed to export markdown", http.StatusInternalServerError)
+			return
+		}
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // HandleSSELogs streams real-time backend HTTP/domain logs to the admin terminal.
@@ -867,6 +1021,12 @@ func (h *AdminHandler) HandleSSELogs(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	release, ok := h.sseLimit.Acquire(auth.ClientIP(r))
+	if !ok {
+		http.Error(w, "Too many active streams", http.StatusTooManyRequests)
+		return
+	}
+	defer release()
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")

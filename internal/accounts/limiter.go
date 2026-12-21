@@ -104,6 +104,24 @@ func (l *AccountLimiter) RecordFailure(r *http.Request, username string) {
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if len(l.ipEntries) >= 20000 {
+		l.pruneLocked(l.ipEntries, now.Add(-1*time.Hour))
+		if len(l.ipEntries) >= 20000 {
+			for k := range l.ipEntries {
+				delete(l.ipEntries, k)
+				break
+			}
+		}
+	}
+	if len(l.acctEntries) >= 20000 {
+		l.pruneLocked(l.acctEntries, now.Add(-1*time.Hour))
+		if len(l.acctEntries) >= 20000 {
+			for k := range l.acctEntries {
+				delete(l.acctEntries, k)
+				break
+			}
+		}
+	}
 	l.bumpLocked(l.ipEntries, ipKey, now)
 	if acctKey != "" {
 		l.bumpLocked(l.acctEntries, acctKey, now)

@@ -29,9 +29,8 @@ type Manager struct {
 	settings      domain.SettingsRepository
 	secureCookies bool
 
-	secretOnce sync.Once
-	secret     []byte
-	secretErr  error
+	secretMu sync.RWMutex
+	secret   []byte
 }
 
 // NewManager creates a session Manager.
@@ -45,31 +44,39 @@ func NewManager(sessions domain.SessionRepository, users domain.UserRepository, 
 }
 
 func (m *Manager) getSecret(ctx context.Context) ([]byte, error) {
-	m.secretOnce.Do(func() {
-		raw, err := m.settings.Get(ctx, sessionSecretKey)
-		if err == nil && len(raw) >= 64 {
-			decoded, decErr := hex.DecodeString(raw)
-			if decErr == nil && len(decoded) >= 32 {
-				m.secret = decoded
-				return
-			}
-		} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
-			m.secretErr = err
-			return
-		}
+	m.secretMu.RLock()
+	if len(m.secret) >= 32 {
+		s := m.secret
+		m.secretMu.RUnlock()
+		return s, nil
+	}
+	m.secretMu.RUnlock()
 
-		buf := make([]byte, 32)
-		if _, err := rand.Read(buf); err != nil {
-			m.secretErr = fmt.Errorf("generate session secret: %w", err)
-			return
+	m.secretMu.Lock()
+	defer m.secretMu.Unlock()
+	if len(m.secret) >= 32 {
+		return m.secret, nil
+	}
+	raw, err := m.settings.Get(ctx, sessionSecretKey)
+	if err == nil && len(raw) >= 64 {
+		decoded, decErr := hex.DecodeString(raw)
+		if decErr == nil && len(decoded) >= 32 {
+			m.secret = decoded
+			return m.secret, nil
 		}
-		if err := m.settings.Set(ctx, sessionSecretKey, hex.EncodeToString(buf)); err != nil {
-			m.secretErr = fmt.Errorf("persist session secret: %w", err)
-			return
-		}
-		m.secret = buf
-	})
-	return m.secret, m.secretErr
+	} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return nil, err
+	}
+
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return nil, fmt.Errorf("generate session secret: %w", err)
+	}
+	if err := m.settings.Set(ctx, sessionSecretKey, hex.EncodeToString(buf)); err != nil {
+		return nil, fmt.Errorf("persist session secret: %w", err)
+	}
+	m.secret = buf
+	return m.secret, nil
 }
 
 // CreateSession generates a cryptographically random session + CSRF token and sets the signed cookie.
@@ -157,6 +164,10 @@ func (m *Manager) Authenticate(r *http.Request) (*domain.Session, *domain.User, 
 			return nil, nil, domain.ErrUnauthorized
 		}
 		return nil, nil, err
+	}
+	if user.Status != "" && user.Status != domain.UserStatusActive {
+		_ = m.sessions.Delete(r.Context(), sess.ID)
+		return nil, nil, domain.ErrUnauthorized
 	}
 
 	return sess, user, nil

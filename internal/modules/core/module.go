@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"io/fs"
 	"net/http"
 	"strings"
@@ -59,6 +61,7 @@ func (m *Module) Permissions() []module.Permission {
 		{Key: "core.settings", LabelKey: "perm.core_settings", Roles: []string{"admin"}},
 		{Key: "core.media", LabelKey: "perm.core_media", Roles: []string{"admin"}},
 		{Key: "core.backup", LabelKey: "perm.core_backup", Roles: []string{"admin"}},
+		{Key: "module.manage", LabelKey: "perm.module_manage", Roles: []string{"admin"}},
 	}
 }
 
@@ -99,7 +102,8 @@ func (m *Module) Routes(r module.Router) {
 		r.Handle("GET /metrics", m.deps.Collector.PrometheusHandler(m.deps.MetricsToken))
 	}
 	if staticSub, err := fs.Sub(web.FS, "static"); err == nil {
-		h := http.StripPrefix("/static/", http.FileServerFS(staticSub))
+		etag := computeStaticETag(staticSub)
+		h := withStaticCacheHeaders(http.StripPrefix("/static/", http.FileServerFS(staticSub)), etag)
 		if m.deps.StaticFilter != nil {
 			h = m.deps.StaticFilter(h)
 		}
@@ -204,12 +208,43 @@ func (m *Module) Jobs() []module.Job {
 }
 
 func (m *Module) Health() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return m.HealthContext(ctx)
+}
+
+func (m *Module) HealthContext(ctx context.Context) error {
 	if m.deps.DB == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
 	return m.deps.DB.Ping(ctx)
+}
+
+func computeStaticETag(staticFS fs.FS) string {
+	h := sha256.New()
+	_ = fs.WalkDir(staticFS, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		_, _ = h.Write([]byte(p))
+		if b, readErr := fs.ReadFile(staticFS, p); readErr == nil {
+			_, _ = h.Write(b)
+		}
+		return nil
+	})
+	return `W/"` + hex.EncodeToString(h.Sum(nil)[:8]) + `"`
+}
+
+func withStaticCacheHeaders(next http.Handler, etag string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Header().Set("ETag", etag)
+		if inm := strings.TrimSpace(r.Header.Get("If-None-Match")); inm != "" && inm == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // GuardBackgroundAsset returns 404 for background engine static assets if backgroundAllowed is false.

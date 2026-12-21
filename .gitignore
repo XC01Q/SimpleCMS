@@ -1,9 +1,15 @@
-# Binaries
+# Binaries & build outputs
 /simplecms
 /simplecms.exe
+dist/
+tmp/
 *.exe
 *.test
 *.out
+*.tmp
+*.bak
+*.orig
+*.log
 coverage.out
 
 # Local data & SQLite files

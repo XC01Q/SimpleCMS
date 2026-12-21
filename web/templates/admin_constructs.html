@@ -19,7 +19,7 @@
       <div class="subpanel">
         <div class="subpanel-header mono">{{T .Lang "admin.constructs.list_title" "count" (len .Constructs)}}</div>
         <div class="subpanel-body">
-          <table class="data-table mono">
+          <div class="table-wrap"><table class="data-table mono">
             <thead><tr><th>{{T .Lang "admin.constructs.name"}}</th><th>{{T .Lang "admin.constructs.status"}}</th><th>{{T .Lang "admin.constructs.actions"}}</th></tr></thead>
             <tbody>
               {{range .Constructs}}
@@ -46,7 +46,7 @@
               <tr><td colspan="3" class="kv-key">{{T .Lang "admin.constructs.empty"}}</td></tr>
               {{end}}
             </tbody>
-          </table>
+          </table></div>
         </div>
       </div>
 

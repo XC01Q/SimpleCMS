@@ -7,6 +7,17 @@ for arg in "$@"; do
   case "$arg" in
     --mode=*) MODE="${arg#*=}" ;;
     --preset=*) PRESET="${arg#*=}" ;;
+    -h|--help)
+      cat <<'EOF'
+Usage: ./install.sh [--mode=caddy|proxy|tunnel] [--preset=minimal|blog|community|full]
+Bootstraps .env with a generated SIMPLECMS_SECRET and starts SimpleCMS via Docker Compose.
+EOF
+      exit 0
+      ;;
+    *)
+      echo "Error: unknown argument '$arg' (use --help)" >&2
+      exit 2
+      ;;
   esac
 done
 
@@ -55,24 +66,51 @@ if [ -z "$PRESET" ]; then
   fi
 fi
 
-if [ ! -f .env ]; then
-  cp .env.example .env
-  SECRET="$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-  if [ -n "$SECRET" ]; then
-    sed -i.bak "s/^SIMPLECMS_SECRET=.*/SIMPLECMS_SECRET=${SECRET}/" .env && rm -f .env.bak
-  fi
-  echo "Created .env with generated SIMPLECMS_SECRET."
-fi
+case "$MODE" in
+  caddy|proxy|tunnel) ;;
+  *)
+    echo "Error: invalid --mode='$MODE' (expected caddy, proxy, or tunnel)" >&2
+    exit 2
+    ;;
+esac
+
+case "$PRESET" in
+  minimal|blog|community|full) ;;
+  *)
+    echo "Error: invalid --preset='$PRESET' (expected minimal, blog, community, or full)" >&2
+    exit 2
+    ;;
+esac
 
 set_env() {
   local key="$1"
   local val="$2"
-  if grep -q "^${key}=" .env; then
-    sed -i.bak "s|^${key}=.*|${key}=${val}|" .env && rm -f .env.bak
-  else
-    printf '%s=%s\n' "$key" "$val" >> .env
+  local tmp
+  umask 077
+  tmp="$(mktemp .env.tmp.XXXXXX)"
+  if ! awk -v k="$key" -v v="$val" '
+    BEGIN { found = 0 }
+    index($0, k "=") == 1 { print k "=" v; found = 1; next }
+    { print }
+    END { if (!found) print k "=" v }
+  ' .env > "$tmp"; then
+    rm -f "$tmp"
+    return 1
   fi
+  mv "$tmp" .env
+  chmod 600 .env
 }
+
+if [ ! -f .env ]; then
+  umask 077
+  cp .env.example .env
+  chmod 600 .env
+  SECRET="$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+  if [ -n "$SECRET" ]; then
+    set_env "SIMPLECMS_SECRET" "$SECRET"
+  fi
+  echo "Created .env (mode 600) with generated SIMPLECMS_SECRET."
+fi
 
 set_env "SIMPLECMS_PRESET" "$PRESET"
 

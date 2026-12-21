@@ -34,13 +34,16 @@ probe_url() {
   _probe_label="$1"
   _probe_url="$2"
   shift 2
-  _probe_code="$(curl -sk --connect-timeout 3 --max-time 5 -o /dev/null -w '%{http_code}' "$@" "$_probe_url" || echo "000")"
-  if [ "$_probe_code" = "200" ] || [ "$_probe_code" = "301" ] || [ "$_probe_code" = "302" ]; then
-    echo "[LEAK] $_probe_label -> HTTP $_probe_code ($_probe_url)"
-    LEAKS=$((LEAKS + 1))
-  else
-    echo "[OK]   $_probe_label -> blocked/closed (HTTP $_probe_code)"
-  fi
+  _probe_code="$(curl -sk --connect-timeout 3 --max-time 5 -o /dev/null -w '%{http_code}' "$@" "$_probe_url" 2>/dev/null || true)"
+  case "$_probe_code" in
+    ""|000)
+      echo "[OK]   $_probe_label -> blocked/closed (no HTTP response)"
+      ;;
+    *)
+      echo "[LEAK] $_probe_label -> HTTP $_probe_code ($_probe_url)"
+      LEAKS=$((LEAKS + 1))
+      ;;
+  esac
 }
 
 echo "=== SimpleCMS Origin Exposure Audit ($ORIGIN_IP) ==="

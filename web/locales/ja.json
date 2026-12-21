@@ -801,6 +801,7 @@
   "nav.health": "ヘルス",
   "nav.login": "ログイン",
   "nav.node": "[ノード]",
+  "nav.skip_content": "本文へスキップ",
   "nav.rss": "RSS",
   "nav.sitemap": "サイトマップ",
   "notif.and_more.few": "ほか {count} 人",

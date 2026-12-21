@@ -11,9 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/simplecms/simplecms/internal/auth"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
 	"github.com/simplecms/simplecms/internal/i18n"
+	"github.com/simplecms/simplecms/internal/security"
 )
 
 // BuiltinBackgroundScenes enumerates scene IDs shipped with the background v2 engine.
@@ -54,6 +56,7 @@ type BackgroundHandler struct {
 	modCheck func(string) bool
 	bus      *eventbus.Bus
 	userAuth func(*http.Request) (*domain.UserSession, *domain.User)
+	sseLimit *security.SSELimiter
 }
 
 // NewBackgroundHandler constructs BackgroundHandler and registers the /me dashboard background slot.
@@ -62,6 +65,7 @@ func NewBackgroundHandler(renderer *TemplateRenderer, repo domain.BackgroundPref
 		renderer: renderer,
 		repo:     repo,
 		settings: settings,
+		sseLimit: security.NewSSELimiter(5, 200),
 	}
 	if renderer != nil {
 		renderer.RegisterSlot("me.dashboard", "background", 30, h.renderMeBackgroundSlot)
@@ -97,6 +101,12 @@ func (h *BackgroundHandler) HandleEventFXSSE(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	release, ok := h.sseLimit.Acquire(auth.ClientIP(r))
+	if !ok {
+		http.Error(w, "Too many active streams", http.StatusTooManyRequests)
+		return
+	}
+	defer release()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -229,7 +239,11 @@ func (h *BackgroundHandler) HandleSaveUserPref(w http.ResponseWriter, r *http.Re
 		}
 		mode, scene, preset, seed = in.Mode, in.Scene, in.Preset, in.Seed
 	} else {
-		_ = r.ParseForm()
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "Bad request", http.StatusBadRequest)
+			return
+		}
 		mode = r.FormValue("mode")
 		scene = r.FormValue("scene")
 		preset = r.FormValue("preset")

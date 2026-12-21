@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -296,11 +297,11 @@ func (s *Service) Verify(ctx context.Context, token, remoteIP, expectedHostname,
 
 	s.mu.RLock()
 	targetURL := s.verifyURL
-	allowed := s.allowedHosts
+	parsedURL, err := url.Parse(targetURL)
+	hostAllowed := err == nil && s.allowedHosts[strings.ToLower(parsedURL.Host)]
 	s.mu.RUnlock()
 
-	parsedURL, err := url.Parse(targetURL)
-	if err != nil || !allowed[strings.ToLower(parsedURL.Host)] {
+	if !hostAllowed {
 		return fmt.Errorf("%w: disallowed verification host", ErrUnavailable)
 	}
 
@@ -410,9 +411,10 @@ func extractTurnstileToken(r *http.Request) string {
 
 func expectedRequestHost(r *http.Request) string {
 	host := strings.TrimSpace(r.Host)
-	if idx := strings.IndexByte(host, ':'); idx > 0 {
-		host = host[:idx]
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
 	}
+	host = strings.Trim(host, "[]")
 	// Skip localhost / 127.0.0.1 host checks because Cloudflare test keys return example.com
 	if host == "" || host == "localhost" || host == "127.0.0.1" || host == "::1" {
 		return ""
@@ -434,8 +436,24 @@ func (s *Service) isReplay(digest string) bool {
 }
 
 func (s *Service) markSeen(digest string) {
+	now := time.Now().UTC()
 	s.replayMu.Lock()
-	s.seen[digest] = time.Now().UTC().Add(10 * time.Minute)
+	if len(s.seen) >= 20000 {
+		for k, exp := range s.seen {
+			if now.After(exp) {
+				delete(s.seen, k)
+			}
+		}
+		if len(s.seen) >= 20000 {
+			for k := range s.seen {
+				delete(s.seen, k)
+				if len(s.seen) < 20000 {
+					break
+				}
+			}
+		}
+	}
+	s.seen[digest] = now.Add(10 * time.Minute)
 	s.replayMu.Unlock()
 }
 

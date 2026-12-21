@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/domain"
@@ -12,12 +13,16 @@ import (
 
 // CommentsRepo implements domain.CommentsRepository backed by SQLite.
 type CommentsRepo struct {
-	db *sql.DB
+	db         *sql.DB
+	owner      *DB
+	mu         sync.RWMutex
+	epoch      int64
+	tableCache map[string]bool
 }
 
 // NewCommentsRepo constructs a CommentsRepo.
 func NewCommentsRepo(db *DB) *CommentsRepo {
-	return &CommentsRepo{db: db.SQL()}
+	return &CommentsRepo{db: db.SQL(), owner: db, epoch: -1}
 }
 
 func (r *CommentsRepo) Create(ctx context.Context, c *domain.Comment) error {
@@ -344,12 +349,14 @@ func (r *CommentsRepo) SetTargetDisabled(ctx context.Context, targetType string,
 	if disabled {
 		flag = 1
 	}
-	_, err := r.db.ExecContext(ctx, `
+	if _, err := r.db.ExecContext(ctx, `
 INSERT INTO comment_target_settings (target_type, target_id, disabled)
 VALUES (?, ?, ?)
 ON CONFLICT(target_type, target_id) DO UPDATE SET disabled = excluded.disabled
-`, targetType, targetID, flag)
-	return mapSQLiteError(err)
+`, targetType, targetID, flag); err != nil {
+		return mapSQLiteError(err)
+	}
+	return nil
 }
 
 func (r *CommentsRepo) IsTargetDisabled(ctx context.Context, targetType string, targetID int64) (bool, error) {
@@ -364,9 +371,40 @@ SELECT disabled FROM comment_target_settings WHERE target_type = ? AND target_id
 }
 
 func (r *CommentsRepo) hasTable(ctx context.Context, name string) bool {
+	curEpoch := int64(0)
+	if r.owner != nil {
+		curEpoch = r.owner.SchemaEpoch()
+	}
+	r.mu.RLock()
+	if r.epoch == curEpoch && r.tableCache != nil {
+		if val, ok := r.tableCache[name]; ok {
+			r.mu.RUnlock()
+			return val
+		}
+	}
+	r.mu.RUnlock()
+
 	var found string
 	err := r.db.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`, name).Scan(&found)
-	return err == nil && found == name
+	var exists bool
+	if err == nil {
+		exists = found == name
+	} else if errors.Is(err, sql.ErrNoRows) {
+		exists = false
+	} else {
+		// Do not poison schema cache on transient DB/context errors.
+		return false
+	}
+	r.mu.Lock()
+	if curEpoch >= r.epoch {
+		if r.epoch != curEpoch || r.tableCache == nil {
+			r.epoch = curEpoch
+			r.tableCache = make(map[string]bool)
+		}
+		r.tableCache[name] = exists
+	}
+	r.mu.Unlock()
+	return exists
 }
 
 func (r *CommentsRepo) ListEngagementStats(ctx context.Context, limit int) ([]domain.EngagementStat, error) {

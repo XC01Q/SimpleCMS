@@ -75,15 +75,21 @@ type Service struct {
 	posts      *cms.PostService
 	constructs *cms.ConstructService
 	media      *cms.MediaService
-	mdRenderer *cms.MarkdownRenderer
-	accounts   domain.AccountsRepository
-	rbacSvc    *rbac.Service
+	mdRenderer    *cms.MarkdownRenderer
+	accounts      domain.AccountsRepository
+	adminSessions domain.SessionRepository
+	rbacSvc       *rbac.Service
 	authz      domain.Authorizer
 	settings   domain.SettingsRepository
 	audit      domain.AuditRepository
 	bus        *eventbus.Bus
 	enabled    func() bool
 	onPublish  func(context.Context, *domain.Post)
+}
+
+// SetAdminSessionRepo attaches the admin session store so banning a user revokes active admin sessions.
+func (s *Service) SetAdminSessionRepo(repo domain.SessionRepository) {
+	s.adminSessions = repo
 }
 
 // NewService constructs the moderation Service.
@@ -1241,6 +1247,9 @@ func (s *Service) ApplyModerationAction(
 				return nil, err
 			}
 			_ = s.accounts.DeleteAllUserSessions(ctx, targetUser.ID)
+			if s.adminSessions != nil {
+				_ = s.adminSessions.DeleteByUserID(ctx, targetUser.ID)
+			}
 		}
 	default:
 		return nil, fmt.Errorf("%w: unsupported action %q", domain.ErrValidation, actionType)

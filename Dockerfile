@@ -1,15 +1,23 @@
 # syntax=docker/dockerfile:1
 
-FROM golang:1.26.12-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS builder
+
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/simplecms ./cmd/simplecms
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/simplecms ./cmd/simplecms
 
 FROM alpine:3.21
+
+LABEL org.opencontainers.image.title="SimpleCMS" \
+      org.opencontainers.image.description="Self-hosted, modular, zero-bloat CMS in Go and SQLite" \
+      org.opencontainers.image.source="https://github.com/XC01Q/SimpleCMS" \
+      org.opencontainers.image.licenses="MIT"
 
 RUN apk add --no-cache ca-certificates tzdata wget \
     && addgroup -g 10001 -S simplecms \

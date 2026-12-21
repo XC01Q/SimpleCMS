@@ -1,0 +1,46 @@
+name: Bug Report
+description: Report a reproducible bug in SimpleCMS
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do **not** report security vulnerabilities here. See `SECURITY.md` for private disclosure.
+  - type: input
+    id: version
+    attributes:
+      label: SimpleCMS version / commit
+      placeholder: v1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Deployment mode
+      options:
+        - Direct binary (local)
+        - Docker + Caddy (direct HTTPS)
+        - Docker + Caddy + Cloudflare Proxy
+        - Docker + Cloudflare Tunnel
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant sanitized logs (remove secrets/IPs)
+      render: text

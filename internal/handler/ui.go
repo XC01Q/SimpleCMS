@@ -9,6 +9,7 @@ import (
 	"html"
 	"html/template"
 	"io/fs"
+	"log/slog"
 	"math"
 	"net/http"
 	"sort"
@@ -312,11 +313,15 @@ func (tr *TemplateRenderer) RenderPage(w http.ResponseWriter, status int, name s
 		http.Error(w, "Template not found", http.StatusInternalServerError)
 		return
 	}
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, "layout", data); err != nil {
+		slog.Error("template render failed", "template", name, "error", err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if err := tmpl.ExecuteTemplate(w, "layout", data); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-	}
+	_, _ = w.Write(buf.Bytes()) // #nosec G705 -- HTML escaped by html/template
 }
 
 // RenderPageWithETag renders a public GET page with a weak ETag and 304 Not Modified support.
@@ -330,7 +335,8 @@ func (tr *TemplateRenderer) RenderPageWithETag(w http.ResponseWriter, r *http.Re
 	}
 	var buf bytes.Buffer
 	if err := tmpl.ExecuteTemplate(&buf, "layout", data); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		slog.Error("template render failed", "template", name, "error", err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 	sum := sha256.Sum256(buf.Bytes())
@@ -350,11 +356,15 @@ func (tr *TemplateRenderer) RenderPartial(w http.ResponseWriter, status int, blo
 	tr.mu.RLock()
 	partials := tr.partials
 	tr.mu.RUnlock()
+	var buf bytes.Buffer
+	if err := partials.ExecuteTemplate(&buf, blockName, data); err != nil {
+		slog.Error("partial render failed", "block", blockName, "error", err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if err := partials.ExecuteTemplate(w, blockName, data); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-	}
+	_, _ = w.Write(buf.Bytes()) // #nosec G705 -- HTML escaped by html/template
 }
 
 // SiteContext holds site-wide configuration loaded dynamically from settings.

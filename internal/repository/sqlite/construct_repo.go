@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/domain"
@@ -11,15 +12,32 @@ import (
 
 // ConstructRepo implements domain.ConstructRepository backed by SQLite.
 type ConstructRepo struct {
-	db *sql.DB
+	db       *sql.DB
+	owner    *DB
+	mu       sync.RWMutex
+	epoch    int64
+	colCache map[string]bool
 }
 
 // NewConstructRepo returns a new ConstructRepo.
 func NewConstructRepo(db *DB) *ConstructRepo {
-	return &ConstructRepo{db: db.SQL()}
+	return &ConstructRepo{db: db.SQL(), owner: db, epoch: -1}
 }
 
 func (r *ConstructRepo) hasColumn(ctx context.Context, col string) bool {
+	curEpoch := int64(0)
+	if r.owner != nil {
+		curEpoch = r.owner.SchemaEpoch()
+	}
+	r.mu.RLock()
+	if r.epoch == curEpoch && r.colCache != nil {
+		val := r.colCache[col]
+		r.mu.RUnlock()
+		return val
+	}
+	r.mu.RUnlock()
+
+	cols := make(map[string]bool)
 	rows, err := r.db.QueryContext(ctx, `PRAGMA table_info(constructs)`)
 	if err != nil {
 		return false
@@ -30,11 +48,21 @@ func (r *ConstructRepo) hasColumn(ctx context.Context, col string) bool {
 		var name, ctype string
 		var notnull, pk int
 		var dflt sql.NullString
-		if scanErr := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); scanErr == nil && name == col {
-			return true
+		if scanErr := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); scanErr != nil {
+			return false
 		}
+		cols[name] = true
 	}
-	return false
+	if err := rows.Err(); err != nil {
+		return false
+	}
+	r.mu.Lock()
+	if curEpoch >= r.epoch {
+		r.epoch = curEpoch
+		r.colCache = cols
+	}
+	r.mu.Unlock()
+	return cols[col]
 }
 
 func (r *ConstructRepo) selectColsSQL(ctx context.Context) (cols string, hasMod bool) {

@@ -317,13 +317,17 @@ func (h *AccountsPublicHandler) HandleRegisterPost(w http.ResponseWriter, r *htt
 	sess, _ := h.accounts.CreateSession(r.Context(), w, user.ID, "Web Browser")
 	data := h.baseView(r, "", "acct.me.title")
 	data.AccountUser = user
+	data.CurrentUser = user
 	data.RecoveryCodes = codes
 	data.Success = i18n.T(data.Lang, "acct.register.success_codes")
 	if sess != nil {
 		data.CSRFToken = sess.CSRFToken
+		data.UserCSRFToken = sess.CSRFToken
 		data.CurrentSessionID = sess.ID
 	}
 	h.populateMeState(r.Context(), &data, user.ID)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
 	h.renderer.RenderPage(w, http.StatusOK, "account_me.html", data)
 }
 
@@ -486,6 +490,8 @@ func (h *AccountsPublicHandler) HandleRecoveryRegenerate(w http.ResponseWriter, 
 	}
 	data.RecoveryCodes = codes
 	data.Success = i18n.T(data.Lang, "acct.register.success_codes")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
 	h.renderer.RenderPage(w, http.StatusOK, "account_me.html", data)
 }
 

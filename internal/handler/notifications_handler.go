@@ -9,10 +9,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/simplecms/simplecms/internal/auth"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
 	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/notifications"
+	"github.com/simplecms/simplecms/internal/security"
 )
 
 // NotificationRow enriches a notification with a localized actor summary line.
@@ -39,6 +41,7 @@ type NotificationsHandler struct {
 	bus       *eventbus.Bus
 	modCheck  func(string) bool
 	adminPath string
+	sseLimit  *security.SSELimiter
 }
 
 // NewNotificationsHandler constructs NotificationsHandler.
@@ -53,6 +56,7 @@ func NewNotificationsHandler(
 		settings: settings,
 		svc:      svc,
 		bus:      bus,
+		sseLimit: security.NewSSELimiter(5, 200),
 	}
 }
 
@@ -190,6 +194,12 @@ func (h *NotificationsHandler) HandleSSE(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	release, ok := h.sseLimit.Acquire(auth.ClientIP(r))
+	if !ok {
+		http.Error(w, "Too many active streams", http.StatusTooManyRequests)
+		return
+	}
+	defer release()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")

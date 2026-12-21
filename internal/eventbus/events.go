@@ -2,6 +2,7 @@ package eventbus
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 )
 
@@ -165,11 +166,16 @@ func SubscribeTyped[T any](b *Bus, ctx context.Context, eventType string, handle
 	if b == nil || handler == nil || eventType == "" {
 		return func() {}
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	ch, unsub := b.Subscribe(eventType, 64)
+	stopCh := make(chan struct{})
 	var stopOnce sync.Once
 	done := make(chan struct{})
 	stop := func() {
 		stopOnce.Do(func() {
+			close(stopCh)
 			unsub()
 			<-done
 		})
@@ -182,16 +188,35 @@ func SubscribeTyped[T any](b *Bus, ctx context.Context, eventType string, handle
 			case <-ctx.Done():
 				unsub()
 				return
+			case <-stopCh:
+				return
 			case ev, ok := <-ch:
 				if !ok {
 					return
 				}
+				if ctx.Err() != nil {
+					return
+				}
+				select {
+				case <-stopCh:
+					return
+				default:
+				}
 				if p, ok := ev.Payload.(T); ok {
-					handler(ctx, p)
+					safeInvokeTyped(ctx, eventType, handler, p)
 				}
 			}
 		}
 	}()
 
 	return stop
+}
+
+func safeInvokeTyped[T any](ctx context.Context, eventType string, fn func(context.Context, T), payload T) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			slog.Error("eventbus typed subscriber panicked", "event", eventType, "panic", rec)
+		}
+	}()
+	fn(ctx, payload)
 }

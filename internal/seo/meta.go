@@ -184,6 +184,9 @@ func ValidateSafeURL(raw, baseURL string) error {
 	if raw == "" {
 		return nil
 	}
+	if strings.ContainsAny(raw, "\\\r\n") {
+		return errUnsafeURL("invalid control characters or backslash in URL")
+	}
 	if strings.HasPrefix(raw, "//") {
 		return errUnsafeURL("protocol-relative URLs are disallowed")
 	}
@@ -200,12 +203,11 @@ func ValidateSafeURL(raw, baseURL string) error {
 	if parsed.Host == "" {
 		return errUnsafeURL("missing host")
 	}
-	if strings.TrimSpace(baseURL) != "" {
-		if baseParsed, bErr := url.Parse(baseURL); bErr == nil && baseParsed.Host != "" {
-			if !strings.EqualFold(parsed.Host, baseParsed.Host) {
-				return errUnsafeURL("external hosts are not permitted (open-redirect protection)")
-			}
-		}
+	if strings.TrimSpace(baseURL) == "" {
+		return errUnsafeURL("external URLs are disallowed when base URL is unset")
+	}
+	if baseParsed, bErr := url.Parse(baseURL); bErr != nil || baseParsed.Host == "" || !strings.EqualFold(parsed.Host, baseParsed.Host) {
+		return errUnsafeURL("external hosts are not permitted (open-redirect protection)")
 	}
 	return nil
 }

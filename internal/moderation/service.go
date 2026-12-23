@@ -176,6 +176,14 @@ func (s *Service) CountPending(ctx context.Context) int {
 	return subs + reps
 }
 
+// CountOpenReports returns the total number of open moderation reports (0 when module disabled).
+func (s *Service) CountOpenReports(ctx context.Context) (int, error) {
+	if !s.isEnabled() || s.repo == nil {
+		return 0, nil
+	}
+	return s.repo.CountOpenReports(ctx)
+}
+
 // ListMyPosts returns all posts authored by user.
 func (s *Service) ListMyPosts(ctx context.Context, user *domain.User) ([]domain.Post, error) {
 	if !s.isEnabled() || user == nil || s.posts == nil {

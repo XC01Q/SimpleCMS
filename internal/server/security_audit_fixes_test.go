@@ -740,6 +740,7 @@ func TestPhase9_SecurityAndPaginationRegressions(t *testing.T) {
 		t.Fatalf("reports page 2 expected 200, got %d", p2Res.StatusCode)
 	}
 	for _, want := range []string{
+		`REPORTS (205)`,
 		`aria-label="Pagination"`,
 		`aria-current="page">2</span>`,
 		`aria-label="Previous page"`,
@@ -769,6 +770,9 @@ func TestPhase9_SecurityAndPaginationRegressions(t *testing.T) {
 	}
 	if !strings.Contains(p99Body, "No content reports in queue.") {
 		t.Fatal("reports page 99 missing empty state message")
+	}
+	if !strings.Contains(p99Body, "REPORTS (205)") {
+		t.Fatal("reports page 99 did not keep total REPORTS (205) badge")
 	}
 	if !strings.Contains(p99Body, `>←</a>`) || !strings.Contains(p99Body, `page=98`) {
 		t.Fatal("reports page 99 missing previous-page ← link to page=98")

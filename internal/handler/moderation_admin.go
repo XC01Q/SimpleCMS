@@ -196,11 +196,9 @@ func (h *ModerationAdminHandler) buildViewData(r *http.Request) ModerationAdminV
 			pendingCnt++
 		}
 	}
-	openRepCnt := 0
-	for _, rp := range reps {
-		if rp.Status == domain.ReportStatusOpen {
-			openRepCnt++
-		}
+	openRepCnt, err := h.modSvc.CountOpenReports(ctx)
+	if err != nil {
+		openRepCnt = 0
 	}
 	allSettings, _ := h.settings.GetAll(ctx)
 

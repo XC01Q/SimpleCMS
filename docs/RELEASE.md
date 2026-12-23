@@ -71,7 +71,7 @@ Get-Content .\checksums.txt | Select-String 'simplecms-windows-amd64.exe'
 
 Always back up your data before upgrading a running instance:
 
-1. **Create a backup:** export a full `.zip` backup (created safely with SQLite `VACUUM INTO`) from the admin console, or copy your database file while stopped alongside the `uploads/` directory and `.env`.
+1. **Create a backup:** export a full `.zip` backup (created safely with SQLite `VACUUM INTO`) from the admin console, or copy your database file while stopped alongside the `data/media/` directory (or your configured `SIMPLECMS_MEDIA_DIR`) and `.env`.
 2. **Preserve `SIMPLECMS_SECRET`:** rotating `SIMPLECMS_SECRET` invalidates active session cookies and breaks decryption of secrets stored in the encrypted Vault.
 3. **Replace binary or image:** swap in the verified release binary (or pull the new GHCR tag with `docker compose pull && docker compose up -d`). Embedded SQLite migrations run automatically and non-destructively on startup.
 4. **Verify health:** confirm the node responds cleanly on the loopback-only health endpoint:

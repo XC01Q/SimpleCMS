@@ -3,7 +3,7 @@
 # SimpleCMS
 
 [![CI](https://github.com/XC01Q/SimpleCMS/actions/workflows/ci.yml/badge.svg)](https://github.com/XC01Q/SimpleCMS/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/Version-1.0.0-2ec27e.svg)](CHANGELOG.md)
+[![Status](https://img.shields.io/badge/Target%20Version-1.0.0%20(unreleased)-f5c211.svg)](CHANGELOG.md)
 [![Go](https://img.shields.io/badge/Go-1.26.12-00ADD8.svg)](go.mod)
 [![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows-555555.svg)](docs/RELEASE.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -52,6 +52,8 @@ Browse all 17 live desktop and mobile captures in the [Screenshot Gallery](docs/
 docker compose -f docker-compose.quickstart.yml up -d
 ```
 
+*Note: prebuilt GHCR images (`ghcr.io/xc01q/simplecms:latest`) are published when a `v*` release tag runs `.github/workflows/release.yml`. Before the first tagged release, build locally using the native Go build below or `make quickstart`.*
+
 ### Native Go Build
 
 ```bash
@@ -62,7 +64,7 @@ CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o simplecms ./cmd/simplecms
 
 Or run the local demo helper with `make quickstart`.
 
-After startup, open `http://127.0.0.1:8080/setup` to complete the first-run wizard. Once finished, `/setup` permanently returns `404 Not Found`. See the [Quick Start Guide](docs/en/QUICKSTART.md) for the complete walkthrough.
+After startup, open `http://localhost:8080/setup` to complete the first-run wizard. Once finished, `/setup` permanently returns `404 Not Found`. See the [Quick Start Guide](docs/en/QUICKSTART.md) for the complete walkthrough.
 
 ### Deployment Modes
 

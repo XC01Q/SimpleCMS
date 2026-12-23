@@ -1251,3 +1251,152 @@ func TestRegistryStartStopJobsIdempotentAndNoLeaks(t *testing.T) {
 		t.Fatal("invariant violated: ext enabled while base disabled")
 	}
 }
+
+type blockingFailSettingsRepo struct {
+	domain.SettingsRepository
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingFailSettingsRepo) SetMany(ctx context.Context, kv map[string]string) error {
+	if b.entered != nil {
+		select {
+		case b.entered <- struct{}{}:
+		default:
+		}
+	}
+	if b.release != nil {
+		<-b.release
+	}
+	return errors.New("injected blocking SetMany failure")
+}
+
+func TestRegistryEnableDisableNeverExposeUncommittedState(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	db, err := sqlite.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("migrate core: %v", err)
+	}
+
+	bus := eventbus.New()
+	defer bus.Close()
+
+	enabledCh, unsubEnabled := bus.Subscribe(eventbus.EventModuleEnabled, 8)
+	defer unsubEnabled()
+	disabledCh, unsubDisabled := bus.Subscribe(eventbus.EventModuleDisabled, 8)
+	defer unsubDisabled()
+
+	baseSettings := sqlite.NewSettingsRepo(db)
+	blocker := &blockingFailSettingsRepo{
+		SettingsRepository: baseSettings,
+		entered:            make(chan struct{}, 1),
+		release:            make(chan struct{}),
+	}
+
+	started := make(chan struct{}, 4)
+	stopped := make(chan struct{}, 4)
+
+	reg := module.NewRegistry(module.RegistryOptions{
+		Settings: blocker,
+		Migrator: db,
+		Bus:      bus,
+	})
+	_ = reg.Register(stubModule{id: "core", version: "1.0.0"})
+	_ = reg.Register(stubModule{id: "datalogs", version: "1.0.0", deps: []string{"core"}})
+	_ = reg.Register(stubModule{id: "seo", version: "1.0.0", deps: []string{"core"}})
+	_ = reg.Register(stubModule{
+		id:      "worker",
+		version: "1.0.0",
+		deps:    []string{"core"},
+		jobs: []module.Job{{
+			Name: "w",
+			Run: func(jctx context.Context) error {
+				started <- struct{}{}
+				<-jctx.Done()
+				stopped <- struct{}{}
+				return jctx.Err()
+			},
+		}},
+	})
+
+	// Configure minimal: core, datalogs, seo enabled; worker disabled.
+	if err := reg.Configure(ctx, module.ConfigureOptions{Preset: "minimal"}); err != nil {
+		t.Fatalf("configure: %v", err)
+	}
+	if err := reg.StartJobs(ctx); err != nil {
+		t.Fatalf("start jobs: %v", err)
+	}
+	defer reg.StopJobs()
+
+	// 1. Failing Enable("worker"): while SetMany is blocked in-flight, concurrent IsEnabled("worker")
+	// and ActivePreset() must NEVER observe uncommitted state.
+	errDone := make(chan error, 1)
+	go func() {
+		_, eErr := reg.Enable(ctx, "worker")
+		errDone <- eErr
+	}()
+	select {
+	case <-blocker.entered:
+	case <-time.After(time.Second):
+		t.Fatal("Enable did not reach SetMany")
+	}
+	if reg.IsEnabled("worker") {
+		t.Fatal("Enable exposed uncommitted worker=true while SetMany was in-flight")
+	}
+	if reg.ActivePreset() != "minimal" {
+		t.Fatalf("Enable exposed uncommitted preset=%q while SetMany was in-flight", reg.ActivePreset())
+	}
+	close(blocker.release)
+	if eErr := <-errDone; eErr == nil {
+		t.Fatal("expected Enable error on SetMany failure")
+	}
+	if reg.IsEnabled("worker") || reg.ActivePreset() != "minimal" {
+		t.Fatalf("Enable mutated state on failure: worker=%v preset=%q", reg.IsEnabled("worker"), reg.ActivePreset())
+	}
+	select {
+	case <-started:
+		t.Fatal("Enable must not start worker job when SetMany fails")
+	case ev := <-enabledCh:
+		t.Fatalf("Enable must not emit EventModuleEnabled when SetMany fails: %+v", ev)
+	default:
+	}
+
+	// 2. Failing Disable("datalogs", false): while SetMany is blocked in-flight, concurrent
+	// IsEnabled("datalogs") and ActivePreset() must stay true / "minimal".
+	blocker.release = make(chan struct{})
+	go func() {
+		_, dErr := reg.Disable(ctx, "datalogs", false)
+		errDone <- dErr
+	}()
+	select {
+	case <-blocker.entered:
+	case <-time.After(time.Second):
+		t.Fatal("Disable did not reach SetMany")
+	}
+	if !reg.IsEnabled("datalogs") {
+		t.Fatal("Disable exposed uncommitted datalogs=false while SetMany was in-flight")
+	}
+	if reg.ActivePreset() != "minimal" {
+		t.Fatalf("Disable exposed uncommitted preset=%q while SetMany was in-flight", reg.ActivePreset())
+	}
+	close(blocker.release)
+	if dErr := <-errDone; dErr == nil {
+		t.Fatal("expected Disable error on SetMany failure")
+	}
+	if !reg.IsEnabled("datalogs") || reg.ActivePreset() != "minimal" {
+		t.Fatalf("Disable mutated state on failure: datalogs=%v preset=%q", reg.IsEnabled("datalogs"), reg.ActivePreset())
+	}
+	select {
+	case <-stopped:
+		t.Fatal("Disable must not stop jobs when SetMany fails")
+	case ev := <-disabledCh:
+		t.Fatalf("Disable must not emit EventModuleDisabled when SetMany fails: %+v", ev)
+	default:
+	}
+}

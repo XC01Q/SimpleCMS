@@ -624,16 +624,7 @@ func (r *Registry) SyncModuleStates(ctx context.Context, states map[string]bool)
 		next["core"] = true
 	}
 
-	nextActive := r.active
-	if p, ok := GetPreset(r.active); ok {
-		presetSet := r.resolvePresetModulesLocked(p)
-		for _, id := range r.order {
-			if next[id] != presetSet[id] {
-				nextActive = "custom"
-				break
-			}
-		}
-	}
+	nextActive := r.activePresetForLocked(next)
 
 	updates := map[string]string{
 		"active_preset": nextActive,
@@ -687,7 +678,31 @@ func (r *Registry) SyncModuleStates(ctx context.Context, states map[string]bool)
 	return nil
 }
 
+func (r *Registry) activePresetForLocked(next map[string]bool) string {
+	if p, ok := GetPreset(r.active); ok {
+		presetSet := r.resolvePresetModulesLocked(p)
+		for _, id := range r.order {
+			if next[id] != presetSet[id] {
+				return "custom"
+			}
+		}
+	}
+	return r.active
+}
+
+func (r *Registry) buildStateUpdatesLocked(next map[string]bool, activePreset string) map[string]string {
+	updates := make(map[string]string, len(r.order)+1)
+	updates["active_preset"] = activePreset
+	for _, id := range r.order {
+		updates["module_enabled_"+id] = strconv.FormatBool(next[id])
+	}
+	return updates
+}
+
 // Enable enables id along with any disabled hard dependencies, runs migrations, and starts jobs.
+//
+// In-memory state, running jobs, and event bus notifications are updated only after migrations
+// and settings persistence succeed, so concurrent readers never observe uncommitted state on error.
 func (r *Registry) Enable(ctx context.Context, id string) ([]string, error) {
 	r.lifecycleMu.Lock()
 	defer r.lifecycleMu.Unlock()
@@ -716,12 +731,19 @@ func (r *Registry) Enable(ctx context.Context, id string) ([]string, error) {
 	}
 	collect(id)
 
+	next := make(map[string]bool, len(r.enabled)+len(toEnable))
+	for k, v := range r.enabled {
+		next[k] = v
+	}
 	var newlyEnabled []Module
 	for _, m := range r.resolved {
 		if toEnable[m.ID()] {
 			newlyEnabled = append(newlyEnabled, m)
+			next[m.ID()] = true
 		}
 	}
+	nextActive := r.activePresetForLocked(next)
+	updates := r.buildStateUpdatesLocked(next, nextActive)
 	r.mu.Unlock()
 
 	enabledIDs := make([]string, 0, len(newlyEnabled))
@@ -732,20 +754,17 @@ func (r *Registry) Enable(ctx context.Context, id string) ([]string, error) {
 		enabledIDs = append(enabledIDs, m.ID())
 	}
 
-	r.mu.Lock()
-	for _, m := range newlyEnabled {
-		r.enabled[m.ID()] = true
+	if r.settings != nil {
+		if err := r.settings.SetMany(ctx, updates); err != nil {
+			return enabledIDs, err
+		}
 	}
+
+	r.mu.Lock()
+	r.enabled = next
+	r.active = nextActive
 	r.mu.Unlock()
 
-	if err := r.PersistStates(ctx); err != nil {
-		r.mu.Lock()
-		for _, m := range newlyEnabled {
-			r.enabled[m.ID()] = false
-		}
-		r.mu.Unlock()
-		return enabledIDs, err
-	}
 	for _, m := range newlyEnabled {
 		r.startModuleJobs(m)
 		eventbus.PublishTyped(r.bus, eventbus.EventModuleEnabled, eventbus.ModuleEventPayload{
@@ -757,6 +776,9 @@ func (r *Registry) Enable(ctx context.Context, id string) ([]string, error) {
 }
 
 // Disable turns off id (plus enabled dependents when cascade=true), stops its jobs, and preserves all DB data.
+//
+// In-memory state, running jobs, and event bus notifications are updated only after settings
+// persistence succeeds, so concurrent readers never observe uncommitted state on error.
 func (r *Registry) Disable(ctx context.Context, id string, cascade bool) ([]string, error) {
 	r.lifecycleMu.Lock()
 	defer r.lifecycleMu.Unlock()
@@ -810,34 +832,37 @@ func (r *Registry) Disable(ctx context.Context, id string, cascade bool) ([]stri
 		return nil, &DependentsError{Target: id, Dependents: dependents}
 	}
 
+	next := make(map[string]bool, len(r.enabled))
+	for k, v := range r.enabled {
+		next[k] = v
+	}
 	var disabled []Module
 	for i := len(r.resolved) - 1; i >= 0; i-- {
 		m := r.resolved[i]
 		if toDisable[m.ID()] {
-			r.enabled[m.ID()] = false
+			next[m.ID()] = false
 			disabled = append(disabled, m)
 		}
 	}
+	nextActive := r.activePresetForLocked(next)
+	updates := r.buildStateUpdatesLocked(next, nextActive)
+	r.mu.Unlock()
+
+	if r.settings != nil {
+		if err := r.settings.SetMany(ctx, updates); err != nil {
+			return nil, err
+		}
+	}
+
+	r.mu.Lock()
+	r.enabled = next
+	r.active = nextActive
 	r.mu.Unlock()
 
 	disabledIDs := make([]string, 0, len(disabled))
 	for _, m := range disabled {
 		r.stopModuleJobs(m.ID())
 		disabledIDs = append(disabledIDs, m.ID())
-	}
-	if err := r.PersistStates(ctx); err != nil {
-		r.mu.Lock()
-		for _, m := range disabled {
-			r.enabled[m.ID()] = true
-		}
-		r.mu.Unlock()
-		// Restart in dependency order (reverse of disabled slice).
-		for i := len(disabled) - 1; i >= 0; i-- {
-			r.startModuleJobs(disabled[i])
-		}
-		return nil, err
-	}
-	for _, m := range disabled {
 		eventbus.PublishTyped(r.bus, eventbus.EventModuleDisabled, eventbus.ModuleEventPayload{
 			ModuleID: m.ID(),
 			Version:  m.Version(),

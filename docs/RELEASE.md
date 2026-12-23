@@ -80,9 +80,9 @@ Always back up your data before upgrading a running instance:
    ```
 5. **Rollback if needed:** stop the service, restore the previous binary/image tag together with your pre-upgrade database backup, and restart.
 
-## Unreleased Hardening Notes
+## Pre-Release Hardening Summary
 
-The following Phase 9 hardening changes are tracked under `[Unreleased]` in [CHANGELOG.md](../CHANGELOG.md) and have not yet been cut into a tagged release:
+The following hardening changes are tracked under `[Unreleased]` in [CHANGELOG.md](../CHANGELOG.md) and have not yet been cut into a tagged release:
 
 - **Module Registry & Lifecycle:** transitive hard-dependency expansion in `ApplyPreset` (always keeping `core` enabled), `active_preset` transition to `"custom"` when `SyncModuleStates` diverges from the active preset, `r.lifecycleMu` locking in `StartJobs` to prevent lifecycle races, and explicit documentation of the non-atomic SQLite DDL migration limitation on mid-way failure.
 - **Static Caching:** `Cache-Control: public, max-age=3600` restricted strictly to `?v=<web.StaticVersion()>` and RFC 9110 `If-None-Match` parsing (`*`, comma-separated lists, weak `W/` comparison).

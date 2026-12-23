@@ -11,6 +11,7 @@ import (
 	"github.com/simplecms/simplecms/internal/cloudflare"
 	"github.com/simplecms/simplecms/internal/config"
 	"github.com/simplecms/simplecms/internal/domain"
+	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/security"
 	"github.com/simplecms/simplecms/internal/turnstile"
 )
@@ -201,9 +202,9 @@ func (h *CloudflareHandler) buildViewData(r *http.Request) CloudflareViewData {
 	var originWarning string
 	if !originProtected {
 		if !snap.OriginLock {
-			originWarning = "Cloudflare включён (" + snap.Mode + "), но Origin Lock выключен (SIMPLECMS_CF_ORIGIN_LOCK=false). Origin открыт для прямого доступа!"
+			originWarning = i18n.T(sc.Lang, "admin.cloudflare.warn_origin_lock_off", "mode", snap.Mode)
 		} else if snap.Mode == cloudflare.ModeProxy && !h.cfMgr.HasOriginAuthToken() {
-			originWarning = "Включён режим proxy, но не задан SIMPLECMS_SECRET — проверка X-Origin-Auth не работает (fail-closed)!"
+			originWarning = i18n.T(sc.Lang, "admin.cloudflare.warn_proxy_no_secret")
 		}
 	}
 

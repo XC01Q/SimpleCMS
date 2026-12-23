@@ -128,6 +128,8 @@
   "admin.cloudflare.verify": "[VÉRIFIER]",
   "admin.cloudflare.verify_state": "ÉTAT_VÉRIF :",
   "admin.cloudflare.visible_ip": "IP_VISIBLE :",
+  "admin.cloudflare.warn_origin_lock_off": "Cloudflare est activé ({mode}), mais Origin Lock est désactivé (SIMPLECMS_CF_ORIGIN_LOCK=false). L'origin est exposé à un accès direct !",
+  "admin.cloudflare.warn_proxy_no_secret": "Le mode proxy est activé, mais SIMPLECMS_SECRET n'est pas défini — la vérification X-Origin-Auth ne peut pas fonctionner (fail-closed) !",
   "admin.cloudflare.wizard_title": "3. Configuration assistée (Plan -> Apply)",
   "admin.col.actions": "Actions",
   "admin.col.id": "ID",

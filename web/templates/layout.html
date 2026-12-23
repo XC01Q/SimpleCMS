@@ -47,28 +47,28 @@
   <meta name="twitter:title" content="{{if .FullTitle}}{{.FullTitle}}{{else}}{{.PageTitle}} // {{.SiteName}}{{end}}">
   <meta name="twitter:description" content="{{.PageDescription}}">
   {{if .OGImageURL}}<meta name="twitter:image" content="{{.OGImageURL}}">{{end}}
-  <script src="/static/js/theme-init.js"></script>
-  <link rel="stylesheet" href="/static/css/themes.css">
-  <link rel="stylesheet" href="/static/css/app.css">
-  <link rel="stylesheet" href="/static/css/anim.css">
+  <script src="/static/js/theme-init.js?v={{assetVer}}"></script>
+  <link rel="stylesheet" href="/static/css/themes.css?v={{assetVer}}">
+  <link rel="stylesheet" href="/static/css/app.css?v={{assetVer}}">
+  <link rel="stylesheet" href="/static/css/anim.css?v={{assetVer}}">
   <link rel="alternate" type="application/rss+xml" title="{{.SiteName}} RSS" href="/rss.xml">
   <link rel="alternate" type="application/atom+xml" title="{{.SiteName}} Atom" href="/atom.xml">
   {{range .JSONLDScripts}}
   <script type="application/ld+json">{{.}}</script>
   {{end}}
   <script id="i18n-data" type="application/json">{{.JSi18nJSON}}</script>
-  <script src="/static/js/htmx.min.js" defer></script>
-  <script src="/static/js/app.js" defer></script>
-  <script src="/static/js/anim.js" defer></script>
+  <script src="/static/js/htmx.min.js?v={{assetVer}}" defer></script>
+  <script src="/static/js/app.js?v={{assetVer}}" defer></script>
+  <script src="/static/js/anim.js?v={{assetVer}}" defer></script>
   {{if or .ModComments .ModReactions .ModNotifications}}
-  <script src="/static/js/community.js" defer></script>
+  <script src="/static/js/community.js?v={{assetVer}}" defer></script>
   {{end}}
   {{if .ModBackground}}
   <script type="module" src="/static/js/background.js"></script>
   {{end}}
   {{if .TurnstileAnyEnabled}}
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
-  <script src="/static/js/turnstile.js" defer></script>
+  <script src="/static/js/turnstile.js?v={{assetVer}}" defer></script>
   {{end}}
 </head>
 <body data-page="{{.ActiveNav}}"{{if eq .ActiveNav "admin"}} data-admin="true"{{end}}>

@@ -296,6 +296,12 @@ body[data-admin="true"] .pcb-bg::after {
   letter-spacing: 0.04em;
 }
 
+h1.window-title {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
 .window-controls {
   display: flex;
   align-items: center;

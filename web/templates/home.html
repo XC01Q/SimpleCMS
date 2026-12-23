@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="window">
   <div class="window-header">
-    <div class="window-title mono">{{T .Lang "home.ident_title"}}</div>
+    {{if .BannerURL}}<h1 class="window-title mono">{{T .Lang "home.ident_title"}}</h1>{{else}}<div class="window-title mono">{{T .Lang "home.ident_title"}}</div>{{end}}
     <div class="window-controls" aria-hidden="true">
       <span class="win-btn min"></span>
       <span class="win-btn max"></span>

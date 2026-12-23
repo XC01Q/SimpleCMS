@@ -572,11 +572,11 @@ func safeAccountRedirect(raw, adminPath string) string {
 	if raw == "" || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") {
 		return "/me"
 	}
-	if strings.ContainsAny(raw, "\r\n\\") {
+	if strings.ContainsAny(raw, "\r\n\t\\") {
 		return "/me"
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.IsAbs() || u.Host != "" || u.Scheme != "" || !strings.HasPrefix(u.Path, "/") {
+	if err != nil || u.IsAbs() || u.Host != "" || u.Scheme != "" || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") || strings.ContainsAny(u.Path, "\r\n\t\\") {
 		return "/me"
 	}
 	if adminPath != "" && strings.HasPrefix(u.Path, adminPath) {

@@ -154,7 +154,8 @@ func (h *CommentsHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := h.renderThreadBlock(ctx, sc.Lang, u, userCSRF, targetType, targetID, sortOrder, limit, offset, r.URL.Query().Get("msg"))
+	// Ignore untrusted ?msg= query parameters so external links cannot spoof flash banners.
+	out := h.renderThreadBlock(ctx, sc.Lang, u, userCSRF, targetType, targetID, sortOrder, limit, offset, "")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(out)) // #nosec G705 -- HTML escaped inside helper
 }
@@ -185,6 +186,17 @@ func (h *CommentsHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	targetType := strings.TrimSpace(r.FormValue("target_type"))
+	if targetType != domain.ModTargetPost && targetType != domain.ModTargetProject {
+		sc := LoadSiteContextForRequest(ctx, r, h.settings, nil, "", false)
+		if r.Header.Get("HX-Request") != "" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`<div class="flash-err">` + html.EscapeString(i18n.T(sc.Lang, "comments.err_validation")) + `</div>`)) // #nosec G705 -- HTML escaped
+			return
+		}
+		http.Error(w, "Bad request", http.StatusBadRequest)
+		return
+	}
 	targetID, _ := strconv.ParseInt(strings.TrimSpace(r.FormValue("target_id")), 10, 64)
 	var parentID int64
 	if rawParent := strings.TrimSpace(r.FormValue("parent_id")); rawParent != "" {
@@ -445,6 +457,18 @@ func (h *CommentsHandler) HandleAdminPage(w http.ResponseWriter, r *http.Request
 	list, _ := h.svc.AdminList(ctx, user, repoFilter, 200)
 	reps, _ := h.svc.ListLocalReports(ctx, user)
 
+	var okMsg string
+	switch strings.TrimSpace(r.URL.Query().Get("ok")) {
+	case "updated":
+		okMsg = i18n.T(sc.Lang, "comments.msg_edited")
+	case "resolved":
+		okMsg = "Report resolved."
+	case "target_updated":
+		okMsg = "Target comment settings updated."
+	case "settings_saved":
+		okMsg = i18n.T(sc.Lang, "admin.settings.saved")
+	}
+
 	data := CommentsAdminViewData{
 		AdminViewData: AdminViewData{
 			SiteContext: sc,
@@ -453,8 +477,8 @@ func (h *CommentsHandler) HandleAdminPage(w http.ResponseWriter, r *http.Request
 			AdminNav:    "comments",
 			CSRFToken:   csrfTok,
 			Username:    username,
-			Error:       strings.TrimSpace(r.URL.Query().Get("err")),
-			Success:     strings.TrimSpace(r.URL.Query().Get("ok")),
+			Error:       sanitizeAdminErr(r.URL.Query().Get("err")),
+			Success:     okMsg,
 		},
 		StatusFilter: statusFilter,
 		Comments:     list,
@@ -543,6 +567,7 @@ func (h *CommentsHandler) HandleAdminExportJSON(w http.ResponseWriter, r *http.R
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Disposition", `attachment; filename="comments-engagement.json"`)
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")

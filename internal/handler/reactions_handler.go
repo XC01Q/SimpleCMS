@@ -234,6 +234,7 @@ func (h *ReactionsHandler) HandleAdminExportJSON(w http.ResponseWriter, r *http.
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="reactions-%s.json"`, time.Now().UTC().Format("20060102")))
 	_, _ = w.Write(raw) // #nosec G705 -- application/json attachment
 }

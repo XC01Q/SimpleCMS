@@ -6,12 +6,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -22,9 +24,11 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
 	"github.com/simplecms/simplecms/internal/module"
+	coremod "github.com/simplecms/simplecms/internal/modules/core"
 	"github.com/simplecms/simplecms/internal/rbac"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
 	"github.com/simplecms/simplecms/internal/seo"
+	"github.com/simplecms/simplecms/web"
 )
 
 func TestAuditFixes_ModeratorRBAC_SecretPreserved_StaticETag(t *testing.T) {
@@ -111,20 +115,38 @@ func TestAuditFixes_ModeratorRBAC_SecretPreserved_StaticETag(t *testing.T) {
 		t.Fatalf("expected sensitive secret to be preserved on empty save; before=%q after=%q err=%v", encBefore, encAfter, err)
 	}
 
-	// 3. Static assets return Cache-Control + ETag and honor If-None-Match with 304 Not Modified.
-	stRes, err := http.Get(ts.URL + "/static/css/app.css")
+	// 3. Static assets: unversioned gets no-cache; versioned gets max-age=3600 + ETag and honors If-None-Match with 304 Not Modified.
+	stUnver, err := http.Get(ts.URL + "/static/css/app.css")
 	if err != nil {
 		t.Fatalf("GET /static/css/app.css: %v", err)
 	}
+	_ = stUnver.Body.Close()
+	if stUnver.StatusCode != http.StatusOK {
+		t.Fatalf("GET unversioned static expected 200, got %d", stUnver.StatusCode)
+	}
+	if cc := stUnver.Header.Get("Cache-Control"); cc != "public, no-cache" {
+		t.Fatalf("expected unversioned Cache-Control=public, no-cache, got %q", cc)
+	}
+	if stUnver.Header.Get("ETag") == "" {
+		t.Fatal("expected ETag header on unversioned static asset")
+	}
+
+	stRes, err := http.Get(ts.URL + "/static/css/app.css?v=" + web.StaticVersion())
+	if err != nil {
+		t.Fatalf("GET /static/css/app.css?v=<version>: %v", err)
+	}
 	_ = stRes.Body.Close()
 	if stRes.StatusCode != http.StatusOK {
-		t.Fatalf("GET static expected 200, got %d", stRes.StatusCode)
+		t.Fatalf("GET versioned static expected 200, got %d", stRes.StatusCode)
 	}
 	etag := stRes.Header.Get("ETag")
-	if etag == "" || stRes.Header.Get("Cache-Control") == "" {
-		t.Fatalf("expected ETag and Cache-Control headers, got ETag=%q Cache-Control=%q", etag, stRes.Header.Get("Cache-Control"))
+	if cc := stRes.Header.Get("Cache-Control"); cc != "public, max-age=3600" {
+		t.Fatalf("expected versioned Cache-Control=public, max-age=3600, got %q", cc)
 	}
-	req304, _ := http.NewRequest(http.MethodGet, ts.URL+"/static/css/app.css", nil)
+	if etag == "" {
+		t.Fatal("expected ETag header on versioned static asset")
+	}
+	req304, _ := http.NewRequest(http.MethodGet, ts.URL+"/static/css/app.css?v="+web.StaticVersion(), nil)
 	req304.Header.Set("If-None-Match", etag)
 	res304, err := http.DefaultClient.Do(req304)
 	if err != nil {
@@ -133,6 +155,54 @@ func TestAuditFixes_ModeratorRBAC_SecretPreserved_StaticETag(t *testing.T) {
 	_ = res304.Body.Close()
 	if res304.StatusCode != http.StatusNotModified {
 		t.Fatalf("expected 304 Not Modified, got %d", res304.StatusCode)
+	}
+
+	// 4. Rendered HTML versions app.css with ?v= and preserves unversioned background.js module script.
+	homeRes, err := http.Get(ts.URL + "/")
+	if err != nil {
+		t.Fatalf("GET /: %v", err)
+	}
+	homeBody := readBodyStr(homeRes)
+	if homeRes.StatusCode != http.StatusOK {
+		t.Fatalf("GET / expected 200, got %d", homeRes.StatusCode)
+	}
+	if !strings.Contains(homeBody, "/static/css/app.css?v=") {
+		t.Fatal("expected rendered HTML to contain /static/css/app.css?v=")
+	}
+	if !strings.Contains(homeBody, `<script type="module" src="/static/js/background.js"></script>`) {
+		t.Fatal("expected rendered HTML to preserve unversioned <script type=\"module\" src=\"/static/js/background.js\"></script>")
+	}
+
+	// 5. Admin pages use semantic <h1 class="window-title mono">.
+	for _, p := range []string{"/_sysadmin", "/_sysadmin/posts", "/_sysadmin/seo"} {
+		res, gErr := admClient.Get(ts.URL + p)
+		if gErr != nil {
+			t.Fatalf("GET %s: %v", p, gErr)
+		}
+		body := readBodyStr(res)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s expected 200, got %d", p, res.StatusCode)
+		}
+		if !strings.Contains(body, `<h1 class="window-title mono">`) {
+			t.Fatalf("expected %s to contain <h1 class=\"window-title mono\">", p)
+		}
+	}
+}
+
+func TestCoreModuleHealthContextHonorsCanceledContext(t *testing.T) {
+	ctx := context.Background()
+	db, err := sqlite.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	coreModule := coremod.New(coremod.Deps{DB: db})
+	canceledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+
+	if err := coreModule.HealthContext(canceledCtx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from HealthContext, got %v", err)
 	}
 }
 
@@ -388,7 +458,8 @@ func TestQA_SecurityAndRBACRegressions(t *testing.T) {
 	}
 
 	// 6. Invite privilege escalation: user.manage WITHOUT role.manage cannot mint admin invites.
-	_ = createUserViaInviteE2E(t, ctx, nil, admClient, admCSRF, ts.URL, "usermgr", "UserMgrPass!2026", "reader")
+	umUserClient := createUserViaInviteE2E(t, ctx, nil, admClient, admCSRF, ts.URL, "usermgr", "UserMgrPass!2026", "reader")
+	umUserCSRF := extractUserCSRF(t, umUserClient, ts.URL)
 	userRepo := sqlite.NewUserRepo(db)
 	umUser, err := userRepo.GetByUsername(ctx, "usermgr")
 	if err != nil {
@@ -418,18 +489,21 @@ func TestQA_SecurityAndRBACRegressions(t *testing.T) {
 	// 7. Reflected HTML/HTMX injection in comments handler rejected when target_type is invalid.
 	evilTarget := `post" onmouseover="alert(1)`
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/comments", strings.NewReader(url.Values{
+		"_csrf":       {umUserCSRF},
 		"target_type": {evilTarget},
 		"target_id":   {"1"},
 		"body_md":     {"hello"},
 	}.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("HX-Request", "true")
-	// Use umClient session CSRF isn't on user session cookie, so check GET/render via direct handler check on authenticated user or ensure 403/400 without reflection.
-	cRes, err := umClient.Do(req)
+	cRes, err := umUserClient.Do(req)
 	if err != nil {
 		t.Fatalf("POST /comments invalid target_type: %v", err)
 	}
 	cBody := readBodyStr(cRes)
+	if cRes.StatusCode != http.StatusBadRequest {
+		t.Fatalf("POST /comments invalid target_type expected 400, got %d; body:\n%s", cRes.StatusCode, cBody)
+	}
 	if strings.Contains(cBody, "onmouseover=") {
 		t.Fatalf("reflected HTML injection in /comments response:\n%s", cBody)
 	}
@@ -460,5 +534,448 @@ func TestQA_SecurityAndRBACRegressions(t *testing.T) {
 	}
 	if reloadedUM.Status != domain.UserStatusBanned {
 		t.Fatalf("expected UserRepo to return status=banned, got %q", reloadedUM.Status)
+	}
+}
+
+func TestPhase8_SecurityAuditFixes(t *testing.T) {
+	db, srv, ts, _ := setupModerationServerE2E(t, "full")
+	ctx := context.Background()
+	admClient, admCSRF := loginAdminPanelE2E(t, ts.URL, "rootadm", "RootOperator!2026")
+	settingsRepo := sqlite.NewSettingsRepo(db)
+
+	// 1. Nonexistent static asset with valid If-None-Match ETag returns 404 (not 304).
+	stReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/static/nonexistent-phase8.js", nil)
+	stReq.Header.Set("If-None-Match", web.StaticETag())
+	stRes, err := http.DefaultClient.Do(stReq)
+	if err != nil {
+		t.Fatalf("GET nonexistent static: %v", err)
+	}
+	_ = stRes.Body.Close()
+	if stRes.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 on nonexistent static asset with valid ETag, got %d", stRes.StatusCode)
+	}
+
+	// 2. GET / renders exactly one <h1 both without and with owner_banner_id set.
+	_ = settingsRepo.Set(ctx, "owner_banner_id", "")
+	homeNoBanner, err := http.Get(ts.URL + "/")
+	if err != nil {
+		t.Fatalf("GET / without banner: %v", err)
+	}
+	bodyNoBanner := readBodyStr(homeNoBanner)
+	if homeNoBanner.StatusCode != http.StatusOK {
+		t.Fatalf("GET / without banner expected 200, got %d", homeNoBanner.StatusCode)
+	}
+	if cnt := strings.Count(bodyNoBanner, "<h1"); cnt != 1 {
+		t.Fatalf("expected exactly 1 <h1 on GET / without banner, got %d", cnt)
+	}
+
+	mediaRepo := sqlite.NewMediaRepo(db)
+	if err := mediaRepo.Create(ctx, &domain.Media{
+		ID:           "phase8-banner",
+		OriginalName: "banner.png",
+		StoredName:   "banner.png",
+		MimeType:     "image/png",
+		SizeBytes:    128,
+		Width:        800,
+		Height:       200,
+	}); err != nil {
+		t.Fatalf("create test banner media: %v", err)
+	}
+	if err := settingsRepo.Set(ctx, "owner_banner_id", "phase8-banner"); err != nil {
+		t.Fatalf("set owner_banner_id: %v", err)
+	}
+	homeWithBanner, err := http.Get(ts.URL + "/")
+	if err != nil {
+		t.Fatalf("GET / with banner: %v", err)
+	}
+	bodyWithBanner := readBodyStr(homeWithBanner)
+	if homeWithBanner.StatusCode != http.StatusOK {
+		t.Fatalf("GET / with banner expected 200, got %d", homeWithBanner.StatusCode)
+	}
+	if cnt := strings.Count(bodyWithBanner, "<h1"); cnt != 1 {
+		t.Fatalf("expected exactly 1 <h1 on GET / with banner, got %d", cnt)
+	}
+
+	// 3. Admin JSON exports set Cache-Control: no-store.
+	for _, ep := range []string{"/_sysadmin/reactions/export.json", "/_sysadmin/comments/export.json"} {
+		expRes, gErr := admClient.Get(ts.URL + ep)
+		if gErr != nil {
+			t.Fatalf("GET %s: %v", ep, gErr)
+		}
+		_ = expRes.Body.Close()
+		if expRes.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s expected 200, got %d", ep, expRes.StatusCode)
+		}
+		if cc := expRes.Header.Get("Cache-Control"); cc != "no-store" {
+			t.Fatalf("GET %s expected Cache-Control=no-store, got %q", ep, cc)
+		}
+	}
+
+	// 4. POST /reports rejects backslash open-redirect payloads in return_to.
+	userRepo := sqlite.NewUserRepo(db)
+	root, err := userRepo.GetByUsername(ctx, "rootadm")
+	if err != nil {
+		t.Fatalf("load rootadm: %v", err)
+	}
+	post := &domain.Post{
+		Slug:     "phase8-report-post",
+		Title:    "Phase 8 Report Post",
+		BodyMD:   "Body text",
+		BodyHTML: "<p>Body text</p>",
+		Status:   domain.PostStatusPublished,
+		AuthorID: root.ID,
+	}
+	if err := srv.PostService().Create(ctx, post); err != nil {
+		t.Fatalf("create post: %v", err)
+	}
+
+	reporterClient := createUserViaInviteE2E(t, ctx, nil, admClient, admCSRF, ts.URL, "reporter8", "ReporterPass!2026", "reader")
+	reporterCSRF := extractUserCSRF(t, reporterClient, ts.URL)
+	for _, badReturn := range []string{`/\evil.example`, `\\evil.example`} {
+		repRes, rErr := reporterClient.PostForm(ts.URL+"/reports", url.Values{
+			"_csrf":       {reporterCSRF},
+			"target_type": {domain.ModTargetPost},
+			"target_id":   {strings.TrimSpace(strconv.FormatInt(post.ID, 10))},
+			"reason_code": {"spam"},
+			"details":     {"test"},
+			"return_to":   {badReturn},
+		})
+		if rErr != nil {
+			t.Fatalf("POST /reports return_to=%q: %v", badReturn, rErr)
+		}
+		_ = repRes.Body.Close()
+		if repRes.StatusCode != http.StatusSeeOther {
+			t.Fatalf("POST /reports return_to=%q expected 303, got %d", badReturn, repRes.StatusCode)
+		}
+		loc := repRes.Header.Get("Location")
+		if strings.Contains(loc, "evil.example") || strings.Contains(loc, "\\") || strings.HasPrefix(loc, "//") {
+			t.Fatalf("unsafe redirect on return_to=%q: Location=%q", badReturn, loc)
+		}
+		if !strings.HasPrefix(loc, "/me") && !strings.HasPrefix(loc, "/?") && loc != "/" {
+			t.Fatalf("expected redirect to /me or / for return_to=%q, got %q", badReturn, loc)
+		}
+	}
+
+	// 5. GET /comments ignores untrusted ?msg= query parameters (no flash banner spoofing).
+	cmtRes, err := http.Get(ts.URL + "/comments?target_type=post&target_id=" + strconv.FormatInt(post.ID, 10) + "&msg=SpoofedBanner")
+	if err != nil {
+		t.Fatalf("GET /comments spoofed msg: %v", err)
+	}
+	cmtBody := readBodyStr(cmtRes)
+	if cmtRes.StatusCode != http.StatusOK {
+		t.Fatalf("GET /comments expected 200, got %d", cmtRes.StatusCode)
+	}
+	if strings.Contains(cmtBody, "SpoofedBanner") {
+		t.Fatalf("GET /comments rendered untrusted ?msg= flash banner:\n%s", cmtBody)
+	}
+}
+
+func TestPhase9_SecurityAndPaginationRegressions(t *testing.T) {
+	db, srv, ts, _ := setupModerationServerE2E(t, "full")
+	ctx := context.Background()
+	admClient, admCSRF := loginAdminPanelE2E(t, ts.URL, "rootadm", "RootOperator!2026")
+	userRepo := sqlite.NewUserRepo(db)
+	root, err := userRepo.GetByUsername(ctx, "rootadm")
+	if err != nil {
+		t.Fatalf("load rootadm: %v", err)
+	}
+
+	post := &domain.Post{
+		Slug:     "phase9-pagination-post",
+		Title:    "Phase 9 Pagination Post",
+		BodyMD:   "Body text",
+		BodyHTML: "<p>Body text</p>",
+		Status:   domain.PostStatusPublished,
+		AuthorID: root.ID,
+	}
+	if err := srv.PostService().Create(ctx, post); err != nil {
+		t.Fatalf("create post: %v", err)
+	}
+
+	// Seed 205 open reports + 5 dismissed reports directly via repo so ID > 200 and > 50 open pages exist.
+	modRepo := sqlite.NewModerationRepo(db)
+	var highReportID int64
+	for i := 1; i <= 205; i++ {
+		rep := &domain.ModerationReport{
+			TargetType:  domain.ModTargetPost,
+			TargetID:    post.ID,
+			TargetLabel: fmt.Sprintf("rep-open-%03d", i),
+			ReporterID:  root.ID,
+			ReasonCode:  "spam",
+			Details:     fmt.Sprintf("detail-%03d", i),
+			Status:      domain.ReportStatusOpen,
+		}
+		if err := modRepo.CreateReport(ctx, rep); err != nil {
+			t.Fatalf("create open report %d: %v", i, err)
+		}
+		if i == 205 {
+			highReportID = rep.ID
+		}
+	}
+	for i := 1; i <= 5; i++ {
+		rep := &domain.ModerationReport{
+			TargetType:  domain.ModTargetPost,
+			TargetID:    post.ID,
+			TargetLabel: fmt.Sprintf("rep-dismissed-%02d", i),
+			ReporterID:  root.ID,
+			ReasonCode:  "spam",
+			Details:     fmt.Sprintf("dismissed-%02d", i),
+			Status:      domain.ReportStatusDismissed,
+		}
+		if err := modRepo.CreateReport(ctx, rep); err != nil {
+			t.Fatalf("create dismissed report %d: %v", i, err)
+		}
+	}
+	if highReportID <= 200 {
+		t.Fatalf("expected seeded report ID > 200, got %d", highReportID)
+	}
+
+	// 1. ?tab=reports&page=2 shows page 2 items, ← link, aria-label="Pagination", aria-current="page".
+	p2Res, err := admClient.Get(ts.URL + "/_sysadmin/moderation?tab=reports&page=2")
+	if err != nil {
+		t.Fatalf("GET reports page 2: %v", err)
+	}
+	p2Body := readBodyStr(p2Res)
+	if p2Res.StatusCode != http.StatusOK {
+		t.Fatalf("reports page 2 expected 200, got %d", p2Res.StatusCode)
+	}
+	for _, want := range []string{
+		`aria-label="Pagination"`,
+		`aria-current="page">2</span>`,
+		`aria-label="Previous page"`,
+		`>←</a>`,
+		`page=1`,
+		`aria-label="Next page"`,
+		`page=3`,
+		`rep-open-155`,
+		`rep-open-106`,
+	} {
+		if !strings.Contains(p2Body, want) {
+			t.Fatalf("reports page 2 missing %q", want)
+		}
+	}
+	if strings.Contains(p2Body, "rep-open-205") || strings.Contains(p2Body, "rep-open-105") {
+		t.Fatal("reports page 2 contained items belonging to page 1 or page 3")
+	}
+
+	// 2. Empty high page (?tab=reports&page=99) renders empty state AND ← previous-page link.
+	p99Res, err := admClient.Get(ts.URL + "/_sysadmin/moderation?tab=reports&page=99")
+	if err != nil {
+		t.Fatalf("GET reports page 99: %v", err)
+	}
+	p99Body := readBodyStr(p99Res)
+	if p99Res.StatusCode != http.StatusOK {
+		t.Fatalf("reports page 99 expected 200, got %d", p99Res.StatusCode)
+	}
+	if !strings.Contains(p99Body, "No content reports in queue.") {
+		t.Fatal("reports page 99 missing empty state message")
+	}
+	if !strings.Contains(p99Body, `>←</a>`) || !strings.Contains(p99Body, `page=98`) {
+		t.Fatal("reports page 99 missing previous-page ← link to page=98")
+	}
+	if strings.Contains(p99Body, `aria-label="Next page"`) {
+		t.Fatal("reports page 99 unexpectedly rendered next-page link")
+	}
+
+	// 3. page=100000 (max) and page=999999999999999999 (above max) clamped cleanly without overflow.
+	for _, rawPage := range []string{"100000", "999999999999999999"} {
+		res, gErr := admClient.Get(ts.URL + "/_sysadmin/moderation?tab=reports&page=" + rawPage)
+		if gErr != nil {
+			t.Fatalf("GET reports page=%s: %v", rawPage, gErr)
+		}
+		body := readBodyStr(res)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("reports page=%s expected 200, got %d", rawPage, res.StatusCode)
+		}
+		if !strings.Contains(body, `aria-current="page">100000</span>`) {
+			t.Fatalf("reports page=%s did not clamp to 100000", rawPage)
+		}
+		if !strings.Contains(body, "No content reports in queue.") || !strings.Contains(body, `page=99999`) {
+			t.Fatalf("reports page=%s missing empty state or prev link to 99999", rawPage)
+		}
+	}
+
+	// 4. Negative (-5), zero (0), and malformed (abc) pages safely render page 1.
+	for _, rawPage := range []string{"-5", "0", "abc"} {
+		res, gErr := admClient.Get(ts.URL + "/_sysadmin/moderation?tab=reports&page=" + rawPage)
+		if gErr != nil {
+			t.Fatalf("GET reports page=%s: %v", rawPage, gErr)
+		}
+		body := readBodyStr(res)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("reports page=%s expected 200, got %d", rawPage, res.StatusCode)
+		}
+		if !strings.Contains(body, `aria-current="page">1</span>`) || !strings.Contains(body, "rep-open-205") {
+			t.Fatalf("reports page=%s did not safely fall back to page 1", rawPage)
+		}
+		if strings.Contains(body, `aria-label="Previous page"`) {
+			t.Fatalf("reports page=%s unexpectedly rendered previous-page link on page 1", rawPage)
+		}
+	}
+
+	// 5. Pagination combined with report_status=open preserves report_status=open in prev/next URLs.
+	fltRes, err := admClient.Get(ts.URL + "/_sysadmin/moderation?tab=reports&page=2&report_status=open")
+	if err != nil {
+		t.Fatalf("GET filtered reports page 2: %v", err)
+	}
+	fltBody := readBodyStr(fltRes)
+	if fltRes.StatusCode != http.StatusOK {
+		t.Fatalf("filtered reports page 2 expected 200, got %d", fltRes.StatusCode)
+	}
+	if !strings.Contains(fltBody, `page=1&amp;report_status=open`) || !strings.Contains(fltBody, `page=3&amp;report_status=open`) {
+		t.Fatal("filtered reports pagination did not preserve report_status=open in prev/next links")
+	}
+
+	// 6. Report ID > 200 retrieved & actioned via HandleReportAction (proves old 200-item cap is gone).
+	actRes, err := admClient.PostForm(ts.URL+fmt.Sprintf("/_sysadmin/moderation/reports/%d/action", highReportID), url.Values{
+		"_csrf":       {admCSRF},
+		"action_type": {domain.ModActionHide},
+		"reason":      {"phase9 high id test"},
+	})
+	if err != nil {
+		t.Fatalf("POST action for report %d: %v", highReportID, err)
+	}
+	_ = actRes.Body.Close()
+	if actRes.StatusCode != http.StatusSeeOther {
+		t.Fatalf("POST action for report %d expected 303, got %d", highReportID, actRes.StatusCode)
+	}
+	if loc := actRes.Header.Get("Location"); !strings.Contains(loc, "saved=action") {
+		t.Fatalf("POST action for report %d expected saved=action redirect, got %q", highReportID, loc)
+	}
+	updatedRep, err := modRepo.GetReportByID(ctx, highReportID)
+	if err != nil {
+		t.Fatalf("reload report %d: %v", highReportID, err)
+	}
+	if updatedRep.Status != domain.ReportStatusResolved {
+		t.Fatalf("expected report %d status=%s after action, got %s", highReportID, domain.ReportStatusResolved, updatedRep.Status)
+	}
+
+	// 7. POST /reports rejects encoded backslash, CRLF, and tab in return_to.
+	reporterClient := createUserViaInviteE2E(t, ctx, nil, admClient, admCSRF, ts.URL, "reporter9", "ReporterPass!2026", "reader")
+	reporterCSRF := extractUserCSRF(t, reporterClient, ts.URL)
+	for _, badReturn := range []string{`/%5cevil.example`, `/ok%0d%0aSet-Cookie:a=b`, "/ok\tevil", `/ok%09evil`} {
+		repRes, rErr := reporterClient.PostForm(ts.URL+"/reports", url.Values{
+			"_csrf":       {reporterCSRF},
+			"target_type": {domain.ModTargetPost},
+			"target_id":   {strconv.FormatInt(post.ID, 10)},
+			"reason_code": {"spam"},
+			"details":     {"phase9 redirect check"},
+			"return_to":   {badReturn},
+		})
+		if rErr != nil {
+			t.Fatalf("POST /reports return_to=%q: %v", badReturn, rErr)
+		}
+		_ = repRes.Body.Close()
+		if repRes.StatusCode != http.StatusSeeOther {
+			t.Fatalf("POST /reports return_to=%q expected 303, got %d", badReturn, repRes.StatusCode)
+		}
+		loc := repRes.Header.Get("Location")
+		if strings.Contains(loc, "evil") || strings.Contains(loc, "Set-Cookie") || strings.ContainsAny(loc, "\r\n\t\\") || strings.HasPrefix(loc, "//") {
+			t.Fatalf("unsafe redirect for return_to=%q: Location=%q", badReturn, loc)
+		}
+		if !strings.HasPrefix(loc, "/me") {
+			t.Fatalf("expected safe /me redirect for return_to=%q, got %q", badReturn, loc)
+		}
+	}
+
+	// 8. Static cache headers: exact ?v=<StaticVersion()> gets max-age=3600; spoofed ?v=spoof gets no-cache;
+	// If-None-Match "*" and `"other", <etag>` return 304 for existing files and 404 for nonexistent files.
+	verRes, err := http.Get(ts.URL + "/static/css/app.css?v=" + web.StaticVersion())
+	if err != nil {
+		t.Fatalf("GET versioned static: %v", err)
+	}
+	_ = verRes.Body.Close()
+	if verRes.StatusCode != http.StatusOK {
+		t.Fatalf("versioned static expected 200, got %d", verRes.StatusCode)
+	}
+	if cc := verRes.Header.Get("Cache-Control"); cc != "public, max-age=3600" {
+		t.Fatalf("versioned static expected Cache-Control=public, max-age=3600, got %q", cc)
+	}
+	etag := verRes.Header.Get("ETag")
+	if etag == "" {
+		t.Fatal("versioned static missing ETag")
+	}
+
+	spoofRes, err := http.Get(ts.URL + "/static/css/app.css?v=spoof")
+	if err != nil {
+		t.Fatalf("GET spoofed static: %v", err)
+	}
+	_ = spoofRes.Body.Close()
+	if spoofRes.StatusCode != http.StatusOK {
+		t.Fatalf("spoofed static expected 200, got %d", spoofRes.StatusCode)
+	}
+	if cc := spoofRes.Header.Get("Cache-Control"); cc != "public, no-cache" {
+		t.Fatalf("spoofed static expected Cache-Control=public, no-cache, got %q", cc)
+	}
+
+	for _, inm := range []string{"*", `"other", ` + etag} {
+		reqOK, _ := http.NewRequest(http.MethodGet, ts.URL+"/static/css/app.css?v="+web.StaticVersion(), nil)
+		reqOK.Header.Set("If-None-Match", inm)
+		resOK, dErr := http.DefaultClient.Do(reqOK)
+		if dErr != nil {
+			t.Fatalf("GET existing static If-None-Match=%q: %v", inm, dErr)
+		}
+		_ = resOK.Body.Close()
+		if resOK.StatusCode != http.StatusNotModified {
+			t.Fatalf("existing static If-None-Match=%q expected 304, got %d", inm, resOK.StatusCode)
+		}
+
+		reqMiss, _ := http.NewRequest(http.MethodGet, ts.URL+"/static/does-not-exist-phase9.css", nil)
+		reqMiss.Header.Set("If-None-Match", inm)
+		resMiss, mErr := http.DefaultClient.Do(reqMiss)
+		if mErr != nil {
+			t.Fatalf("GET nonexistent static If-None-Match=%q: %v", inm, mErr)
+		}
+		_ = resMiss.Body.Close()
+		if resMiss.StatusCode != http.StatusNotFound {
+			t.Fatalf("nonexistent static If-None-Match=%q expected 404, got %d", inm, resMiss.StatusCode)
+		}
+	}
+
+	// 9. Admin ?ok= allowlist & ?err= sanitization.
+	spoofOKRes, err := admClient.Get(ts.URL + "/_sysadmin/comments?ok=SpoofedBanner")
+	if err != nil {
+		t.Fatalf("GET /_sysadmin/comments?ok=SpoofedBanner: %v", err)
+	}
+	spoofOKBody := readBodyStr(spoofOKRes)
+	if spoofOKRes.StatusCode != http.StatusOK {
+		t.Fatalf("GET /_sysadmin/comments?ok=SpoofedBanner expected 200, got %d", spoofOKRes.StatusCode)
+	}
+	if strings.Contains(spoofOKBody, "SpoofedBanner") {
+		t.Fatal("/_sysadmin/comments rendered untrusted ?ok=SpoofedBanner")
+	}
+	if strings.Contains(spoofOKBody, "alert success mono") {
+		t.Fatal("/_sysadmin/comments rendered empty success banner for untrusted ?ok=")
+	}
+
+	validOKRes, err := admClient.Get(ts.URL + "/_sysadmin/comments?ok=settings_saved")
+	if err != nil {
+		t.Fatalf("GET /_sysadmin/comments?ok=settings_saved: %v", err)
+	}
+	validOKBody := readBodyStr(validOKRes)
+	if validOKRes.StatusCode != http.StatusOK || !strings.Contains(validOKBody, "Runtime settings saved.") {
+		t.Fatalf("expected allowlisted ?ok=settings_saved to render translated banner (status=%d)", validOKRes.StatusCode)
+	}
+
+	longErr := "err-\x00\x07\x1f" + strings.Repeat("a", 250) + "\x7f"
+	expectedErr := "err-" + strings.Repeat("a", 196)
+	for _, ep := range []string{"/_sysadmin/comments?err=", "/_sysadmin/moderation?err="} {
+		errRes, gErr := admClient.Get(ts.URL + ep + url.QueryEscape(longErr))
+		if gErr != nil {
+			t.Fatalf("GET %s: %v", ep, gErr)
+		}
+		errBody := readBodyStr(errRes)
+		if errRes.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s expected 200, got %d", ep, errRes.StatusCode)
+		}
+		if !strings.Contains(errBody, expectedErr) {
+			t.Fatalf("GET %s did not contain sanitized error prefix/cap", ep)
+		}
+		if strings.Contains(errBody, "err-"+strings.Repeat("a", 197)) {
+			t.Fatalf("GET %s did not cap ?err= at 200 runes", ep)
+		}
+		if strings.ContainsAny(errBody, "\x00\x07\x1f\x7f") {
+			t.Fatalf("GET %s retained ASCII control characters from ?err=", ep)
+		}
 	}
 }

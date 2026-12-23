@@ -39,6 +39,7 @@ type TemplateRenderer struct {
 	funcs             template.FuncMap
 	pages             map[string]*template.Template
 	partials          *template.Template
+	assetVer          string
 	authz              domain.Authorizer
 	modCheck           func(string) bool
 	modPendingCounter  func(context.Context) int
@@ -48,11 +49,14 @@ type TemplateRenderer struct {
 
 // NewTemplateRenderer loads all embedded templates from web.FS.
 func NewTemplateRenderer() (*TemplateRenderer, error) {
+	assetVer := web.StaticVersion()
 	tr := &TemplateRenderer{
-		slots: make(map[string][]slotEntry),
+		slots:    make(map[string][]slotEntry),
+		assetVer: assetVer,
 	}
 	funcs := template.FuncMap{
-		"join": strings.Join,
+		"assetVer": func() string { return assetVer },
+		"join":     strings.Join,
 		"formatDate": func(t *time.Time) string {
 			if t == nil || t.IsZero() {
 				return "-"

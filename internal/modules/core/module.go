@@ -2,11 +2,10 @@ package core
 
 import (
 	"context"
-	"crypto/sha256"
 	"embed"
-	"encoding/hex"
 	"io/fs"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -102,8 +101,8 @@ func (m *Module) Routes(r module.Router) {
 		r.Handle("GET /metrics", m.deps.Collector.PrometheusHandler(m.deps.MetricsToken))
 	}
 	if staticSub, err := fs.Sub(web.FS, "static"); err == nil {
-		etag := computeStaticETag(staticSub)
-		h := withStaticCacheHeaders(http.StripPrefix("/static/", http.FileServerFS(staticSub)), etag)
+		etag := web.StaticETag()
+		h := withStaticCacheHeaders(staticSub, http.StripPrefix("/static/", http.FileServerFS(staticSub)), etag)
 		if m.deps.StaticFilter != nil {
 			h = m.deps.StaticFilter(h)
 		}
@@ -220,31 +219,89 @@ func (m *Module) HealthContext(ctx context.Context) error {
 	return m.deps.DB.Ping(ctx)
 }
 
-func computeStaticETag(staticFS fs.FS) string {
-	h := sha256.New()
-	_ = fs.WalkDir(staticFS, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil
-		}
-		_, _ = h.Write([]byte(p))
-		if b, readErr := fs.ReadFile(staticFS, p); readErr == nil {
-			_, _ = h.Write(b)
-		}
-		return nil
-	})
-	return `W/"` + hex.EncodeToString(h.Sum(nil)[:8]) + `"`
-}
-
-func withStaticCacheHeaders(next http.Handler, etag string) http.Handler {
+func withStaticCacheHeaders(staticFS fs.FS, next http.Handler, etag string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=3600")
+		if !strings.HasPrefix(r.URL.Path, "/static/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		rel := path.Clean(strings.TrimPrefix(r.URL.Path, "/static/"))
+		if rel == "" || rel == "." || strings.HasPrefix(rel, "..") || strings.HasPrefix(rel, "/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		st, err := fs.Stat(staticFS, rel)
+		if err != nil || st.IsDir() {
+			next.ServeHTTP(w, r)
+			return
+		}
+		cc := "public, no-cache"
+		if v := r.URL.Query().Get("v"); v != "" && v == web.StaticVersion() {
+			cc = "public, max-age=3600"
+		}
+		w.Header().Set("Cache-Control", cc)
 		w.Header().Set("ETag", etag)
-		if inm := strings.TrimSpace(r.Header.Get("If-None-Match")); inm != "" && inm == etag {
+		if ifNoneMatchMatches(r.Header.Get("If-None-Match"), etag) {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// ifNoneMatchMatches reports whether header matches etag per RFC 9110 §13.1.2
+// using weak comparison (optional W/ prefix stripped, comparing quoted opaque tags)
+// or the wildcard "*".
+func ifNoneMatchMatches(header, etag string) bool {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return false
+	}
+	target := stripWeakPrefix(etag)
+	if target == "" {
+		return false
+	}
+	for _, cand := range splitETagList(header) {
+		cand = strings.TrimSpace(cand)
+		if cand == "" {
+			continue
+		}
+		if cand == "*" {
+			return true
+		}
+		if stripWeakPrefix(cand) == target {
+			return true
+		}
+	}
+	return false
+}
+
+func stripWeakPrefix(tag string) string {
+	tag = strings.TrimSpace(tag)
+	tag = strings.TrimPrefix(tag, "W/")
+	if len(tag) < 2 || tag[0] != '"' || tag[len(tag)-1] != '"' {
+		return ""
+	}
+	return tag
+}
+
+func splitETagList(header string) []string {
+	var parts []string
+	inQuotes := false
+	start := 0
+	for i := 0; i < len(header); i++ {
+		switch header[i] {
+		case '"':
+			inQuotes = !inQuotes
+		case ',':
+			if !inQuotes {
+				parts = append(parts, header[start:i])
+				start = i + 1
+			}
+		}
+	}
+	parts = append(parts, header[start:])
+	return parts
 }
 
 // GuardBackgroundAsset returns 404 for background engine static assets if backgroundAllowed is false.

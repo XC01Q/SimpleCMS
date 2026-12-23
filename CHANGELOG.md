@@ -6,6 +6,45 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Deterministic SHA-256 `?v=` cache-busting via `web.StaticVersion()` and `web.StaticETag()`.
+- Moderation report pagination (`ModerationReportFilter.Offset` and `moderation.Service.GetReport`).
+- Localized Cloudflare misconfiguration warnings (`admin.cloudflare.warn_origin_lock_off` and `admin.cloudflare.warn_proxy_no_secret`) across all 7 UI locales.
+- Regression and concurrency test suites: `TestRegistrySyncModuleStates`, `TestRegistryConcurrentLifecycleStress`, and `TestPhase8_SecurityAuditFixes`.
+- Phase 9 hardening regression tests covering transitive preset dependency expansion, `SyncModuleStates` dependency conflict and `"custom"` preset transition, persistence/migration failure atomicity, deterministic `StartJobs`/`StopJobs` lifecycle checks, moderation pagination bounds/a11y/filter preservation, ID > 200 report retrieval, decoded redirect rejection, strict `?v=` / RFC 9110 `If-None-Match` cache validation, and untrusted `?ok=` banner suppression.
+- Project documentation and community files: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md), [docs/RELEASE.md](docs/RELEASE.md), and 17 live application screenshots in `docs/assets/screenshots/`.
+
+### Changed
+
+- Aligned `server.Version` to `"1.0.0"` (matching `api/openapi.yaml` and `core.Module`).
+- Deduplicated `AdminGuard`/`UserGuard` middleware helpers to `module.*` aliases across 7 modules.
+- Updated `ApplyPreset` and `SyncModuleStates` to release `r.mu` before performing SQLite I/O.
+- Expanded `ApplyPreset` transitively over hard dependencies (keeping `core` enabled when registered), updated `SyncModuleStates` to set `active_preset` to `"custom"` when diverging from the active preset, and documented the non-atomic SQLite DDL migration limitation on mid-way failure.
+- Upgraded `<h1>` heading hierarchy across all 14 admin views, empty `/datalogs`, and banner-mode `/`.
+- Served unversioned `/static/` responses with `Cache-Control: public, no-cache` while `?v=` versioned assets matching `web.StaticVersion()` serve `Cache-Control: public, max-age=3600`.
+- Added explicit `aria-label="Pagination"`, `aria-current="page"`, `report_status` filter preservation, and overflow-safe `maxReportPage = 100000` clamping to moderation report pagination.
+
+### Fixed
+
+- False `304 Not Modified` responses on nonexistent `/static/*` paths; parsed `If-None-Match` per RFC 9110 (`*`, comma-separated lists, and weak `W/` comparison).
+- Missing `lifecycleMu` locking in `StartJobs`, preventing races with `StopJobs`, `Enable`, `Disable`, `ApplyPreset`, and `SyncModuleStates` while keeping repeated lifecycle calls idempotent.
+- Shader compile-error cleanup in `web/static/js/bg/math.js`.
+- 200-report lookup cap in `HandleReportAction`.
+- Query string encoding in `HandleReportCreate`.
+- Ineffective `/comments` HTML-injection regression test.
+- Hardcoded Russian `originWarning` string replaced with localized message keys.
+
+### Security
+
+- Consolidated 24 moderation `#nosec G710` redirects into a validated `redirectModeration` helper that rejects backslashes, tabs (`\t`), and CR/LF characters.
+- Validated decoded `u.Path` in `safeAccountRedirect` against CR/LF, `\t`, backslashes, and `//` prefixes to block percent-encoded redirect bypasses.
+- Allowlisted known `?ok=` status codes in `CommentsHandler.HandleAdminPage` and sanitized `?err=` query banners (stripping ASCII control characters and capping at 200 runes) in `CommentsHandler.HandleAdminPage` and `ModerationAdminHandler.HandlePage`.
+- Hardened `.github/workflows/ci.yml` supply chain with SHA-256 verification for `gitleaks` (via official `checksums.txt`) and `shellcheck` (via pinned `SHELLCHECK_SHA256`).
+- Added `Cache-Control: no-store` to reactions and comments JSON exports.
+- Disabled untrusted `?msg=` query flash banners on `/comments`.
+- Added early `target_type` `400 Bad Request` validation in `CommentsHandler.HandleCreate`.
+
 ## [1.0.0]
 
 ### Added

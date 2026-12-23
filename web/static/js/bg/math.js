@@ -63,11 +63,13 @@ export function createGLHelpers(getGL, objs) {
   const mkS = (ty, src) => {
     const gl = getGL(), s = gl.createShader(ty);
     gl.shaderSource(s, src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error("sh");
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { gl.deleteShader(s); throw new Error("sh"); }
     return s;
   };
   const mkP = (vs, fs) => {
-    const gl = getGL(), s1 = mkS(gl.VERTEX_SHADER, vs), s2 = mkS(gl.FRAGMENT_SHADER, fs), p = gl.createProgram();
+    const gl = getGL(), s1 = mkS(gl.VERTEX_SHADER, vs);
+    let s2; try { s2 = mkS(gl.FRAGMENT_SHADER, fs); } catch (e) { gl.deleteShader(s1); throw e; }
+    const p = gl.createProgram();
     gl.attachShader(p, s1); gl.attachShader(p, s2); gl.linkProgram(p);
     gl.deleteShader(s1); gl.deleteShader(s2);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { gl.deleteProgram(p); throw new Error("link"); }

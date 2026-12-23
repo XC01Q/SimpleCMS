@@ -1081,6 +1081,17 @@ func (s *Service) resolveReportTargetLabel(ctx context.Context, targetType strin
 	}
 }
 
+// GetReport retrieves a single moderation report for moderators.
+func (s *Service) GetReport(ctx context.Context, actor *domain.User, id int64) (*domain.ModerationReport, error) {
+	if !s.isEnabled() {
+		return nil, domain.ErrNotFound
+	}
+	if !s.can(ctx, actor, rbac.PermModerationReview, nil) {
+		return nil, domain.ErrForbidden
+	}
+	return s.repo.GetReportByID(ctx, id)
+}
+
 // ListReports lists content complaints for moderators.
 func (s *Service) ListReports(ctx context.Context, reviewer *domain.User, filter domain.ModerationReportFilter) ([]domain.ModerationReport, error) {
 	if !s.isEnabled() {

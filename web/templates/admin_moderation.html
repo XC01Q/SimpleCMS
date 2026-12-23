@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="window">
   <div class="window-header">
-    <div class="window-title mono">{{T .Lang "mod.admin.title"}}</div>
+    <h1 class="window-title mono">{{T .Lang "mod.admin.title"}}</h1>
     <div class="window-controls" aria-hidden="true">
       <span class="win-btn min"></span>
       <span class="win-btn max"></span>
@@ -224,6 +224,17 @@
         </div>
         {{else}}
         <div class="kv-key mono">{{T .Lang "mod.admin.reports_empty"}}</div>
+        {{end}}
+        {{if or .ReportHasPrev .ReportHasNext}}
+        <nav class="hud-nav mono" aria-label="Pagination" style="margin-top:0.75rem; justify-content:center; align-items:center; gap:0.5rem;">
+          {{if .ReportHasPrev}}
+          <a class="nav-pill" aria-label="Previous page" href="{{.AdminPath}}/moderation?tab=reports&amp;page={{.ReportPrevPage}}{{if .FilterReportStat}}&amp;report_status={{urlquery .FilterReportStat}}{{end}}">←</a>
+          {{end}}
+          <span class="badge" aria-current="page">{{.ReportPage}}</span>
+          {{if .ReportHasNext}}
+          <a class="nav-pill" aria-label="Next page" href="{{.AdminPath}}/moderation?tab=reports&amp;page={{.ReportNextPage}}{{if .FilterReportStat}}&amp;report_status={{urlquery .FilterReportStat}}{{end}}">→</a>
+          {{end}}
+        </nav>
         {{end}}
       </div>
     </div>

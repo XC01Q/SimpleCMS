@@ -424,19 +424,16 @@ func (h *ModerationAuthorHandler) HandlePostSave(w http.ResponseWriter, r *http.
 	}
 
 	if revSub != nil {
-		// #nosec G710 -- internal fixed relative path
-		http.Redirect(w, r, fmt.Sprintf("/me/posts/%d/edit?staged=1", post.ID), http.StatusSeeOther)
+		redirectModeration(w, r, fmt.Sprintf("/me/posts/%d/edit?staged=1", post.ID))
 		return
 	}
 	if intent == "submit" && post.Status != domain.PostStatusPublished {
 		if _, sErr := h.modSvc.SubmitPostForReview(r.Context(), user, post.ID); sErr != nil {
-			// #nosec G710 -- internal fixed relative path
-			http.Redirect(w, r, fmt.Sprintf("/me/posts/%d/edit?err=%s", post.ID, url.QueryEscape(sErr.Error())), http.StatusSeeOther)
+			redirectModeration(w, r, fmt.Sprintf("/me/posts/%d/edit?err=%s", post.ID, url.QueryEscape(sErr.Error())))
 			return
 		}
 	}
-	// #nosec G710 -- internal fixed relative path
-	http.Redirect(w, r, fmt.Sprintf("/me/posts/%d/edit?saved=1", post.ID), http.StatusSeeOther)
+	redirectModeration(w, r, fmt.Sprintf("/me/posts/%d/edit?saved=1", post.ID))
 }
 
 // HandlePostSubmit handles POST /me/posts/{id}/submit.
@@ -456,10 +453,10 @@ func (h *ModerationAuthorHandler) HandlePostSubmit(w http.ResponseWriter, r *htt
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
-		http.Redirect(w, r, "/me?err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		redirectModeration(w, r, "/me?err="+url.QueryEscape(err.Error()))
 		return
 	}
-	http.Redirect(w, r, "/me", http.StatusSeeOther)
+	redirectModeration(w, r, "/me")
 }
 
 // HandlePostWithdraw handles POST /me/posts/{id}/withdraw.
@@ -475,10 +472,10 @@ func (h *ModerationAuthorHandler) HandlePostWithdraw(w http.ResponseWriter, r *h
 			h.renderNotFound(w, r)
 			return
 		}
-		http.Redirect(w, r, "/me?err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		redirectModeration(w, r, "/me?err="+url.QueryEscape(err.Error()))
 		return
 	}
-	http.Redirect(w, r, "/me", http.StatusSeeOther)
+	redirectModeration(w, r, "/me")
 }
 
 // HandlePostPreview renders GET /me/posts/{id}/preview with noindex headers.
@@ -653,19 +650,16 @@ func (h *ModerationAuthorHandler) HandleProjectSave(w http.ResponseWriter, r *ht
 	}
 
 	if revSub != nil {
-		// #nosec G710 -- internal fixed relative path
-		http.Redirect(w, r, fmt.Sprintf("/me/projects/%d/edit?staged=1", proj.ID), http.StatusSeeOther)
+		redirectModeration(w, r, fmt.Sprintf("/me/projects/%d/edit?staged=1", proj.ID))
 		return
 	}
 	if intent == "submit" && proj.PublishStatus != domain.PublishStatusPublished {
 		if _, sErr := h.modSvc.SubmitProjectForReview(r.Context(), user, proj.ID); sErr != nil {
-			// #nosec G710 -- internal fixed relative path
-			http.Redirect(w, r, fmt.Sprintf("/me/projects/%d/edit?err=%s", proj.ID, url.QueryEscape(sErr.Error())), http.StatusSeeOther)
+			redirectModeration(w, r, fmt.Sprintf("/me/projects/%d/edit?err=%s", proj.ID, url.QueryEscape(sErr.Error())))
 			return
 		}
 	}
-	// #nosec G710 -- internal fixed relative path
-	http.Redirect(w, r, fmt.Sprintf("/me/projects/%d/edit?saved=1", proj.ID), http.StatusSeeOther)
+	redirectModeration(w, r, fmt.Sprintf("/me/projects/%d/edit?saved=1", proj.ID))
 }
 
 // HandleProjectSubmit handles POST /me/projects/{id}/submit.
@@ -689,10 +683,10 @@ func (h *ModerationAuthorHandler) HandleProjectSubmit(w http.ResponseWriter, r *
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
-		http.Redirect(w, r, "/me?err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		redirectModeration(w, r, "/me?err="+url.QueryEscape(err.Error()))
 		return
 	}
-	http.Redirect(w, r, "/me", http.StatusSeeOther)
+	redirectModeration(w, r, "/me")
 }
 
 // HandleProjectWithdraw handles POST /me/projects/{id}/withdraw.
@@ -712,10 +706,10 @@ func (h *ModerationAuthorHandler) HandleProjectWithdraw(w http.ResponseWriter, r
 			h.renderNotFound(w, r)
 			return
 		}
-		http.Redirect(w, r, "/me?err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		redirectModeration(w, r, "/me?err="+url.QueryEscape(err.Error()))
 		return
 	}
-	http.Redirect(w, r, "/me", http.StatusSeeOther)
+	redirectModeration(w, r, "/me")
 }
 
 // HandleProjectPreview renders GET /me/projects/{id}/preview with noindex headers.
@@ -775,11 +769,18 @@ func (h *ModerationAuthorHandler) HandleReportCreate(w http.ResponseWriter, r *h
 		returnTo = "/"
 	}
 
+	u, parseErr := url.Parse(returnTo)
+	if parseErr != nil {
+		u = &url.URL{Path: "/"}
+	}
+	q := u.Query()
 	if _, err := h.modSvc.CreateReport(r.Context(), user, targetType, targetID, reasonCode, details); err != nil {
-		// #nosec G710 -- returnTo sanitized by safeAccountRedirect
-		http.Redirect(w, r, returnTo+"?report_err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		q.Set("report_err", err.Error())
+		u.RawQuery = q.Encode()
+		redirectModeration(w, r, u.String())
 		return
 	}
-	// #nosec G710 -- returnTo sanitized by safeAccountRedirect
-	http.Redirect(w, r, returnTo+"?reported=1", http.StatusSeeOther)
+	q.Set("reported", "1")
+	u.RawQuery = q.Encode()
+	redirectModeration(w, r, u.String())
 }

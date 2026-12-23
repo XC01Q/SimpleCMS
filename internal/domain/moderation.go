@@ -125,6 +125,7 @@ type ModerationReportFilter struct {
 	TargetType string
 	Status     string
 	Limit      int
+	Offset     int
 }
 
 // ModerationAction records a reversible moderation enforcement action and snapshot state.

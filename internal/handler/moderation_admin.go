@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -27,6 +28,11 @@ type ModerationAdminViewData struct {
 	SelectedHTML     template.HTML
 	SelectedDiff     []domain.DiffLine
 	Reports          []domain.ModerationReport
+	ReportPage       int
+	ReportPrevPage   int
+	ReportNextPage   int
+	ReportHasPrev    bool
+	ReportHasNext    bool
 	Actions          []domain.ModerationAction
 	PendingCount     int
 	OpenReportsCount int
@@ -77,6 +83,35 @@ func (h *ModerationAdminHandler) adminBase() string {
 	return h.adminPath
 }
 
+func redirectModeration(w http.ResponseWriter, r *http.Request, target string) {
+	if !strings.HasPrefix(target, "/") || strings.HasPrefix(target, "//") || strings.ContainsAny(target, "\r\n\t\\") {
+		target = "/"
+	}
+	// #nosec G710 -- target validated as relative single-slash path without CR/LF/TAB or backslash
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+func sanitizeAdminErr(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	runes := 0
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		if runes >= 200 {
+			break
+		}
+		b.WriteRune(r)
+		runes++
+	}
+	return strings.TrimSpace(b.String())
+}
+
 func (h *ModerationAdminHandler) buildViewData(r *http.Request) ModerationAdminViewData {
 	ctx := r.Context()
 	sc := LoadSiteContextForRequest(ctx, r, h.settings, nil, "", true)
@@ -109,10 +144,33 @@ func (h *ModerationAdminHandler) buildViewData(r *http.Request) ModerationAdminV
 		AuthorQuery: filterAuthor,
 		Limit:       100,
 	})
+	const reportPageSize = 50
+	// Cap page number to prevent signed int overflow in (reportPage - 1) * reportPageSize.
+	const maxReportPage = 100000
+	reportPage := 1
+	if rawPage := strings.TrimSpace(r.URL.Query().Get("page")); rawPage != "" {
+		if parsed, err := strconv.Atoi(rawPage); err == nil && parsed >= 1 {
+			if parsed > maxReportPage {
+				parsed = maxReportPage
+			}
+			reportPage = parsed
+		}
+	}
 	reps, _ := h.modSvc.ListReports(ctx, user, domain.ModerationReportFilter{
 		Status: filterRepStatus,
-		Limit:  100,
+		Limit:  reportPageSize + 1,
+		Offset: (reportPage - 1) * reportPageSize,
 	})
+	reportHasNext := len(reps) > reportPageSize
+	if reportHasNext {
+		reps = reps[:reportPageSize]
+	}
+	reportHasPrev := reportPage > 1
+	reportPrevPage := reportPage - 1
+	if reportPrevPage < 1 {
+		reportPrevPage = 1
+	}
+	reportNextPage := reportPage + 1
 	acts, _ := h.modSvc.ListActions(ctx, user, 40)
 
 	var selected *domain.ModerationSubmission
@@ -167,6 +225,11 @@ func (h *ModerationAdminHandler) buildViewData(r *http.Request) ModerationAdminV
 		SelectedHTML:     template.HTML(selHTML),
 		SelectedDiff:     selDiff,
 		Reports:          reps,
+		ReportPage:       reportPage,
+		ReportPrevPage:   reportPrevPage,
+		ReportNextPage:   reportNextPage,
+		ReportHasPrev:    reportHasPrev,
+		ReportHasNext:    reportHasNext,
 		Actions:          acts,
 		PendingCount:     pendingCnt,
 		OpenReportsCount: openRepCnt,
@@ -178,7 +241,7 @@ func (h *ModerationAdminHandler) buildViewData(r *http.Request) ModerationAdminV
 // HandlePage renders /_sysadmin/moderation.
 func (h *ModerationAdminHandler) HandlePage(w http.ResponseWriter, r *http.Request) {
 	data := h.buildViewData(r)
-	if qErr := strings.TrimSpace(r.URL.Query().Get("err")); qErr != "" {
+	if qErr := sanitizeAdminErr(r.URL.Query().Get("err")); qErr != "" {
 		data.Error = qErr
 	}
 	switch r.URL.Query().Get("saved") {
@@ -212,12 +275,10 @@ func (h *ModerationAdminHandler) HandleApprove(w http.ResponseWriter, r *http.Re
 	_, user := currentSession(r)
 	comment := strings.TrimSpace(r.FormValue("comment"))
 	if err := h.modSvc.ApproveSubmission(r.Context(), user, id, comment); err != nil {
-		// #nosec G710 -- internal admin route redirect
-		http.Redirect(w, r, h.adminBase()+"/moderation?err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		redirectModeration(w, r, h.adminBase()+"/moderation?err="+url.QueryEscape(err.Error()))
 		return
 	}
-	// #nosec G710 -- internal admin route redirect
-	http.Redirect(w, r, h.adminBase()+"/moderation?saved=approved", http.StatusSeeOther)
+	redirectModeration(w, r, h.adminBase()+"/moderation?saved=approved")
 }
 
 // HandleRequestChanges returns a submission to its author with a mandatory comment.
@@ -230,12 +291,10 @@ func (h *ModerationAdminHandler) HandleRequestChanges(w http.ResponseWriter, r *
 	_, user := currentSession(r)
 	comment := strings.TrimSpace(r.FormValue("comment"))
 	if err := h.modSvc.RequestChanges(r.Context(), user, id, comment); err != nil {
-		// #nosec G710 -- internal admin route redirect
-		http.Redirect(w, r, fmt.Sprintf("%s/moderation?id=%d&err=%s", h.adminBase(), id, url.QueryEscape(err.Error())), http.StatusSeeOther)
+		redirectModeration(w, r, fmt.Sprintf("%s/moderation?id=%d&err=%s", h.adminBase(), id, url.QueryEscape(err.Error())))
 		return
 	}
-	// #nosec G710 -- internal admin route redirect
-	http.Redirect(w, r, h.adminBase()+"/moderation?saved=changes", http.StatusSeeOther)
+	redirectModeration(w, r, h.adminBase()+"/moderation?saved=changes")
 }
 
 // HandleReject rejects a submission with a mandatory reason.
@@ -248,12 +307,10 @@ func (h *ModerationAdminHandler) HandleReject(w http.ResponseWriter, r *http.Req
 	_, user := currentSession(r)
 	reason := strings.TrimSpace(r.FormValue("reason"))
 	if err := h.modSvc.RejectSubmission(r.Context(), user, id, reason); err != nil {
-		// #nosec G710 -- internal admin route redirect
-		http.Redirect(w, r, fmt.Sprintf("%s/moderation?id=%d&err=%s", h.adminBase(), id, url.QueryEscape(err.Error())), http.StatusSeeOther)
+		redirectModeration(w, r, fmt.Sprintf("%s/moderation?id=%d&err=%s", h.adminBase(), id, url.QueryEscape(err.Error())))
 		return
 	}
-	// #nosec G710 -- internal admin route redirect
-	http.Redirect(w, r, h.adminBase()+"/moderation?saved=rejected", http.StatusSeeOther)
+	redirectModeration(w, r, h.adminBase()+"/moderation?saved=rejected")
 }
 
 // HandleBulk runs bulk approve/reject across selected submissions.
@@ -270,17 +327,14 @@ func (h *ModerationAdminHandler) HandleBulk(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	if len(ids) == 0 {
-		// #nosec G710 -- internal admin route redirect
-		http.Redirect(w, r, h.adminBase()+"/moderation?err=no_items_selected", http.StatusSeeOther)
+		redirectModeration(w, r, h.adminBase()+"/moderation?err=no_items_selected")
 		return
 	}
 	if _, err := h.modSvc.BulkDecide(r.Context(), user, ids, decision, comment); err != nil {
-		// #nosec G710 -- internal admin route redirect
-		http.Redirect(w, r, h.adminBase()+"/moderation?err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		redirectModeration(w, r, h.adminBase()+"/moderation?err="+url.QueryEscape(err.Error()))
 		return
 	}
-	// #nosec G710 -- internal admin route redirect
-	http.Redirect(w, r, h.adminBase()+"/moderation?saved=bulk", http.StatusSeeOther)
+	redirectModeration(w, r, h.adminBase()+"/moderation?saved=bulk")
 }
 
 // HandleReportAction enforces a reversible moderation action tied to a content report.
@@ -291,17 +345,18 @@ func (h *ModerationAdminHandler) HandleReportAction(w http.ResponseWriter, r *ht
 		return
 	}
 	_, user := currentSession(r)
-	allReps, err := h.modSvc.ListReports(r.Context(), user, domain.ModerationReportFilter{Limit: 200})
+	target, err := h.modSvc.GetReport(r.Context(), user, repID)
 	if err != nil {
-		http.Error(w, "Forbidden", http.StatusForbidden)
-		return
-	}
-	var target *domain.ModerationReport
-	for i := range allReps {
-		if allReps[i].ID == repID {
-			target = &allReps[i]
-			break
+		if errors.Is(err, domain.ErrForbidden) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
 		}
+		if errors.Is(err, domain.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Failed to load report", http.StatusInternalServerError)
+		return
 	}
 	if target == nil {
 		http.NotFound(w, r)
@@ -312,12 +367,10 @@ func (h *ModerationAdminHandler) HandleReportAction(w http.ResponseWriter, r *ht
 	reason := strings.TrimSpace(r.FormValue("reason"))
 	muteHours, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("mute_hours")))
 	if _, err := h.modSvc.ApplyModerationAction(r.Context(), user, &target.ID, target.TargetType, target.TargetID, actionType, reason, muteHours); err != nil {
-		// #nosec G710 -- internal admin route redirect
-		http.Redirect(w, r, h.adminBase()+"/moderation?tab=reports&err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		redirectModeration(w, r, h.adminBase()+"/moderation?tab=reports&err="+url.QueryEscape(err.Error()))
 		return
 	}
-	// #nosec G710 -- internal admin route redirect
-	http.Redirect(w, r, h.adminBase()+"/moderation?tab=reports&saved=action", http.StatusSeeOther)
+	redirectModeration(w, r, h.adminBase()+"/moderation?tab=reports&saved=action")
 }
 
 // HandleReportDismiss dismisses a report without altering target content.
@@ -330,12 +383,10 @@ func (h *ModerationAdminHandler) HandleReportDismiss(w http.ResponseWriter, r *h
 	_, user := currentSession(r)
 	note := strings.TrimSpace(r.FormValue("note"))
 	if err := h.modSvc.DismissReport(r.Context(), user, repID, note); err != nil {
-		// #nosec G710 -- internal admin route redirect
-		http.Redirect(w, r, h.adminBase()+"/moderation?tab=reports&err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		redirectModeration(w, r, h.adminBase()+"/moderation?tab=reports&err="+url.QueryEscape(err.Error()))
 		return
 	}
-	// #nosec G710 -- internal admin route redirect
-	http.Redirect(w, r, h.adminBase()+"/moderation?tab=reports&saved=dismissed", http.StatusSeeOther)
+	redirectModeration(w, r, h.adminBase()+"/moderation?tab=reports&saved=dismissed")
 }
 
 // HandleActionRevert rolls back a previous moderation action using its stored snapshot.
@@ -348,12 +399,10 @@ func (h *ModerationAdminHandler) HandleActionRevert(w http.ResponseWriter, r *ht
 	_, user := currentSession(r)
 	reason := strings.TrimSpace(r.FormValue("reason"))
 	if err := h.modSvc.RevertAction(r.Context(), user, actID, reason); err != nil {
-		// #nosec G710 -- internal admin route redirect
-		http.Redirect(w, r, h.adminBase()+"/moderation?tab=reports&err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		redirectModeration(w, r, h.adminBase()+"/moderation?tab=reports&err="+url.QueryEscape(err.Error()))
 		return
 	}
-	// #nosec G710 -- internal admin route redirect
-	http.Redirect(w, r, h.adminBase()+"/moderation?tab=reports&saved=reverted", http.StatusSeeOther)
+	redirectModeration(w, r, h.adminBase()+"/moderation?tab=reports&saved=reverted")
 }
 
 // HandleSettingsSave persists moderation threshold, stop-words, link limit, and verified badge settings (requires core.settings).
@@ -386,6 +435,5 @@ func (h *ModerationAdminHandler) HandleSettingsSave(w http.ResponseWriter, r *ht
 		http.Error(w, "Failed to save moderation settings", http.StatusInternalServerError)
 		return
 	}
-	// #nosec G710 -- internal admin route redirect
-	http.Redirect(w, r, h.adminBase()+"/moderation?tab=settings&saved=settings", http.StatusSeeOther)
+	redirectModeration(w, r, h.adminBase()+"/moderation?tab=settings&saved=settings")
 }

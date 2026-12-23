@@ -346,6 +346,10 @@ func (r *ModerationRepo) ListReports(ctx context.Context, filter domain.Moderati
 	}
 	query += " LIMIT ?"
 	args = append(args, limit)
+	if filter.Offset > 0 {
+		query += " OFFSET ?"
+		args = append(args, filter.Offset)
+	}
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {

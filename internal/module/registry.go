@@ -341,25 +341,56 @@ func (r *Registry) Configure(ctx context.Context, cfg ConfigureOptions) error {
 	return r.applyPresetLocked(ctx, DefaultPreset, false)
 }
 
-func (r *Registry) applyPresetLocked(ctx context.Context, presetName string, persist bool) error {
-	p, ok := GetPreset(presetName)
-	if !ok {
-		return fmt.Errorf("%w: %q", ErrInvalidPreset, presetName)
-	}
+func (r *Registry) resolvePresetModulesLocked(p PresetDef) map[string]bool {
 	want := make(map[string]bool, len(p.Modules))
 	for _, id := range p.Modules {
-		want[id] = true
+		norm := strings.TrimSpace(strings.ToLower(id))
+		if norm != "" {
+			want[norm] = true
+		}
 	}
 	if _, hasCore := r.modules["core"]; hasCore {
 		want["core"] = true
 	}
 
-	nextEnabled := make(map[string]bool, len(r.order))
-	for _, id := range r.order {
-		if want[id] {
-			nextEnabled[id] = true
+	// Expand transitively over hard dependencies so a preset can never violate dependency invariants.
+	expanded := make(map[string]bool, len(want))
+	var visit func(string)
+	visit = func(id string) {
+		if expanded[id] {
+			return
+		}
+		m, ok := r.modules[id]
+		if !ok {
+			return
+		}
+		expanded[id] = true
+		for _, dep := range m.Deps() {
+			depID := strings.TrimSpace(strings.ToLower(dep))
+			if depID != "" {
+				visit(depID)
+			}
 		}
 	}
+	for id := range want {
+		visit(id)
+	}
+
+	next := make(map[string]bool, len(r.order))
+	for _, id := range r.order {
+		if expanded[id] {
+			next[id] = true
+		}
+	}
+	return next
+}
+
+func (r *Registry) applyPresetLocked(ctx context.Context, presetName string, persist bool) error {
+	p, ok := GetPreset(presetName)
+	if !ok {
+		return fmt.Errorf("%w: %q", ErrInvalidPreset, presetName)
+	}
+	nextEnabled := r.resolvePresetModulesLocked(p)
 	r.enabled = nextEnabled
 	r.active = p.ID
 
@@ -385,6 +416,16 @@ func (r *Registry) applyPresetLocked(ctx context.Context, presetName string, per
 }
 
 // ApplyPreset switches active modules to presetName cleanly without deleting module tables or rows.
+//
+// Transitive hard dependencies of preset modules are auto-enabled and core stays enabled if registered.
+// Migrations and settings persistence run strictly outside r.mu (while serialized by r.lifecycleMu);
+// in-memory state, persisted flags, running jobs, and event bus notifications are updated only after
+// persistence succeeds.
+//
+// Note on SQLite DDL atomicity: SQLite module migrations executed across multiple newly enabled modules
+// are not rolled back atomically on mid-way failure. If a migration fails partway through, in-memory state,
+// persisted flags, jobs, and events remain untouched, while any earlier successfully applied module
+// migration DDL stays safely in SQLite as non-destructive.
 func (r *Registry) ApplyPreset(ctx context.Context, presetName string) error {
 	r.lifecycleMu.Lock()
 	defer r.lifecycleMu.Unlock()
@@ -403,19 +444,19 @@ func (r *Registry) ApplyPreset(ctx context.Context, presetName string) error {
 	for k, v := range r.enabled {
 		prev[k] = v
 	}
-	prevActive := r.active
-	want := make(map[string]bool, len(p.Modules))
-	for _, id := range p.Modules {
-		want[id] = true
+	next := r.resolvePresetModulesLocked(p)
+	updates := map[string]string{
+		"active_preset": p.ID,
 	}
-	if _, hasCore := r.modules["core"]; hasCore {
-		want["core"] = true
-	}
-	next := make(map[string]bool, len(r.order))
 	for _, id := range r.order {
-		if want[id] {
-			next[id] = true
+		updates["module_enabled_"+id] = strconv.FormatBool(next[id])
+	}
+	for k, v := range p.SettingOverrides {
+		// Apply preset override only for registered modules that own the setting.
+		if k == "default_background" && !next["background"] {
+			continue
 		}
+		updates[k] = v
 	}
 	resolved := make([]Module, len(r.resolved))
 	copy(resolved, r.resolved)
@@ -431,15 +472,16 @@ func (r *Registry) ApplyPreset(ctx context.Context, presetName string) error {
 		}
 	}
 
-	r.mu.Lock()
-	err := r.applyPresetLocked(ctx, presetName, true)
-	if err != nil {
-		r.enabled = prev
-		r.active = prevActive
-		r.mu.Unlock()
-		return err
+	// Persist outside r.mu while still serialized by r.lifecycleMu.
+	if r.settings != nil {
+		if err := r.settings.SetMany(ctx, updates); err != nil {
+			return err
+		}
 	}
-	active := r.active
+
+	r.mu.Lock()
+	r.enabled = next
+	r.active = p.ID
 	r.mu.Unlock()
 
 	for _, m := range resolved {
@@ -447,15 +489,26 @@ func (r *Registry) ApplyPreset(ctx context.Context, presetName string) error {
 		if !prev[id] && next[id] {
 			r.startModuleJobs(m)
 			eventbus.PublishTyped(r.bus, eventbus.EventModuleEnabled, eventbus.ModuleEventPayload{ModuleID: id, Version: m.Version()})
-		} else if prev[id] && !next[id] {
+		}
+	}
+	for i := len(resolved) - 1; i >= 0; i-- {
+		m := resolved[i]
+		id := m.ID()
+		if prev[id] && !next[id] {
 			r.stopModuleJobs(id)
 			eventbus.PublishTyped(r.bus, eventbus.EventModuleDisabled, eventbus.ModuleEventPayload{ModuleID: id, Version: m.Version()})
 		}
 	}
 
+	enabledIDs := make([]string, 0, len(resolved))
+	for _, m := range resolved {
+		if next[m.ID()] {
+			enabledIDs = append(enabledIDs, m.ID())
+		}
+	}
 	eventbus.PublishTyped(r.bus, eventbus.EventPresetApplied, eventbus.PresetEventPayload{
-		Preset:  active,
-		Enabled: r.EnabledIDs(),
+		Preset:  p.ID,
+		Enabled: enabledIDs,
 	})
 	return nil
 }
@@ -476,24 +529,162 @@ func (r *Registry) PersistStates(ctx context.Context) error {
 	return r.settings.SetMany(ctx, updates)
 }
 
-// SyncLegacyFeatureFlags maps legacy setup checkboxes onto module_enabled_<id> states when preset is custom.
+// SyncModuleStates applies module enabled/disabled overrides while enforcing hard dependency invariants.
+//
+// If the resulting enabled module set diverges from the active preset's resolved module set, active_preset
+// transitions to "custom" and is committed together with the enabled flags only after persistence succeeds.
+//
+// Note on SQLite DDL atomicity: SQLite module migrations executed across multiple newly enabled modules
+// are not rolled back atomically on mid-way failure. If a migration fails partway through, in-memory state,
+// persisted flags, jobs, and events remain untouched, while any earlier successfully applied module
+// migration DDL stays safely in SQLite as non-destructive.
 func (r *Registry) SyncModuleStates(ctx context.Context, states map[string]bool) error {
+	r.lifecycleMu.Lock()
+	defer r.lifecycleMu.Unlock()
+
 	r.mu.Lock()
 	if _, err := r.resolveLocked(); err != nil {
 		r.mu.Unlock()
 		return err
 	}
+	prev := make(map[string]bool, len(r.enabled))
+	next := make(map[string]bool, len(r.enabled))
+	for k, v := range r.enabled {
+		prev[k] = v
+		next[k] = v
+	}
+	resolved := make([]Module, len(r.resolved))
+	copy(resolved, r.resolved)
+
+	normStates := make(map[string]bool, len(states))
+	for k, v := range states {
+		normStates[strings.TrimSpace(strings.ToLower(k))] = v
+	}
+
+	// 1. Disable explicitly false modules (except core) and cascade-disable reverse hard dependents.
+	toDisable := make(map[string]bool)
 	for _, id := range r.order {
 		if id == "core" {
-			r.enabled[id] = true
 			continue
 		}
-		if on, ok := states[id]; ok {
-			r.enabled[id] = on
+		if on, ok := normStates[id]; ok && !on {
+			next[id] = false
+			toDisable[id] = true
 		}
 	}
+	if len(toDisable) > 0 {
+		changed := true
+		for changed {
+			changed = false
+			for _, m := range r.resolved {
+				mid := m.ID()
+				if mid == "core" || !next[mid] || toDisable[mid] {
+					continue
+				}
+				for _, dep := range m.Deps() {
+					if toDisable[strings.TrimSpace(strings.ToLower(dep))] {
+						next[mid] = false
+						toDisable[mid] = true
+						changed = true
+						break
+					}
+				}
+			}
+		}
+	}
+
+	// 2. Enable explicitly true modules and auto-enable their transitive hard dependencies.
+	visited := make(map[string]bool, len(r.order))
+	var enableWithDeps func(string)
+	enableWithDeps = func(cur string) {
+		if visited[cur] {
+			return
+		}
+		visited[cur] = true
+		m, exists := r.modules[cur]
+		if !exists {
+			return
+		}
+		next[cur] = true
+		for _, dep := range m.Deps() {
+			depID := strings.TrimSpace(strings.ToLower(dep))
+			if depID != "" {
+				enableWithDeps(depID)
+			}
+		}
+	}
+	for _, id := range r.order {
+		if on, ok := normStates[id]; ok && on {
+			enableWithDeps(id)
+		}
+	}
+
+	// 3. Always keep core enabled if registered.
+	if _, hasCore := r.modules["core"]; hasCore {
+		next["core"] = true
+	}
+
+	nextActive := r.active
+	if p, ok := GetPreset(r.active); ok {
+		presetSet := r.resolvePresetModulesLocked(p)
+		for _, id := range r.order {
+			if next[id] != presetSet[id] {
+				nextActive = "custom"
+				break
+			}
+		}
+	}
+
+	updates := map[string]string{
+		"active_preset": nextActive,
+	}
+	for _, id := range r.order {
+		updates["module_enabled_"+id] = strconv.FormatBool(next[id])
+	}
 	r.mu.Unlock()
-	return r.PersistStates(ctx)
+
+	for _, m := range resolved {
+		id := m.ID()
+		if !prev[id] && next[id] {
+			if err := r.migrateOne(ctx, m); err != nil {
+				return err
+			}
+		}
+	}
+
+	if r.settings != nil {
+		if err := r.settings.SetMany(ctx, updates); err != nil {
+			return err
+		}
+	}
+
+	r.mu.Lock()
+	r.enabled = next
+	r.active = nextActive
+	r.mu.Unlock()
+
+	for _, m := range resolved {
+		id := m.ID()
+		if !prev[id] && next[id] {
+			r.startModuleJobs(m)
+			eventbus.PublishTyped(r.bus, eventbus.EventModuleEnabled, eventbus.ModuleEventPayload{
+				ModuleID: id,
+				Version:  m.Version(),
+			})
+		}
+	}
+	for i := len(resolved) - 1; i >= 0; i-- {
+		m := resolved[i]
+		id := m.ID()
+		if prev[id] && !next[id] {
+			r.stopModuleJobs(id)
+			eventbus.PublishTyped(r.bus, eventbus.EventModuleDisabled, eventbus.ModuleEventPayload{
+				ModuleID: id,
+				Version:  m.Version(),
+			})
+		}
+	}
+	return nil
 }
 
 // Enable enables id along with any disabled hard dependencies, runs migrations, and starts jobs.
@@ -752,6 +943,9 @@ func (r *Registry) MountRoutes(
 
 // StartJobs launches background workers for all enabled modules and binds rootCtx for dynamic enables.
 func (r *Registry) StartJobs(ctx context.Context) error {
+	r.lifecycleMu.Lock()
+	defer r.lifecycleMu.Unlock()
+
 	resolved, err := r.Resolve()
 	if err != nil {
 		return err

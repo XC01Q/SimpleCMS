@@ -13,10 +13,7 @@ import (
 var migrationsFS embed.FS
 
 // UserGuard enforces end-user session authentication and session-bound CSRF validation.
-type UserGuard interface {
-	RequireUserAuth(next http.Handler) http.Handler
-	RequireUserCSRF(next http.Handler) http.Handler
-}
+type UserGuard = module.UserGuard
 
 // PortalHandler persists per-user background preferences and streams gated app-event FX cues.
 type PortalHandler interface {

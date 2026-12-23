@@ -12,10 +12,7 @@ import (
 )
 
 // UserGuard enforces end-user session authentication and session-bound CSRF validation.
-type UserGuard interface {
-	RequireUserAuth(next http.Handler) http.Handler
-	RequireUserCSRF(next http.Handler) http.Handler
-}
+type UserGuard = module.UserGuard
 
 // PortalHandler serves /me/notifications inbox, preferences, mark-read actions, and live SSE updates.
 type PortalHandler interface {

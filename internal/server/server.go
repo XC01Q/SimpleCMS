@@ -36,7 +36,7 @@ import (
 )
 
 // Version identifies the running SimpleCMS build.
-const Version = "0.1.0"
+const Version = "1.0.0"
 
 // Server encapsulates the HTTP router, CMS services, middleware chain, and lifecycle management.
 type Server struct {

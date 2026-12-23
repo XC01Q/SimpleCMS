@@ -16,11 +16,7 @@ import (
 var migrationsFS embed.FS
 
 // AdminGuard provides authentication, CSRF, and permission middleware for admin routes.
-type AdminGuard interface {
-	RequireAuth(next http.Handler) http.Handler
-	RequireCSRF(next http.Handler) http.Handler
-	RequirePermission(perm string, next http.Handler) http.Handler
-}
+type AdminGuard = module.AdminGuard
 
 // PublicHandler handles user registration, login, /me dashboard, and public profiles.
 type PublicHandler interface {

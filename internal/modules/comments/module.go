@@ -13,17 +13,10 @@ import (
 )
 
 // AdminGuard enforces admin session authentication, CSRF validation, and RBAC permission checks.
-type AdminGuard interface {
-	RequireAuth(next http.Handler) http.Handler
-	RequireCSRF(next http.Handler) http.Handler
-	RequirePermission(perm string, next http.Handler) http.Handler
-}
+type AdminGuard = module.AdminGuard
 
 // UserGuard enforces end-user session authentication and session-bound CSRF validation.
-type UserGuard interface {
-	RequireUserAuth(next http.Handler) http.Handler
-	RequireUserCSRF(next http.Handler) http.Handler
-}
+type UserGuard = module.UserGuard
 
 // PublicHandler handles public/authenticated comment thread actions and SSE updates.
 type PublicHandler interface {

@@ -312,7 +312,7 @@ func TestPhase5And6_RegressionGuards(t *testing.T) {
 		t.Fatalf("expected CSV formula prefix neutralization, got:\n%s", csvOut)
 	}
 
-	// 4. Phase 5: EventBus SubscribeTyped recovers from subscriber panic without blocking others.
+	// 4. EventBus SubscribeTyped recovers from subscriber panic without blocking others.
 	bus := eventbus.New()
 	subCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -335,7 +335,7 @@ func TestPhase5And6_RegressionGuards(t *testing.T) {
 		t.Fatal("timed out waiting for non-panicking EventBus subscriber")
 	}
 
-	// 5. Phase 5: SQLite SchemaEpoch bumps on MigrateModule and VacuumInto writes atomically.
+	// 5. SQLite SchemaEpoch bumps on MigrateModule and VacuumInto writes atomically.
 	epochBefore := db.SchemaEpoch()
 	testFS := fstest.MapFS{
 		"migrations/0001_epoch_probe.sql": {
@@ -618,8 +618,8 @@ func TestPhase8_SecurityAuditFixes(t *testing.T) {
 		t.Fatalf("load rootadm: %v", err)
 	}
 	post := &domain.Post{
-		Slug:     "phase8-report-post",
-		Title:    "Phase 8 Report Post",
+		Slug:     "report-moderation-post",
+		Title:    "Report Moderation Post",
 		BodyMD:   "Body text",
 		BodyHTML: "<p>Body text</p>",
 		Status:   domain.PostStatusPublished,
@@ -681,8 +681,8 @@ func TestPhase9_SecurityAndPaginationRegressions(t *testing.T) {
 	}
 
 	post := &domain.Post{
-		Slug:     "phase9-pagination-post",
-		Title:    "Phase 9 Pagination Post",
+		Slug:     "report-pagination-post",
+		Title:    "Report Pagination Post",
 		BodyMD:   "Body text",
 		BodyHTML: "<p>Body text</p>",
 		Status:   domain.PostStatusPublished,

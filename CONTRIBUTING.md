@@ -1,6 +1,6 @@
 # Contributing to SimpleCMS
 
-Thank you for contributing to **SimpleCMS**. Please review [AGENTS.md](AGENTS.md) before opening a pull request so code, security controls, i18n keys, and 7-language documentation stay aligned.
+Thank you for contributing to **SimpleCMS**. Please review [AGENTS.md](AGENTS.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request so code, security controls, i18n keys, and 7-language documentation stay aligned.
 
 ## Local Development Setup
 

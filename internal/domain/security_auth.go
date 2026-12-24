@@ -93,8 +93,10 @@ type SecurityAuthRepository interface {
 	CreateAuthChallenge(ctx context.Context, ch *AuthChallenge) error
 	GetAuthChallenge(ctx context.Context, id string) (*AuthChallenge, error)
 	IncrementAuthChallengeAttempts(ctx context.Context, id string) error
+	ReserveAuthChallengeAttempt(ctx context.Context, id string, maxAttempts int, now time.Time) (*AuthChallenge, error)
 	DeleteAuthChallenge(ctx context.Context, id string) error
 	DeleteExpiredAuthChallenges(ctx context.Context, now time.Time) (int64, error)
+	PruneExpiredAuthChallenges(ctx context.Context, now time.Time) (int64, error)
 
 	ListOAuthProviders(ctx context.Context) ([]OAuthProviderConfig, error)
 	GetOAuthProvider(ctx context.Context, id string) (*OAuthProviderConfig, error)
@@ -105,6 +107,7 @@ type SecurityAuthRepository interface {
 	GetUserIdentity(ctx context.Context, provider, subject string) (*UserIdentity, error)
 	CreateUserIdentity(ctx context.Context, ident *UserIdentity) error
 	DeleteUserIdentity(ctx context.Context, id, userID int64) error
+	DeleteUserIdentityIfNotLast(ctx context.Context, id, userID int64, allowLastIfPassword bool) error
 	CountUserIdentities(ctx context.Context, userID int64) (int, error)
 
 	CreateOAuthState(ctx context.Context, st *OAuthState) error

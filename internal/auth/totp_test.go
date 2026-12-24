@@ -461,10 +461,177 @@ func TestTOTPVerifyChallengeConcurrentMaxAttempts(t *testing.T) {
 		t.Fatalf("expected exactly 4 ErrInvalidTOTPCode before 5th attempt locks out, got %d (locked=%d expired=%d)",
 			invalidCount.Load(), lockedCount.Load(), expiredCount.Load())
 	}
-	if lockedCount.Load() != 1 {
-		t.Fatalf("expected exactly 1 ErrChallengeLocked on 5th attempt, got %d", lockedCount.Load())
+	if lockedCount.Load() < 1 {
+		t.Fatalf("expected at least 1 ErrChallengeLocked on lockout, got %d", lockedCount.Load())
 	}
-	if expiredCount.Load() != workers-5 {
-		t.Fatalf("expected %d ErrChallengeExpired after lockout deletion, got %d", workers-5, expiredCount.Load())
+	if invalidCount.Load()+lockedCount.Load()+expiredCount.Load() != workers {
+		t.Fatalf("expected all %d attempts accounted for, got invalid=%d locked=%d expired=%d",
+			workers, invalidCount.Load(), lockedCount.Load(), expiredCount.Load())
+	}
+}
+
+type spySecurityAuthRepo struct {
+	domain.SecurityAuthRepository
+	verifyCalls atomic.Int32
+	pruneCalls  atomic.Int32
+}
+
+func (s *spySecurityAuthRepo) GetTOTP(ctx context.Context, userID int64) (*domain.UserTOTP, error) {
+	s.verifyCalls.Add(1)
+	return s.SecurityAuthRepository.GetTOTP(ctx, userID)
+}
+
+func (s *spySecurityAuthRepo) PruneExpiredAuthChallenges(ctx context.Context, now time.Time) (int64, error) {
+	s.pruneCalls.Add(1)
+	return s.SecurityAuthRepository.PruneExpiredAuthChallenges(ctx, now)
+}
+
+func TestTOTPVerifyChallengeDistributedTwoInstances(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "totp_dist.db")
+	db, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	ddl, err := os.ReadFile(filepath.Join("..", "modules", "core", "migrations", "0006_phase11_security.sql"))
+	if err != nil {
+		t.Fatalf("read phase11 migration: %v", err)
+	}
+	if _, err := db.SQL().ExecContext(ctx, string(ddl)); err != nil {
+		t.Fatalf("apply phase11 migration: %v", err)
+	}
+
+	users := sqlite.NewUserRepo(db)
+	pwHash, err := auth.HashPassword("StrongPass123!")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	u := &domain.User{
+		Username:     "dist_admin",
+		PasswordHash: pwHash,
+		Role:         "admin",
+	}
+	if err := users.Create(ctx, u); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	vault, err := security.NewVault("unit-test-master-secret-key-012345")
+	if err != nil {
+		t.Fatalf("NewVault: %v", err)
+	}
+	settings := sqlite.NewSettingsRepo(db)
+	audit := sqlite.NewAuditRepo(db)
+	sessions := sqlite.NewSessionRepo(db)
+	baseRepo := sqlite.NewSecurityAuthRepo(db)
+	spyRepo := &spySecurityAuthRepo{SecurityAuthRepository: baseRepo}
+
+	t0 := time.Date(2026, 5, 1, 12, 0, 10, 0, time.UTC)
+	fixedNow := func() time.Time { return t0 }
+
+	svcA := auth.NewTOTPService(spyRepo, settings, vault, audit, "SimpleCMS-NodeA")
+	svcB := auth.NewTOTPService(spyRepo, settings, vault, audit, "SimpleCMS-NodeB")
+	svcA.SetNowFuncForTest(fixedNow)
+	svcB.SetNowFuncForTest(fixedNow)
+	svcA.SetSessionRepo(sessions)
+
+	res, err := svcA.BeginEnrollment(ctx, u)
+	if err != nil {
+		t.Fatalf("BeginEnrollment: %v", err)
+	}
+	if _, err := svcA.ConfirmEnrollment(ctx, u, genCode(t, res.ManualKey, t0)); err != nil {
+		t.Fatalf("ConfirmEnrollment: %v", err)
+	}
+
+	// Seed an already-expired challenge and confirm CreateChallenge prunes it.
+	if err := baseRepo.CreateAuthChallenge(ctx, &domain.AuthChallenge{
+		ID:        "expired-stale-challenge",
+		UserID:    u.ID,
+		Flow:      "password",
+		ExpiresAt: t0.Add(-time.Minute),
+		Attempts:  0,
+		CreatedAt: t0.Add(-6 * time.Minute),
+	}); err != nil {
+		t.Fatalf("seed expired challenge: %v", err)
+	}
+	ch, err := svcA.CreateChallenge(ctx, u.ID, "password", "")
+	if err != nil {
+		t.Fatalf("CreateChallenge: %v", err)
+	}
+	if spyRepo.pruneCalls.Load() < 1 {
+		t.Fatal("expected CreateChallenge to call PruneExpiredAuthChallenges")
+	}
+	if _, err := baseRepo.GetAuthChallenge(ctx, "expired-stale-challenge"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected stale expired challenge to be pruned, got err=%v", err)
+	}
+
+	// Reset verification call counter after enrollment.
+	spyRepo.verifyCalls.Store(0)
+
+	// Fire concurrent invalid guesses across BOTH independent TOTPService instances.
+	const perInstance = 15
+	start := make(chan struct{})
+	var invalidCount, lockedCount, expiredCount, successCount atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < perInstance*2; i++ {
+		svc := svcA
+		if i%2 == 1 {
+			svc = svcB
+		}
+		wg.Add(1)
+		go func(s *auth.TOTPService) {
+			defer wg.Done()
+			<-start
+			_, vErr := s.VerifyChallenge(ctx, ch.ID, "000000")
+			switch {
+			case vErr == nil:
+				successCount.Add(1)
+			case errors.Is(vErr, auth.ErrInvalidTOTPCode):
+				invalidCount.Add(1)
+			case errors.Is(vErr, auth.ErrChallengeLocked):
+				lockedCount.Add(1)
+			case errors.Is(vErr, auth.ErrChallengeExpired):
+				expiredCount.Add(1)
+			}
+		}(svc)
+	}
+	close(start)
+	wg.Wait()
+
+	if successCount.Load() != 0 {
+		t.Fatalf("expected 0 successes, got %d", successCount.Load())
+	}
+	if got := spyRepo.verifyCalls.Load(); got > 5 {
+		t.Fatalf("total accepted verification attempts across two instances exceeded 5: got %d", got)
+	}
+	if invalidCount.Load() != 4 {
+		t.Fatalf("expected 4 ErrInvalidTOTPCode, got %d (locked=%d expired=%d verifyCalls=%d)",
+			invalidCount.Load(), lockedCount.Load(), expiredCount.Load(), spyRepo.verifyCalls.Load())
+	}
+	if lockedCount.Load() < 1 {
+		t.Fatalf("expected at least 1 ErrChallengeLocked across two instances, got %d", lockedCount.Load())
+	}
+	if _, err := svcB.VerifyChallenge(ctx, ch.ID, genCode(t, res.ManualKey, t0)); !errors.Is(err, auth.ErrChallengeExpired) {
+		t.Fatalf("expected locked challenge deleted and returning ErrChallengeExpired, got %v", err)
+	}
+
+	// Emergency ResetUser2FA must also revoke active sessions when SessionRepo is attached.
+	if err := sessions.Create(ctx, &domain.Session{
+		ID:        "dist-sess-1",
+		UserID:    u.ID,
+		CSRFToken: "csrf",
+		ExpiresAt: t0.Add(time.Hour),
+		CreatedAt: t0,
+	}); err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	if err := svcA.ResetUser2FA(ctx, "cli", u.ID); err != nil {
+		t.Fatalf("ResetUser2FA: %v", err)
+	}
+	if cnt, err := sessions.CountActiveByUser(ctx, u.ID, t0); err != nil || cnt != 0 {
+		t.Fatalf("expected 0 active sessions after ResetUser2FA, got cnt=%d err=%v", cnt, err)
 	}
 }

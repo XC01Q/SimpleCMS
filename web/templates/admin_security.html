@@ -256,7 +256,13 @@
             <span class="row-actions">
               <span class="backup-badge mono {{if .Enabled}}ok{{end}}">{{if .Enabled}}{{T $.Lang "admin.security.state_enabled"}}{{else}}{{T $.Lang "admin.security.state_disabled"}}{{end}}</span>
               {{if .Enabled}}
-              <a class="btn btn-secondary btn-xs mono" href="{{$.AdminPath}}/security/oauth/link/{{.ID}}">{{T $.Lang "admin.security.oauth_link_btn"}}</a>
+              <form method="POST" action="{{$.AdminPath}}/security/oauth/link/{{.ID}}" class="inline-form">
+                <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                {{if $.Security.HasPassword}}
+                <input type="password" name="confirm_password" autocomplete="current-password" placeholder="{{T $.Lang "admin.security.confirm_password"}}" aria-label="{{T $.Lang "admin.security.confirm_password"}}" required>
+                {{end}}
+                <button type="submit" class="btn btn-secondary btn-xs mono">{{T $.Lang "admin.security.oauth_link_btn"}}</button>
+              </form>
               {{end}}
               <form method="POST" action="{{$.AdminPath}}/security/oauth/test" class="inline-form">
                 <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
@@ -330,6 +336,12 @@
                     <form method="POST" action="{{$.AdminPath}}/security/oauth/unlink" class="inline-form">
                       <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                       <input type="hidden" name="identity_id" value="{{.ID}}">
+                      {{if $.Security.HasPassword}}
+                      <input type="password" name="confirm_password" autocomplete="current-password" placeholder="{{T $.Lang "admin.security.confirm_password"}}" aria-label="{{T $.Lang "admin.security.confirm_password"}}" required>
+                      {{end}}
+                      {{if $.Security.TwoFactorEnabled}}
+                      <input type="text" name="totp_code" class="mono" autocomplete="one-time-code" placeholder="{{T $.Lang "admin.security.second_factor_label"}}" aria-label="{{T $.Lang "admin.security.second_factor_label"}}" required>
+                      {{end}}
                       <button type="submit" class="btn btn-danger btn-xs mono">{{T $.Lang "admin.security.oauth_unlink_btn"}}</button>
                     </form>
                   </td>

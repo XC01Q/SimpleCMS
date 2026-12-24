@@ -792,6 +792,7 @@ func (h *AdminHandler) renderLoginError(w http.ResponseWriter, r *http.Request, 
 
 // HandleLogout destroys the current session and redirects to /.
 func (h *AdminHandler) HandleLogout(w http.ResponseWriter, r *http.Request) {
+	h.clearChallengeCookie(w)
 	_ = h.authMgr.DestroySession(r.Context(), w, r)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

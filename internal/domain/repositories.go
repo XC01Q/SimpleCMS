@@ -29,7 +29,10 @@ type SessionRepository interface {
 	Get(ctx context.Context, id string) (*Session, error)
 	Delete(ctx context.Context, id string) error
 	DeleteByUserID(ctx context.Context, userID int64) error
+	DeleteByUserIDExcept(ctx context.Context, userID int64, keepSessionID string) error
 	DeleteExpired(ctx context.Context) (int64, error)
+	CountActive(ctx context.Context, now time.Time) (int64, error)
+	CountActiveByUser(ctx context.Context, userID int64, now time.Time) (int64, error)
 }
 
 // PostRepository manages datalog posts and their revision history.

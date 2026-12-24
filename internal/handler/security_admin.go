@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/simplecms/simplecms/internal/auth"
 	"github.com/simplecms/simplecms/internal/cms"
@@ -67,6 +67,7 @@ type SecurityAdminHandler struct {
 	vault     *security.Vault
 	totpSvc   *auth.TOTPService
 	oauthSvc  *oauth.Service
+	oauthH    *OAuthHandler
 	cfg       SecurityAdminConfig
 	modCheck  func(string) bool
 	adminPath string
@@ -109,6 +110,11 @@ func (h *SecurityAdminHandler) SetAdminPath(p string) {
 // SetModuleChecker attaches module enablement state for admin navigation chrome.
 func (h *SecurityAdminHandler) SetModuleChecker(fn func(string) bool) {
 	h.modCheck = fn
+}
+
+// SetOAuthHandler attaches the OAuthHandler used to initiate confirmed POST-only account linking flows.
+func (h *SecurityAdminHandler) SetOAuthHandler(oauthH *OAuthHandler) {
+	h.oauthH = oauthH
 }
 
 func (h *SecurityAdminHandler) adminBase() string {
@@ -186,9 +192,12 @@ func (h *SecurityAdminHandler) buildViewData(r *http.Request) AdminViewData {
 	if h.oauthSvc != nil {
 		sec.OAuthProviders, _ = h.oauthSvc.ListProviders(ctx)
 	}
-	// SessionRepository does not expose a count query; report 1 for the active authenticated session.
-	if h.sessions != nil && sess != nil {
-		sec.ActiveSessionsCount = 1
+	if h.sessions != nil {
+		if cnt, err := h.sessions.CountActive(ctx, time.Now().UTC()); err == nil {
+			sec.ActiveSessionsCount = int(cnt)
+		} else if sess != nil {
+			sec.ActiveSessionsCount = 1
+		}
 	}
 
 	return AdminViewData{
@@ -440,10 +449,17 @@ func (h *SecurityAdminHandler) Handle2FADisable(w http.ResponseWriter, r *http.R
 		h.renderError(w, r, "Two-factor service is unavailable")
 		return
 	}
-	_, user := currentSession(r)
+	sess, user := currentSession(r)
 	if err := h.totpSvc.Disable(r.Context(), user, r.FormValue("confirm_password"), r.FormValue("totp_code")); err != nil {
 		h.renderError(w, r, err.Error())
 		return
+	}
+	if h.sessions != nil && user != nil {
+		if sess != nil && sess.ID != "" {
+			_ = h.sessions.DeleteByUserIDExcept(r.Context(), user.ID, sess.ID)
+		} else {
+			_ = h.sessions.DeleteByUserID(r.Context(), user.ID)
+		}
 	}
 	http.Redirect(w, r, h.adminBase()+"/security?ok=2fa_disabled", http.StatusSeeOther)
 }
@@ -523,34 +539,81 @@ func (h *SecurityAdminHandler) HandleOAuthTest(w http.ResponseWriter, r *http.Re
 }
 
 // HandleOAuthUnlink removes a linked external identity owned by the current user,
-// refusing to unlink the user's last remaining login method.
+// requiring password confirmation (when present), TOTP verification (when 2FA is enabled),
+// and refusing to unlink the user's last remaining login method.
 func (h *SecurityAdminHandler) HandleOAuthUnlink(w http.ResponseWriter, r *http.Request) {
 	if h.oauthSvc == nil {
 		h.renderError(w, r, "OAuth service is unavailable")
 		return
 	}
 	_, user := currentSession(r)
+	if user == nil || user.ID <= 0 {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
 	id, err := strconv.ParseInt(strings.TrimSpace(r.FormValue("identity_id")), 10, 64)
 	if err != nil || id <= 0 {
 		h.renderError(w, r, "Invalid identity ID")
 		return
 	}
-	hasPassword := user != nil && strings.TrimSpace(user.PasswordHash) != ""
+	target := fmt.Sprintf("identity:%d", id)
+	hasPassword := strings.TrimSpace(user.PasswordHash) != ""
+	if hasPassword {
+		if err := h.verifyConfirmPassword(user, r.FormValue("confirm_password")); err != nil {
+			h.recordAudit(r.Context(), user, "admin.oauth_unlink", target, "denied", "invalid password confirmation")
+			h.renderError(w, r, "Current password confirmation failed")
+			return
+		}
+	}
+	if h.totpSvc != nil && h.totpSvc.IsUser2FAEnabled(r.Context(), user.ID) {
+		if err := h.totpSvc.VerifyLoginCode(r.Context(), user.ID, strings.TrimSpace(r.FormValue("totp_code"))); err != nil {
+			h.recordAudit(r.Context(), user, "admin.oauth_unlink", target, "denied", "invalid second factor")
+			h.renderError(w, r, err.Error())
+			return
+		}
+	}
 	if err := h.oauthSvc.UnlinkIdentity(r.Context(), user, id, hasPassword); err != nil {
+		h.recordAudit(r.Context(), user, "admin.oauth_unlink", target, "denied", err.Error())
 		h.renderError(w, r, err.Error())
 		return
 	}
+	h.recordAudit(r.Context(), user, "admin.oauth_unlink", target, "ok", "external identity unlinked")
 	http.Redirect(w, r, h.adminBase()+"/security?ok=oauth_unlinked", http.StatusSeeOther)
 }
 
-// HandleOAuthLinkRedirect redirects to /auth/{provider}/login?purpose=link.
-func (h *SecurityAdminHandler) HandleOAuthLinkRedirect(w http.ResponseWriter, r *http.Request) {
+// HandleOAuthLinkStart initiates a CSRF-protected, password-confirmed POST-only OAuth account linking flow.
+func (h *SecurityAdminHandler) HandleOAuthLinkStart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	_, user := currentSession(r)
+	if user == nil || user.ID <= 0 {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
 	provider := strings.ToLower(strings.TrimSpace(r.PathValue("provider")))
-	if provider == "" {
+	if _, ok := oauth.GetProviderSpec(provider); !ok {
 		http.NotFound(w, r)
 		return
 	}
-	target := "/auth/" + url.PathEscape(provider) + "/login?purpose=link"
-	// #nosec G710 -- internal relative route with path-escaped provider ID
-	http.Redirect(w, r, target, http.StatusFound)
+	if strings.TrimSpace(user.PasswordHash) != "" {
+		if err := h.verifyConfirmPassword(user, r.FormValue("confirm_password")); err != nil {
+			h.recordAudit(r.Context(), user, "admin.oauth_link_start", provider, "denied", "invalid password confirmation")
+			h.renderError(w, r, "Current password confirmation failed")
+			return
+		}
+	}
+	if h.oauthH == nil {
+		h.recordAudit(r.Context(), user, "admin.oauth_link_start", provider, "error", "oauth handler unavailable")
+		h.renderError(w, r, "OAuth service is unavailable")
+		return
+	}
+	h.recordAudit(r.Context(), user, "admin.oauth_link_start", provider, "initiated", "account link flow requested")
+	h.oauthH.StartLinkFlow(w, r, provider, user)
+}
+
+// HandleOAuthLinkRedirect rejects unconfirmed GET link initiation; superseded by POST HandleOAuthLinkStart.
+func (h *SecurityAdminHandler) HandleOAuthLinkRedirect(w http.ResponseWriter, r *http.Request) {
+	http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 }

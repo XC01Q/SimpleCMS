@@ -85,6 +85,7 @@ func main() {
 			os.Exit(1)
 		}
 		totpSvc := auth.NewTOTPService(sqlite.NewSecurityAuthRepo(db), sqlite.NewSettingsRepo(db), nil, sqlite.NewAuditRepo(db), "")
+		totpSvc.SetSessionRepo(sqlite.NewSessionRepo(db))
 		if err := totpSvc.ResetUser2FA(ctx, "cli", user.ID); err != nil {
 			logger.Error("failed to reset 2fa", "user", *username, "error", err)
 			os.Exit(1)

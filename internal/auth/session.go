@@ -96,6 +96,7 @@ func (m *Manager) CreateSession(ctx context.Context, w http.ResponseWriter, user
 	}
 
 	now := time.Now().UTC()
+	_, _ = m.sessions.DeleteExpired(ctx)
 	sess := &domain.Session{
 		ID:        sid,
 		UserID:    userID,

@@ -337,6 +337,8 @@ func (s *Service) BeginAuth(ctx context.Context, providerID, purpose string, use
 		}
 	}
 
+	_, _ = s.repo.DeleteExpiredOAuthStates(ctx, s.now())
+
 	st := &domain.OAuthState{
 		State:        state,
 		Provider:     spec.ID,
@@ -620,19 +622,15 @@ func (s *Service) LinkIdentity(ctx context.Context, user *domain.User, id *Exter
 }
 
 // UnlinkIdentity removes an external identity owned by user.
-// Rejects unlinking when it would leave the user with zero login methods.
+// Atomically rejects unlinking at the database layer when it would leave the user with zero login methods.
 func (s *Service) UnlinkIdentity(ctx context.Context, user *domain.User, identityID int64, hasPassword bool) error {
 	if user == nil || user.ID <= 0 {
 		return domain.ErrUnauthorized
 	}
-	count, err := s.repo.CountUserIdentities(ctx, user.ID)
-	if err != nil {
-		return err
-	}
-	if count <= 1 && !hasPassword {
-		return ErrLastLoginMethod
-	}
-	if err := s.repo.DeleteUserIdentity(ctx, identityID, user.ID); err != nil {
+	if err := s.repo.DeleteUserIdentityIfNotLast(ctx, identityID, user.ID, hasPassword); err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			return ErrLastLoginMethod
+		}
 		return err
 	}
 	s.recordAudit(ctx, user.Username, "oauth_identity_unlink", fmt.Sprintf("identity:%d", identityID), "ok", "external identity unlinked")

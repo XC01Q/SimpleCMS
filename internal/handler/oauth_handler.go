@@ -174,7 +174,8 @@ func isSafeOAuthAuthURL(raw string) bool {
 	return scheme == "http" && isOAuthLoopbackHost(strings.ToLower(u.Hostname()))
 }
 
-// HandleLogin starts an OAuth2/OIDC login or link flow with PKCE S256 and HttpOnly SameSite=Lax state cookie.
+// HandleLogin starts an OAuth2/OIDC login flow with PKCE S256 and HttpOnly SameSite=Lax state cookie.
+// Unconfirmed account linking via GET ?purpose=link is rejected; use StartLinkFlow via POST instead.
 func (h *OAuthHandler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	if !h.checkIPAllowlist(w, r) {
 		return
@@ -183,40 +184,53 @@ func (h *OAuthHandler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	purpose := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("purpose")))
+	if purpose == oauth.PurposeLink {
+		if h.isConcealed(r) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	provider := strings.ToLower(strings.TrimSpace(r.PathValue("provider")))
+	h.startAuthFlow(w, r, provider, oauth.PurposeLogin, 0, strings.TrimSpace(r.URL.Query().Get("return_to")))
+}
+
+// StartLinkFlow initiates a confirmed OAuth2/OIDC account-linking flow for an authenticated user.
+func (h *OAuthHandler) StartLinkFlow(w http.ResponseWriter, r *http.Request, provider string, user *domain.User) {
+	if !h.checkIPAllowlist(w, r) {
+		return
+	}
+	if h.oauthSvc == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if user == nil || user.ID <= 0 {
+		h.failRedirectOrNotFound(w, r, h.adminBase()+"/login")
+		return
+	}
+	provider = strings.ToLower(strings.TrimSpace(provider))
+	h.startAuthFlow(w, r, provider, oauth.PurposeLink, user.ID, strings.TrimSpace(r.FormValue("return_to")))
+}
+
+func (h *OAuthHandler) startAuthFlow(w http.ResponseWriter, r *http.Request, provider, purpose string, userID int64, returnTo string) {
 	if _, ok := oauth.GetProviderSpec(provider); !ok {
 		http.NotFound(w, r)
 		return
 	}
 
-	purpose := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("purpose")))
-	var userID int64
+	failTarget := h.adminBase() + "/login?err=oauth_failed"
 	if purpose == oauth.PurposeLink {
-		if h.authMgr == nil {
-			h.failRedirectOrNotFound(w, r, h.adminBase()+"/login")
-			return
-		}
-		_, user, err := h.authMgr.Authenticate(r)
-		if err != nil || user == nil {
-			h.failRedirectOrNotFound(w, r, h.adminBase()+"/login")
-			return
-		}
-		userID = user.ID
-	} else {
-		purpose = oauth.PurposeLogin
+		failTarget = h.adminBase() + "/security?err=oauth_failed"
 	}
 
 	redirURI, err := h.redirectURI(r, provider)
 	if err != nil {
-		if purpose == oauth.PurposeLink {
-			h.failRedirectOrNotFound(w, r, h.adminBase()+"/security?err=oauth_failed")
-			return
-		}
-		h.failRedirectOrNotFound(w, r, h.adminBase()+"/login?err=oauth_failed")
+		h.failRedirectOrNotFound(w, r, failTarget)
 		return
 	}
 
-	returnTo := strings.TrimSpace(r.URL.Query().Get("return_to"))
 	authURL, stateVal, err := h.oauthSvc.BeginAuth(
 		r.Context(),
 		provider,
@@ -230,19 +244,11 @@ func (h *OAuthHandler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		if purpose == oauth.PurposeLink {
-			h.failRedirectOrNotFound(w, r, h.adminBase()+"/security?err=oauth_failed")
-			return
-		}
-		h.failRedirectOrNotFound(w, r, h.adminBase()+"/login?err=oauth_failed")
+		h.failRedirectOrNotFound(w, r, failTarget)
 		return
 	}
 	if !isSafeOAuthAuthURL(authURL) {
-		if purpose == oauth.PurposeLink {
-			h.failRedirectOrNotFound(w, r, h.adminBase()+"/security?err=oauth_failed")
-			return
-		}
-		h.failRedirectOrNotFound(w, r, h.adminBase()+"/login?err=oauth_failed")
+		h.failRedirectOrNotFound(w, r, failTarget)
 		return
 	}
 

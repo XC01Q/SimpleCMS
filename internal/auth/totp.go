@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/pquerna/otp"
@@ -58,11 +57,16 @@ type EnrollmentResult struct {
 type TOTPService struct {
 	repo     domain.SecurityAuthRepository
 	settings domain.SettingsRepository
+	sessions domain.SessionRepository
 	vault    *security.Vault
 	audit    domain.AuditRepository
-	issuer      string
-	nowFunc     func() time.Time
-	challengeMu sync.Mutex
+	issuer   string
+	nowFunc  func() time.Time
+}
+
+// SetSessionRepo attaches an optional SessionRepository so emergency 2FA resets invalidate active sessions.
+func (s *TOTPService) SetSessionRepo(repo domain.SessionRepository) {
+	s.sessions = repo
 }
 
 // NewTOTPService constructs a TOTPService. If issuer is empty, "SimpleCMS" is used.
@@ -302,6 +306,9 @@ func (s *TOTPService) ResetUser2FA(ctx context.Context, actor string, userID int
 	if err := s.repo.ReplaceRecoveryCodes(ctx, userID, nil); err != nil {
 		return err
 	}
+	if s.sessions != nil {
+		_ = s.sessions.DeleteByUserID(ctx, userID)
+	}
 	s.recordAudit(ctx, actor, "2fa_reset", fmt.Sprintf("user:%d", userID), "ok", "emergency 2FA reset")
 	return nil
 }
@@ -316,6 +323,7 @@ func (s *TOTPService) CreateChallenge(ctx context.Context, userID int64, flow, p
 		return nil, fmt.Errorf("generate challenge id: %w", err)
 	}
 	now := s.now()
+	_, _ = s.repo.PruneExpiredAuthChallenges(ctx, now)
 	ch := &domain.AuthChallenge{
 		ID:        id,
 		UserID:    userID,
@@ -332,63 +340,49 @@ func (s *TOTPService) CreateChallenge(ctx context.Context, userID int64, flow, p
 }
 
 // VerifyChallenge validates a 2FA code against an active challenge, enforcing TTL and max 5 attempts.
-// Attempts are atomically incremented before verifying the code so concurrent guesses cannot exceed the limit.
+// Attempts are atomically reserved in the database before verifying the code so concurrent guesses
+// across multiple instances cannot exceed the limit.
 // On success or lockout/expiry, the challenge is deleted so it cannot be reused.
 func (s *TOTPService) VerifyChallenge(ctx context.Context, challengeID, code string) (*domain.AuthChallenge, error) {
 	if challengeID == "" {
 		return nil, ErrChallengeExpired
 	}
-	s.challengeMu.Lock()
-	defer s.challengeMu.Unlock()
-
-	ch, err := s.repo.GetAuthChallenge(ctx, challengeID)
-	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil, ErrChallengeExpired
-		}
-		return nil, err
-	}
 
 	now := s.now()
-	if !now.Before(ch.ExpiresAt) {
-		_ = s.repo.DeleteAuthChallenge(ctx, ch.ID)
-		return nil, ErrChallengeExpired
-	}
-	if ch.Attempts >= totpMaxChallengeAttempt {
-		_ = s.repo.DeleteAuthChallenge(ctx, ch.ID)
-		return nil, ErrChallengeLocked
-	}
-
-	// Reserve an attempt atomically BEFORE checking the code (prevents parallel brute-force race).
-	if err := s.repo.IncrementAuthChallengeAttempts(ctx, ch.ID); err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil, ErrChallengeExpired
-		}
-		return nil, err
-	}
-	updated, err := s.repo.GetAuthChallenge(ctx, ch.ID)
+	updated, err := s.repo.ReserveAuthChallengeAttempt(ctx, challengeID, totpMaxChallengeAttempt, now)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil, ErrChallengeExpired
 		}
+		if errors.Is(err, domain.ErrConflict) {
+			_ = s.repo.DeleteAuthChallenge(ctx, challengeID)
+			return nil, ErrChallengeLocked
+		}
 		return nil, err
 	}
+	if updated == nil {
+		return nil, ErrChallengeExpired
+	}
+	if !now.Before(updated.ExpiresAt) {
+		_ = s.repo.DeleteAuthChallenge(ctx, updated.ID)
+		return nil, ErrChallengeExpired
+	}
 	if updated.Attempts > totpMaxChallengeAttempt {
-		_ = s.repo.DeleteAuthChallenge(ctx, ch.ID)
+		_ = s.repo.DeleteAuthChallenge(ctx, updated.ID)
 		return nil, ErrChallengeLocked
 	}
 
 	if err := s.VerifyLoginCode(ctx, updated.UserID, code); err != nil {
 		if errors.Is(err, ErrInvalidTOTPCode) || errors.Is(err, ErrTOTPReplay) {
 			if updated.Attempts >= totpMaxChallengeAttempt {
-				_ = s.repo.DeleteAuthChallenge(ctx, ch.ID)
+				_ = s.repo.DeleteAuthChallenge(ctx, updated.ID)
 				return nil, ErrChallengeLocked
 			}
 		}
 		return nil, err
 	}
 
-	_ = s.repo.DeleteAuthChallenge(ctx, ch.ID)
+	_ = s.repo.DeleteAuthChallenge(ctx, updated.ID)
 	return updated, nil
 }
 

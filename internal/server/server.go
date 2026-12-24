@@ -20,6 +20,7 @@ import (
 	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/comments"
 	"github.com/simplecms/simplecms/internal/config"
+	"github.com/simplecms/simplecms/internal/database"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
 	"github.com/simplecms/simplecms/internal/handler"
@@ -302,7 +303,7 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		if strings.TrimSpace(backupDir) == "" {
 			backupDir = filepath.Join(os.TempDir(), "simplecms-backups")
 		}
-		bm, bmErr := cms.NewBackupManager(cms.BackupManagerConfig{
+		bmCfg := cms.BackupManagerConfig{
 			BackupDir:   backupDir,
 			MediaDir:    mediaDir,
 			DBPath:      cfg.DBPath,
@@ -312,13 +313,18 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 			Media:       mediaRepo,
 			Settings:    settingsRepo,
 			Audit:       s.auditRepo,
-		})
+		}
+		if db.Engine() != database.EngineSQLite && db.Database() != nil {
+			bmCfg.DBExporter = database.NewBackupExporter(db.Database(), database.ConfigFromAppConfig(cfg))
+		}
+		bm, bmErr := cms.NewBackupManager(bmCfg)
 		if bmErr != nil {
 			logger.Error("failed to initialize backup manager", "error", bmErr)
 		}
 		s.backupMgr = bm
 		siteIssuer, _ := settingsRepo.Get(context.Background(), "site_name")
 		s.totpSvc = auth.NewTOTPService(s.secAuthRepo, settingsRepo, vault, s.auditRepo, siteIssuer)
+		s.totpSvc.SetSessionRepo(s.sessionRepo)
 		s.oauthSvc = oauth.NewService(s.secAuthRepo, vault, s.auditRepo)
 		s.moderationRepo = sqlite.NewModerationRepo(db)
 		s.moderationSvc = moderation.NewService(
@@ -757,6 +763,9 @@ func (s *Server) registerRoutes() {
 		}
 		return nil
 	}, s.cfMgr.ClientIP)
+	if s.securityAdmH != nil {
+		s.securityAdmH.SetOAuthHandler(s.oauthH)
+	}
 
 	s.rbacAdminH = handler.NewRBACAdminHandler(s.renderer, s.settingsRepo, s.rbacSvc)
 	s.rbacAdminH.SetAdminPath(adminPath)
@@ -915,7 +924,7 @@ func (s *Server) mountPhase11Routes() {
 		s.mux.Handle("POST "+mp+"/security/oauth/save", guardMut(secH.HandleOAuthSave))
 		s.mux.Handle("POST "+mp+"/security/oauth/test", guardMut(secH.HandleOAuthTest))
 		s.mux.Handle("POST "+mp+"/security/oauth/unlink", guardMut(secH.HandleOAuthUnlink))
-		s.mux.Handle("GET "+mp+"/security/oauth/link/{provider}", guard(secH.HandleOAuthLinkRedirect))
+		s.mux.Handle("POST "+mp+"/security/oauth/link/{provider}", guardMut(secH.HandleOAuthLinkStart))
 	}
 
 	if bakH := s.backupAdmH; bakH != nil {

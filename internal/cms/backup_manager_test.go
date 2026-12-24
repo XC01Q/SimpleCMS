@@ -23,9 +23,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simplecms/simplecms/internal/database"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
 )
+
+var _ DBExporter = (*database.BackupExporter)(nil)
 
 type memBackupRecordRepo struct {
 	mu      sync.Mutex
@@ -1108,5 +1111,260 @@ func TestBackupManagerSQLiteInPlaceLiveRestore(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(mediaDir, afterMedia.StoredName)); !os.IsNotExist(err) {
 		t.Fatalf("expected post-backup media removed on restore, err=%v", err)
+	}
+}
+
+func TestRestoreSQLiteInPlacePrunesOrphanedSessions(t *testing.T) {
+	ctx := context.Background()
+	rootDir := t.TempDir()
+	dbPath := filepath.Join(rootDir, "data", "live.db")
+	backupDir := filepath.Join(rootDir, "backups")
+
+	db, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("migrate sqlite: %v", err)
+	}
+
+	// Create backup snapshot with only user 1.
+	if _, err := db.SQL().ExecContext(ctx, `INSERT INTO users (id, username, password_hash, role) VALUES (1, 'alice', 'hash1', 'admin')`); err != nil {
+		t.Fatalf("insert user 1: %v", err)
+	}
+	mgr, err := NewBackupManager(BackupManagerConfig{
+		BackupDir:   backupDir,
+		DBPath:      dbPath,
+		BackupStore: db,
+		Records:     newMemBackupRecordRepo(),
+		Settings:    sqlite.NewSettingsRepo(db),
+		Audit:       newMemAuditRepo(),
+	})
+	if err != nil {
+		t.Fatalf("new backup manager: %v", err)
+	}
+	rec, err := mgr.CreateBackup(ctx, "alice")
+	if err != nil {
+		t.Fatalf("create backup: %v", err)
+	}
+
+	// Add optional runtime tables and user 2 after backup.
+	setupStmts := []string{
+		`INSERT INTO users (id, username, password_hash, role) VALUES (2, 'bob', 'hash2', 'editor')`,
+		`INSERT INTO sessions (id, user_id, csrf_token, expires_at) VALUES ('sess-alice', 1, 'csrf-a', datetime('now', '+1 hour'))`,
+		`INSERT INTO sessions (id, user_id, csrf_token, expires_at) VALUES ('sess-bob', 2, 'csrf-b', datetime('now', '+1 hour'))`,
+		`CREATE TABLE IF NOT EXISTS user_sessions (id TEXT PRIMARY KEY, user_id INTEGER)`,
+		`INSERT INTO user_sessions (id, user_id) VALUES ('us-alice', 1), ('us-bob', 2)`,
+		`CREATE TABLE IF NOT EXISTS auth_challenges (id TEXT PRIMARY KEY, user_id INTEGER)`,
+		`INSERT INTO auth_challenges (id, user_id) VALUES ('ch-alice', 1), ('ch-bob', 2), ('ch-anon', NULL)`,
+	}
+	for _, stmt := range setupStmts {
+		if _, err := db.SQL().ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("exec %q: %v", stmt, err)
+		}
+	}
+
+	if err := mgr.RestoreBackup(ctx, rec.ID, "alice"); err != nil {
+		t.Fatalf("restore backup: %v", err)
+	}
+
+	// User 1's runtime rows survive; user 2's orphaned rows are pruned; NULL user_id challenge survives.
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{`SELECT COUNT(*) FROM sessions`, 1},
+		{`SELECT COUNT(*) FROM sessions WHERE id = 'sess-alice'`, 1},
+		{`SELECT COUNT(*) FROM user_sessions`, 1},
+		{`SELECT COUNT(*) FROM user_sessions WHERE id = 'us-alice'`, 1},
+		{`SELECT COUNT(*) FROM auth_challenges`, 2},
+		{`SELECT COUNT(*) FROM auth_challenges WHERE id = 'ch-bob'`, 0},
+	} {
+		var got int
+		if err := db.SQL().QueryRowContext(ctx, tc.query).Scan(&got); err != nil {
+			t.Fatalf("query %q: %v", tc.query, err)
+		}
+		if got != tc.want {
+			t.Fatalf("query %q = %d, want %d", tc.query, got, tc.want)
+		}
+	}
+}
+
+func TestRestoreSQLiteInPlaceRollsBackOnIntegrityAndSchemaErrors(t *testing.T) {
+	ctx := context.Background()
+	rootDir := t.TempDir()
+	dbPath := filepath.Join(rootDir, "data", "live.db")
+	backupDir := filepath.Join(rootDir, "backups")
+
+	db, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("migrate sqlite: %v", err)
+	}
+
+	settingsRepo := sqlite.NewSettingsRepo(db)
+	if err := settingsRepo.Set(ctx, "site_title", "Live Untouched Title"); err != nil {
+		t.Fatalf("seed site_title: %v", err)
+	}
+	if _, err := db.SQL().ExecContext(ctx, `INSERT INTO users (id, username, password_hash, role) VALUES (1, 'liveuser', 'hash', 'admin')`); err != nil {
+		t.Fatalf("seed live user: %v", err)
+	}
+
+	mgr, err := NewBackupManager(BackupManagerConfig{
+		BackupDir:   backupDir,
+		DBPath:      dbPath,
+		BackupStore: db,
+		Records:     newMemBackupRecordRepo(),
+		Settings:    settingsRepo,
+		Audit:       newMemAuditRepo(),
+	})
+	if err != nil {
+		t.Fatalf("new backup manager: %v", err)
+	}
+
+	makeStagedCopy := func(t *testing.T, name string, mutate func(snap *sql.DB)) string {
+		t.Helper()
+		stagedPath := filepath.Join(t.TempDir(), name+".db")
+		if err := db.VacuumInto(ctx, stagedPath); err != nil {
+			t.Fatalf("vacuum snapshot for %s: %v", name, err)
+		}
+		snap, err := sql.Open("sqlite", stagedPath)
+		if err != nil {
+			t.Fatalf("open staged %s: %v", name, err)
+		}
+		mutate(snap)
+		if err := snap.Close(); err != nil {
+			t.Fatalf("close staged %s: %v", name, err)
+		}
+		return stagedPath
+	}
+
+	t.Run("missing-critical-table-users", func(t *testing.T) {
+		staged := makeStagedCopy(t, "no-users", func(snap *sql.DB) {
+			if _, err := snap.ExecContext(ctx, `PRAGMA foreign_keys = OFF;`); err != nil {
+				t.Fatalf("disable fk: %v", err)
+			}
+			if _, err := snap.ExecContext(ctx, `UPDATE settings SET value = 'Should Not Commit' WHERE key = 'site_title'`); err != nil {
+				t.Fatalf("mutate staged setting: %v", err)
+			}
+			if _, err := snap.ExecContext(ctx, `DROP TABLE users`); err != nil {
+				t.Fatalf("drop users table: %v", err)
+			}
+		})
+		err := mgr.restoreSQLiteInPlace(ctx, db.SQL(), staged)
+		if !errors.Is(err, domain.ErrValidation) || !strings.Contains(err.Error(), "users") {
+			t.Fatalf("expected ErrValidation mentioning missing users table, got %v", err)
+		}
+		if got, _ := settingsRepo.Get(ctx, "site_title"); got != "Live Untouched Title" {
+			t.Fatalf("expected live DB untouched after rollback, got site_title=%q", got)
+		}
+	})
+
+	t.Run("newer-core-schema-version", func(t *testing.T) {
+		staged := makeStagedCopy(t, "newer-schema", func(snap *sql.DB) {
+			if _, err := snap.ExecContext(ctx, `UPDATE settings SET value = 'Should Not Commit' WHERE key = 'site_title'`); err != nil {
+				t.Fatalf("mutate staged setting: %v", err)
+			}
+			if _, err := snap.ExecContext(ctx, `INSERT INTO schema_migrations (module, version, name) VALUES ('core', 9999, 'future_migration.sql')`); err != nil {
+				t.Fatalf("insert future migration: %v", err)
+			}
+		})
+		err := mgr.restoreSQLiteInPlace(ctx, db.SQL(), staged)
+		if !errors.Is(err, domain.ErrValidation) || !strings.Contains(err.Error(), "9999") {
+			t.Fatalf("expected ErrValidation for newer schema version, got %v", err)
+		}
+		if got, _ := settingsRepo.Get(ctx, "site_title"); got != "Live Untouched Title" {
+			t.Fatalf("expected live DB untouched after rollback, got site_title=%q", got)
+		}
+	})
+
+	t.Run("broken-foreign-key-rolls-back", func(t *testing.T) {
+		// Ensure a table with an explicit FK to users(id) exists in both main and staged DB.
+		if _, err := db.SQL().ExecContext(ctx, `CREATE TABLE IF NOT EXISTS fk_probe (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id))`); err != nil {
+			t.Fatalf("create fk_probe: %v", err)
+		}
+		staged := makeStagedCopy(t, "broken-fk", func(snap *sql.DB) {
+			if _, err := snap.ExecContext(ctx, `PRAGMA foreign_keys = OFF;`); err != nil {
+				t.Fatalf("disable fk: %v", err)
+			}
+			if _, err := snap.ExecContext(ctx, `UPDATE settings SET value = 'Corrupt Commit' WHERE key = 'site_title'`); err != nil {
+				t.Fatalf("mutate staged setting: %v", err)
+			}
+			if _, err := snap.ExecContext(ctx, `INSERT INTO fk_probe (id, user_id) VALUES (1, 99999)`); err != nil {
+				t.Fatalf("insert broken fk row: %v", err)
+			}
+		})
+		err := mgr.restoreSQLiteInPlace(ctx, db.SQL(), staged)
+		if !errors.Is(err, domain.ErrValidation) || !strings.Contains(err.Error(), "foreign_key_check") {
+			t.Fatalf("expected ErrValidation from foreign_key_check, got %v", err)
+		}
+		if got, _ := settingsRepo.Get(ctx, "site_title"); got != "Live Untouched Title" {
+			t.Fatalf("expected live DB untouched after FK rollback, got site_title=%q", got)
+		}
+		var probeCnt int
+		if err := db.SQL().QueryRowContext(ctx, `SELECT COUNT(*) FROM fk_probe`).Scan(&probeCnt); err != nil {
+			t.Fatalf("count fk_probe: %v", err)
+		}
+		if probeCnt != 0 {
+			t.Fatalf("expected 0 fk_probe rows after rollback, got %d", probeCnt)
+		}
+	})
+}
+
+func TestRestoreBackupRejectsMismatchedManifestEngine(t *testing.T) {
+	env := newTestBackupEnv(t)
+
+	if err := env.postSvc.Create(env.ctx, &domain.Post{
+		Title:  "Keep Live Post",
+		BodyMD: "Must survive rejected cross-engine restore",
+		Status: domain.PostStatusPublished,
+	}); err != nil {
+		t.Fatalf("create live post: %v", err)
+	}
+
+	rec := writeZipAndRecord(t, env, "cross-engine-pg", func(zw *zip.Writer) error {
+		manifest := BackupManifest{
+			ID:         "cross-engine-pg",
+			Engine:     "postgres",
+			CreatedAt:  time.Now().UTC(),
+			DBFilename: "database-postgres.dump",
+		}
+		mb, err := json.Marshal(manifest)
+		if err != nil {
+			return err
+		}
+		mw, err := zw.Create(BackupManifestName)
+		if err != nil {
+			return err
+		}
+		if _, err := mw.Write(mb); err != nil {
+			return err
+		}
+		dw, err := zw.Create("database-postgres.dump")
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(dw, "-- fake pg dump\n")
+		return err
+	})
+
+	err := env.mgr.RestoreBackup(env.ctx, rec.ID, "admin")
+	if !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected ErrValidation for cross-engine manifest, got %v", err)
+	}
+	if !strings.Contains(strings.ToLower(err.Error()), "logical json") {
+		t.Fatalf("expected error to point to portable logical JSON migration workflow, got %v", err)
+	}
+
+	posts, err := sqlite.NewPostRepo(env.db).List(env.ctx, domain.PostFilter{})
+	if err != nil {
+		t.Fatalf("list live posts: %v", err)
+	}
+	if len(posts) != 1 || posts[0].Title != "Keep Live Post" {
+		t.Fatalf("expected live data untouched after cross-engine rejection, got %+v", posts)
 	}
 }

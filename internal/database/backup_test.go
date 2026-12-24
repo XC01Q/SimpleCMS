@@ -203,14 +203,14 @@ func TestImportLogicalJSONPreservesExcludedSettings(t *testing.T) {
 	}
 
 	preserved := map[string]string{
-		"session_secret":   "live-session-secret",
+		"session_secret":      "live-session-secret",
 		"user_session_secret": "live-user-session-secret",
-		"csrf_secret":      "live-csrf-secret",
-		"challenge_secret": "live-challenge-secret",
-		"analytics_salt":   "live-analytics-salt",
-		"smtp_pass_enc":    "v1:encrypted-smtp",
-		"cf_api_token_enc": "v1:encrypted-cf",
-		"cf_zone_id":       "zone-123",
+		"csrf_secret":         "live-csrf-secret",
+		"challenge_secret":    "live-challenge-secret",
+		"analytics_salt":      "live-analytics-salt",
+		"smtp_pass_enc":       "v1:encrypted-smtp",
+		"cf_api_token_enc":    "v1:encrypted-cf",
+		"cf_zone_id":          "zone-123",
 	}
 	for k, v := range preserved {
 		if _, err := db.SQL().ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)`, k, v); err != nil {
@@ -312,5 +312,157 @@ func TestValidateSQLitePathRejectsUnsafeURIsAndControlChars(t *testing.T) {
 		if err := validateSQLitePath(p); err != nil {
 			t.Fatalf("expected validateSQLitePath(%q) to succeed, got %v", p, err)
 		}
+	}
+}
+
+func TestBackupExporterRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "exporter.db")
+	cfg := Config{Engine: EngineSQLite, Path: dbPath}
+
+	db, err := Open(ctx, cfg)
+	if err != nil {
+		t.Fatalf("Open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	schema := []string{
+		`CREATE TABLE schema_migrations (module TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, PRIMARY KEY (module, version))`,
+		`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')`,
+		`CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL)`,
+		`CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT NOT NULL, slug TEXT NOT NULL, body_md TEXT NOT NULL)`,
+		`CREATE TABLE oauth_providers (id TEXT PRIMARY KEY, client_secret TEXT NOT NULL DEFAULT '', client_secret_enc TEXT NOT NULL DEFAULT '')`,
+		`CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL)`,
+	}
+	for _, stmt := range schema {
+		if _, err := db.SQL().ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("exec schema %q: %v", stmt, err)
+		}
+	}
+
+	seed := []string{
+		`INSERT INTO schema_migrations (module, version, name) VALUES ('core', 7, '0007_test.sql')`,
+		`INSERT INTO settings (key, value) VALUES ('site_title', 'Original Export Title'), ('session_secret', 'live-session-secret'), ('smtp_pass_enc', 'v1:enc-smtp')`,
+		`INSERT INTO users (id, username, password_hash, role) VALUES (1, 'admin', 'argon2-hash', 'admin')`,
+		`INSERT INTO posts (id, title, slug, body_md) VALUES (1, 'Hello Export', 'hello-export', 'Body v1')`,
+		`INSERT INTO oauth_providers (id, client_secret, client_secret_enc) VALUES ('github', 'plain-oauth-secret', 'v1:enc-oauth')`,
+		`INSERT INTO sessions (id, user_id) VALUES ('ephemeral-sess-1', 1)`,
+	}
+	for _, stmt := range seed {
+		if _, err := db.SQL().ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("exec seed %q: %v", stmt, err)
+		}
+	}
+
+	exp := NewBackupExporter(db, cfg)
+	if got := exp.Engine(); got != "sqlite" {
+		t.Fatalf("Engine() = %q, want %q", got, "sqlite")
+	}
+	if got := exp.BackupFilename(); got != "database-sqlite.json" {
+		t.Fatalf("BackupFilename() = %q, want %q", got, "database-sqlite.json")
+	}
+
+	exportPath := filepath.Join(dir, exp.BackupFilename())
+	if err := exp.ExportBackup(ctx, exportPath); err != nil {
+		t.Fatalf("ExportBackup: %v", err)
+	}
+
+	raw, err := os.ReadFile(exportPath)
+	if err != nil {
+		t.Fatalf("read exported backup: %v", err)
+	}
+	if strings.Contains(string(raw), "live-session-secret") || strings.Contains(string(raw), "plain-oauth-secret") || strings.Contains(string(raw), "ephemeral-sess-1") {
+		t.Fatalf("exported backup leaked secrets or ephemeral sessions: %s", string(raw))
+	}
+
+	var parsed LogicalBackup
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("unmarshal exported backup: %v", err)
+	}
+	if parsed.Format != LogicalBackupFormat || parsed.Engine != "sqlite" {
+		t.Fatalf("unexpected backup metadata: format=%q engine=%q", parsed.Format, parsed.Engine)
+	}
+	if parsed.SchemaVersions["core"] != 7 {
+		t.Fatalf("schema_versions[core] = %d, want 7", parsed.SchemaVersions["core"])
+	}
+	if _, hasSessions := parsed.Tables["sessions"]; hasSessions {
+		t.Fatal("expected forbidden sessions table omitted from export")
+	}
+	if providers := parsed.Tables["oauth_providers"]; len(providers) != 1 || providers[0]["client_secret"] != "" || providers[0]["client_secret_enc"] != "v1:enc-oauth" {
+		t.Fatalf("unexpected exported oauth_providers: %+v", providers)
+	}
+
+	// Mutate live DB after export.
+	if _, err := db.SQL().ExecContext(ctx, `UPDATE settings SET value = 'Mutated Title' WHERE key = 'site_title'`); err != nil {
+		t.Fatalf("mutate site_title: %v", err)
+	}
+	if _, err := db.SQL().ExecContext(ctx, `UPDATE settings SET value = 'rotated-live-secret' WHERE key = 'session_secret'`); err != nil {
+		t.Fatalf("rotate session_secret: %v", err)
+	}
+	if _, err := db.SQL().ExecContext(ctx, `INSERT INTO posts (id, title, slug, body_md) VALUES (2, 'After Export', 'after-export', 'Remove me')`); err != nil {
+		t.Fatalf("insert post 2: %v", err)
+	}
+
+	// RestoreBackup must reject wrong-engine and missing-engine JSON without touching live DB.
+	for _, tc := range []struct {
+		name   string
+		engine string
+	}{
+		{"wrong-engine", "postgres"},
+		{"missing-engine", ""},
+	} {
+		t.Run("reject/"+tc.name, func(t *testing.T) {
+			bad := LogicalBackup{
+				Format: LogicalBackupFormat,
+				Engine: tc.engine,
+				Tables: map[string][]map[string]any{
+					"settings": {{"key": "site_title", "value": "Must Not Apply"}},
+				},
+			}
+			badRaw, err := json.Marshal(bad)
+			if err != nil {
+				t.Fatalf("marshal bad backup: %v", err)
+			}
+			badPath := filepath.Join(dir, tc.name+".json")
+			if err := os.WriteFile(badPath, badRaw, 0o600); err != nil {
+				t.Fatalf("write bad backup: %v", err)
+			}
+			if err := exp.RestoreBackup(ctx, badPath); err == nil {
+				t.Fatalf("expected RestoreBackup to reject %s", tc.name)
+			}
+			var title string
+			if err := db.SQL().QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'site_title'`).Scan(&title); err != nil {
+				t.Fatalf("query site_title: %v", err)
+			}
+			if title != "Mutated Title" {
+				t.Fatalf("live DB modified on rejected %s restore: site_title=%q", tc.name, title)
+			}
+		})
+	}
+
+	// Valid same-engine restore succeeds and preserves rotated live secrets.
+	if err := exp.RestoreBackup(ctx, exportPath); err != nil {
+		t.Fatalf("RestoreBackup: %v", err)
+	}
+	var title, secret string
+	if err := db.SQL().QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'site_title'`).Scan(&title); err != nil {
+		t.Fatalf("query restored site_title: %v", err)
+	}
+	if title != "Original Export Title" {
+		t.Fatalf("restored site_title = %q, want %q", title, "Original Export Title")
+	}
+	if err := db.SQL().QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'session_secret'`).Scan(&secret); err != nil {
+		t.Fatalf("query preserved session_secret: %v", err)
+	}
+	if secret != "rotated-live-secret" {
+		t.Fatalf("session_secret = %q, want %q", secret, "rotated-live-secret")
+	}
+	var postCount int
+	if err := db.SQL().QueryRowContext(ctx, `SELECT COUNT(*) FROM posts`).Scan(&postCount); err != nil {
+		t.Fatalf("count posts: %v", err)
+	}
+	if postCount != 1 {
+		t.Fatalf("restored post count = %d, want 1", postCount)
 	}
 }

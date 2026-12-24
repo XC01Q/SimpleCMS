@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -77,6 +78,16 @@ var (
 		"module_migrations": true,
 		"auth_challenges":   true,
 		"oauth_states":      true,
+	}
+	criticalRestoreTables = []string{
+		"users",
+		"settings",
+		"schema_migrations",
+	}
+	orphanedRuntimeUserTables = []string{
+		"sessions",
+		"user_sessions",
+		"auth_challenges",
 	}
 )
 
@@ -598,8 +609,8 @@ func (m *BackupManager) RestoreBackup(ctx context.Context, id, actor string) err
 
 	dbFilename := SQLiteBackupDBName
 	if hasManifest {
-		if manifest.Engine != "" && sanitizeEngineName(manifest.Engine) != m.engine {
-			return fail(fmt.Errorf("%w: backup engine %q does not match active engine %q", domain.ErrValidation, manifest.Engine, m.engine))
+		if manifest.Engine != "" && sanitizeEngineName(manifest.Engine) != sanitizeEngineName(m.engine) {
+			return fail(fmt.Errorf("%w: direct cross-engine archive restore from %q to %q is not supported; use the portable logical JSON migration workflow instead", domain.ErrValidation, manifest.Engine, m.engine))
 		}
 		if manifest.DBFilename != "" {
 			cleanDB, err := validateArchiveEntryPath(manifest.DBFilename, false)
@@ -924,6 +935,10 @@ func (m *BackupManager) restoreSQLiteInPlace(ctx context.Context, liveDB *sql.DB
 		}
 	}()
 
+	if err := checkSQLiteIntegrity(ctx, conn, "restore_src"); err != nil {
+		return err
+	}
+
 	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
 		return fmt.Errorf("begin immediate restore tx: %w", err)
 	}
@@ -941,6 +956,25 @@ func (m *BackupManager) restoreSQLiteInPlace(ctx context.Context, liveDB *sql.DB
 	srcTables, err := listSchemaUserTables(ctx, conn, "restore_src")
 	if err != nil {
 		return fmt.Errorf("list staged tables: %w", err)
+	}
+
+	for _, required := range criticalRestoreTables {
+		if !srcTables[required] {
+			return fmt.Errorf("%w: staged backup is missing required table %q", domain.ErrValidation, required)
+		}
+	}
+	if mainTables["schema_migrations"] {
+		mainVer, err := readCoreSchemaVersion(ctx, conn, "main")
+		if err != nil {
+			return fmt.Errorf("read main schema version: %w", err)
+		}
+		srcVer, err := readCoreSchemaVersion(ctx, conn, "restore_src")
+		if err != nil {
+			return fmt.Errorf("read staged schema version: %w", err)
+		}
+		if srcVer > mainVer {
+			return fmt.Errorf("%w: staged backup core schema version (%d) is newer than active database schema version (%d)", domain.ErrValidation, srcVer, mainVer)
+		}
 	}
 
 	var commonTables []string
@@ -1008,6 +1042,18 @@ func (m *BackupManager) restoreSQLiteInPlace(ctx context.Context, liveDB *sql.DB
 	}
 
 	if err := refreshSQLiteSequences(ctx, conn, commonTableSet); err != nil {
+		return err
+	}
+
+	if err := pruneOrphanedRuntimeRows(ctx, conn, mainTables); err != nil {
+		return err
+	}
+
+	if err := checkSQLiteForeignKeys(ctx, conn, "main"); err != nil {
+		return err
+	}
+
+	if err := checkSQLiteIntegrity(ctx, conn, "main"); err != nil {
 		return err
 	}
 
@@ -1099,6 +1145,127 @@ func schemaHasTable(ctx context.Context, conn *sql.Conn, schema, table string) (
 		return false, err
 	}
 	return count > 0, nil
+}
+
+func readCoreSchemaVersion(ctx context.Context, conn *sql.Conn, schema string) (int, error) {
+	if schema != "main" && schema != "restore_src" {
+		return 0, fmt.Errorf("invalid schema %q", schema)
+	}
+	cols, err := listTableColumns(ctx, conn, schema, "schema_migrations")
+	if err != nil {
+		return 0, err
+	}
+	var query string
+	if slices.Contains(cols, "module") {
+		// #nosec G201 -- schema strictly allowlisted to "main" or "restore_src".
+		query = fmt.Sprintf(`SELECT COALESCE(MAX(version), 0) FROM %s.schema_migrations WHERE module = 'core'`, schema)
+	} else {
+		// #nosec G201 -- schema strictly allowlisted to "main" or "restore_src".
+		query = fmt.Sprintf(`SELECT COALESCE(MAX(version), 0) FROM %s.schema_migrations`, schema)
+	}
+	var ver int
+	if err := conn.QueryRowContext(ctx, query).Scan(&ver); err != nil {
+		return 0, err
+	}
+	return ver, nil
+}
+
+func pruneOrphanedRuntimeRows(ctx context.Context, conn *sql.Conn, mainTables map[string]bool) error {
+	if !mainTables["users"] {
+		return nil
+	}
+	userCols, err := listTableColumns(ctx, conn, "main", "users")
+	if err != nil {
+		return fmt.Errorf("inspect main.users columns: %w", err)
+	}
+	if !slices.Contains(userCols, "id") {
+		return nil
+	}
+	for _, table := range orphanedRuntimeUserTables {
+		if !mainTables[table] || !reSafeSQLiteIdent.MatchString(table) {
+			continue
+		}
+		cols, err := listTableColumns(ctx, conn, "main", table)
+		if err != nil {
+			return fmt.Errorf("inspect main.%s columns: %w", table, err)
+		}
+		if !slices.Contains(cols, "user_id") {
+			continue
+		}
+		// #nosec G201 -- table name comes strictly from orphanedRuntimeUserTables and passes reSafeSQLiteIdent.
+		query := fmt.Sprintf(`DELETE FROM main."%s" WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM main."users")`, table)
+		if _, err := conn.ExecContext(ctx, query); err != nil {
+			return fmt.Errorf("prune orphaned rows from main.%s: %w", table, err)
+		}
+	}
+	return nil
+}
+
+func checkSQLiteForeignKeys(ctx context.Context, conn *sql.Conn, schema string) error {
+	if schema != "main" && schema != "restore_src" {
+		return fmt.Errorf("invalid schema %q", schema)
+	}
+	// #nosec G201 -- schema strictly allowlisted to "main" or "restore_src".
+	rows, err := conn.QueryContext(ctx, fmt.Sprintf(`PRAGMA %s.foreign_key_check;`, schema))
+	if err != nil {
+		return fmt.Errorf("%w: sqlite foreign_key_check failed: %v", domain.ErrValidation, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var violations []string
+	for rows.Next() {
+		var (
+			table  string
+			rowid  sql.NullInt64
+			parent string
+			fkid   int
+		)
+		if err := rows.Scan(&table, &rowid, &parent, &fkid); err != nil {
+			return fmt.Errorf("%w: scan foreign_key_check result: %v", domain.ErrValidation, err)
+		}
+		if len(violations) < 10 {
+			if rowid.Valid {
+				violations = append(violations, fmt.Sprintf("%s(rowid=%d)->%s", table, rowid.Int64, parent))
+			} else {
+				violations = append(violations, fmt.Sprintf("%s->%s", table, parent))
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("%w: iterate foreign_key_check result: %v", domain.ErrValidation, err)
+	}
+	if len(violations) > 0 {
+		return fmt.Errorf("%w: sqlite foreign_key_check failed: %s", domain.ErrValidation, strings.Join(violations, "; "))
+	}
+	return nil
+}
+
+func checkSQLiteIntegrity(ctx context.Context, conn *sql.Conn, schema string) error {
+	if schema != "main" && schema != "restore_src" {
+		return fmt.Errorf("invalid schema %q", schema)
+	}
+	// #nosec G201 -- schema strictly allowlisted to "main" or "restore_src".
+	rows, err := conn.QueryContext(ctx, fmt.Sprintf(`PRAGMA %s.integrity_check;`, schema))
+	if err != nil {
+		return fmt.Errorf("%w: sqlite integrity_check failed: %v", domain.ErrValidation, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var results []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			return fmt.Errorf("%w: scan integrity_check result: %v", domain.ErrValidation, err)
+		}
+		results = append(results, strings.TrimSpace(line))
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("%w: iterate integrity_check result: %v", domain.ErrValidation, err)
+	}
+	if len(results) != 1 || !strings.EqualFold(results[0], "ok") {
+		return fmt.Errorf("%w: sqlite integrity_check failed: %s", domain.ErrValidation, strings.Join(results, "; "))
+	}
+	return nil
 }
 
 func refreshSQLiteSequences(ctx context.Context, conn *sql.Conn, restoredTables map[string]bool) error {

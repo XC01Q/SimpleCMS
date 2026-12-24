@@ -193,6 +193,11 @@ func RestorePostgresDump(ctx context.Context, cfg Config, inPath string) error {
 
 // ExportMySQLDump exports a MySQL/MariaDB database using mysqldump with --single-transaction --quick.
 // Credentials are passed via MYSQL_PWD environment variable, never via argv.
+//
+// TLS flag note: Oracle MySQL clients accept --ssl-mode=... (see mysqlSSLModeArg),
+// whereas MariaDB clients use --ssl / --skip-ssl / --ssl-verify-server-cert instead.
+// For cross-platform or MariaDB environments without matching mysqldump flags, use
+// ExportLogicalJSON / BackupExporter.
 func ExportMySQLDump(ctx context.Context, cfg Config, outPath string) error {
 	if cfg.effectiveEngine() != EngineMySQL {
 		return fmt.Errorf("ExportMySQLDump requires mysql engine, got %q", cfg.Engine)
@@ -304,8 +309,14 @@ func ExportLogicalJSON(ctx context.Context, db *DB, outPath string) (*LogicalBac
 
 	dialect := db.Dialect()
 
-	if exists, err := tableExists(ctx, db.sql, dialect, "schema_migrations"); err == nil && exists {
-		rows, err := db.sql.QueryContext(ctx, "SELECT module, MAX(version) FROM schema_migrations GROUP BY module")
+	tx, err := db.sql.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("begin logical export snapshot tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if exists, err := tableExists(ctx, tx, dialect, "schema_migrations"); err == nil && exists {
+		rows, err := tx.QueryContext(ctx, "SELECT module, MAX(version) FROM schema_migrations GROUP BY module")
 		if err != nil {
 			return nil, fmt.Errorf("read schema_migrations versions: %w", err)
 		}
@@ -329,14 +340,14 @@ func ExportLogicalJSON(ctx context.Context, db *DB, outPath string) (*LogicalBac
 		if forbiddenBackupTables[table] {
 			continue
 		}
-		exists, err := tableExists(ctx, db.sql, dialect, table)
+		exists, err := tableExists(ctx, tx, dialect, table)
 		if err != nil {
 			return nil, fmt.Errorf("check table %q: %w", table, err)
 		}
 		if !exists {
 			continue
 		}
-		rows, err := queryTableRows(ctx, db.sql, table)
+		rows, err := queryTableRows(ctx, tx, table)
 		if err != nil {
 			return nil, fmt.Errorf("export table %q: %w", table, err)
 		}
@@ -346,6 +357,7 @@ func ExportLogicalJSON(ctx context.Context, db *DB, outPath string) (*LogicalBac
 			backup.Tables[table] = []map[string]any{}
 		}
 	}
+	_ = tx.Commit()
 
 	payload, err := json.MarshalIndent(backup, "", "  ")
 	if err != nil {
@@ -370,7 +382,12 @@ func ExportLogicalJSON(ctx context.Context, db *DB, outPath string) (*LogicalBac
 
 // ImportLogicalJSON safely imports a logical JSON backup inside a single transaction.
 // Only allowlisted SimpleCMS tables and valid SQL identifiers are accepted.
+// Cross-engine imports are permitted for documented logical migration workflows.
 func ImportLogicalJSON(ctx context.Context, db *DB, inPath string) (*LogicalBackup, error) {
+	return importLogicalJSON(ctx, db, inPath, "")
+}
+
+func importLogicalJSON(ctx context.Context, db *DB, inPath, expectedEngine string) (*LogicalBackup, error) {
 	if db == nil || db.sql == nil {
 		return nil, errors.New("database is not open")
 	}
@@ -400,6 +417,17 @@ func ImportLogicalJSON(ctx context.Context, db *DB, inPath string) (*LogicalBack
 	}
 	if backup.Format != LogicalBackupFormat {
 		return nil, fmt.Errorf("unsupported backup format %q (expected %q)", backup.Format, LogicalBackupFormat)
+	}
+	if expected := strings.TrimSpace(expectedEngine); expected != "" {
+		want := NormalizeEngine(expected)
+		rawGot := strings.TrimSpace(backup.Engine)
+		if rawGot == "" {
+			return nil, fmt.Errorf("backup engine metadata is missing (expected %q)", want)
+		}
+		got := NormalizeEngine(rawGot)
+		if !strings.EqualFold(string(got), string(want)) {
+			return nil, fmt.Errorf("backup engine %q does not match active engine %q; use the portable logical JSON migration workflow (ImportLogicalJSON) for cross-engine migration", rawGot, want)
+		}
 	}
 
 	for table := range backup.Tables {
@@ -475,16 +503,18 @@ func ImportLogicalJSON(ctx context.Context, db *DB, inPath string) (*LogicalBack
 			}
 			sort.Strings(cols)
 
+			quotedCols := make([]string, len(cols))
 			placeholders := make([]string, len(cols))
 			args := make([]any, len(cols))
 			for i, col := range cols {
+				quotedCols[i] = `"` + col + `"`
 				placeholders[i] = "?"
-				args[i] = normalizeJSONValue(row[col])
+				args[i] = normalizeJSONValueForEngine(row[col], db.Engine())
 			}
 			query := dialect.Rebind(fmt.Sprintf(
 				"INSERT INTO %s (%s) VALUES (%s)",
 				table,
-				strings.Join(cols, ", "),
+				strings.Join(quotedCols, ", "),
 				strings.Join(placeholders, ", "),
 			))
 			if _, err := tx.ExecContext(ctx, query, args...); err != nil {
@@ -500,20 +530,25 @@ func ImportLogicalJSON(ctx context.Context, db *DB, inPath string) (*LogicalBack
 	return &backup, nil
 }
 
-func tableExists(ctx context.Context, sqlDB *sql.DB, dialect Dialect, table string) (bool, error) {
+type sqlQueryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func tableExists(ctx context.Context, q sqlQueryer, dialect Dialect, table string) (bool, error) {
 	var count int
-	if err := sqlDB.QueryRowContext(ctx, dialect.TableExistsQuery(), table).Scan(&count); err != nil {
+	if err := q.QueryRowContext(ctx, dialect.TableExistsQuery(), table).Scan(&count); err != nil {
 		return false, err
 	}
 	return count > 0, nil
 }
 
-func queryTableRows(ctx context.Context, sqlDB *sql.DB, table string) ([]map[string]any, error) {
+func queryTableRows(ctx context.Context, q sqlQueryer, table string) ([]map[string]any, error) {
 	if !allowedBackupTableSet[table] || !reValidSQLIdent.MatchString(table) {
 		return nil, fmt.Errorf("disallowed table %q", table)
 	}
 	// #nosec G202 -- table name is strictly validated against allowedBackupTableSet and reValidSQLIdent above.
-	rows, err := sqlDB.QueryContext(ctx, "SELECT * FROM "+table)
+	rows, err := q.QueryContext(ctx, "SELECT * FROM "+table)
 	if err != nil {
 		return nil, err
 	}
@@ -602,7 +637,7 @@ func shouldSkipSensitiveRow(table string, row map[string]any) bool {
 }
 
 func deleteNonExcludedSettings(ctx context.Context, tx *sql.Tx, dialect Dialect) error {
-	rows, err := tx.QueryContext(ctx, "SELECT key FROM settings")
+	rows, err := tx.QueryContext(ctx, `SELECT "key" FROM settings`)
 	if err != nil {
 		return err
 	}
@@ -624,7 +659,7 @@ func deleteNonExcludedSettings(ctx context.Context, tx *sql.Tx, dialect Dialect)
 	if err := rows.Close(); err != nil {
 		return err
 	}
-	delQuery := dialect.Rebind("DELETE FROM settings WHERE key = ?")
+	delQuery := dialect.Rebind(`DELETE FROM settings WHERE "key" = ?`)
 	for _, k := range toDelete {
 		if _, err := tx.ExecContext(ctx, delQuery, k); err != nil {
 			return err
@@ -647,18 +682,27 @@ func scrubPlaintextSecrets(table string, row map[string]any) {
 	}
 }
 
-func normalizeJSONValue(v any) any {
-	num, ok := v.(json.Number)
-	if !ok {
-		return v
+func normalizeJSONValueForEngine(v any, engine Engine) any {
+	if num, ok := v.(json.Number); ok {
+		if i, err := num.Int64(); err == nil {
+			return i
+		}
+		if f, err := num.Float64(); err == nil {
+			return f
+		}
+		return num.String()
 	}
-	if i, err := num.Int64(); err == nil {
-		return i
+	if engine != EngineSQLite {
+		if s, ok := v.(string); ok && len(s) >= 20 && strings.ContainsRune(s, 'T') {
+			if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+				return t.UTC()
+			}
+			if t, err := time.Parse(time.RFC3339, s); err == nil {
+				return t.UTC()
+			}
+		}
 	}
-	if f, err := num.Float64(); err == nil {
-		return f
-	}
-	return num.String()
+	return v
 }
 
 func prepareAtomicTempFile(destPath string) (string, func(), error) {

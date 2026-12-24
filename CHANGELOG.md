@@ -22,7 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Configurable Admin Route Concealment & IP Allowlisting:** Runtime and env-locked controls for `SIMPLECMS_ADMIN_PATH` (`ValidateAdminPath`), `SIMPLECMS_ADMIN_CONCEAL` uniform `404` responses, IPv4/IPv6/CIDR `SIMPLECMS_ADMIN_IP_ALLOWLIST` with self-lockout prevention, and emergency CLI subcommands (`./simplecms ipallow disable`, `./simplecms admin-path reset`).
 - **Multi-Engine Database Foundation:** Driver pooling, TLS modes, SQL dialect rebinding/DDL translation, `pg_dump`/`psql` and `mysqldump`/`mysql` wrappers, and portable `simplecms-logical-v1` JSON export/import in `internal/database/` configured via `SIMPLECMS_DB_*` environment variables (SQLite remains the default production backend).
 - **SEO & Privacy-First Analytics:** OpenGraph/Twitter tags, JSON-LD, procedural `1200×630` OG cards with CJK fallback, dynamic `/sitemap.xml` with `hreflang`, `/rss.xml`, `/atom.xml`, `/robots.txt`, `/llms.txt`, `/.well-known/security.txt`, 301/302/410 redirects, 404 monitor, IndexNow queue, daily-salted SHA-256 analytics without cookies, Prometheus `/metrics`, and full `.zip`/`.md` exports.
-- **7-Language Support & Documentation:** Embedded locale catalogs (`en`, `ru`, `fr`, `es`, `de`, `uk`, `ja`), `/{lang}/...` routing, localized Cloudflare misconfiguration warnings (`admin.cloudflare.warn_origin_lock_off`, `admin.cloudflare.warn_proxy_no_secret`), glossary/translator guides, automated doc and i18n parity scripts, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md), [docs/RELEASE.md](docs/RELEASE.md), and 17 live application screenshots.
+- **7-Language Support & Documentation:** Embedded locale catalogs (`en`, `ru`, `fr`, `es`, `de`, `uk`, `ja`), `/{lang}/...` routing, localized Cloudflare misconfiguration warnings (`admin.cloudflare.warn_origin_lock_off`, `admin.cloudflare.warn_proxy_no_secret`), glossary/translator guides, automated doc and i18n parity scripts, [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md), [docs/RELEASE.md](docs/RELEASE.md), and 17 live application screenshots.
 - **Release & CI Infrastructure:** Multi-arch `release.yml` workflow (`linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`, `windows/amd64`, `windows/arm64` + `checksums.txt` + multi-arch GHCR image), `docker-compose.quickstart.yml`, and deterministic SHA-256 `?v=` asset versioning via `web.StaticVersion()` / `web.StaticETag()`.
 
 ### Changed
@@ -43,6 +43,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Page-scoped `OpenReportsCount` badge undercount on `/_sysadmin/moderation`.
 - WebGL shader deletion on vertex/fragment compilation errors in `web/static/js/bg/math.js`.
 - 200-report linear lookup cap in `HandleReportAction` and raw query concatenation in `HandleReportCreate`.
+- POST OAuth account linking blocked by strict CSP `form-action 'self'` in Chromium; switched `POST <ADMIN_PATH>/security/oauth/link/{provider}` to a `200 OK` HTML meta-refresh trampoline (`Referrer-Policy: no-referrer`, zero inline scripts) verified end-to-end in Chromium `159.0.8154.113`.
+- Cancelled or failed OAuth link callbacks redirecting authenticated admins silently to `<ADMIN_PATH>` instead of `<ADMIN_PATH>/security?err=oauth_failed`.
+- 12 missing `admin.security.*` and `auth.oauth.err_failed` status flash translation keys across all 7 embedded locales (`en`, `ru`, `fr`, `es`, `de`, `uk`, `ja`).
 - Hardcoded Russian `originWarning` string replaced with localized message keys.
 
 ### Security

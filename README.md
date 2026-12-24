@@ -136,7 +136,7 @@ Release packaging and checksum verification are documented in [Release Guide](do
 
 ## Contributing, Security & License
 
-- Contributions: [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- Contributions: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Security disclosures: [SECURITY.md](SECURITY.md)
 - Release history: [CHANGELOG.md](CHANGELOG.md)
 - License: [MIT License](LICENSE)

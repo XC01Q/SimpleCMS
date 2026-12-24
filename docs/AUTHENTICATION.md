@@ -34,13 +34,13 @@ Implemented in [`internal/oauth/`](../internal/oauth/) and [`internal/handler/oa
 - **OIDC token verification:** Validates ID token signature, issuer (`iss`), audience (`aud`), expiry (`exp`), and `nonce`.
 - **SSRF protection:** Outbound provider requests use a safe transport, neutral `User-Agent` (`SimpleCMS/1.0`), 10-second timeout, disabled redirects, and public-host/HTTPS validation (loopback HTTP is rejected outside tests).
 - **Strict identity mapping:** External accounts are keyed strictly by `(provider, subject)`. SimpleCMS **never auto-links accounts by email address**.
-- **POST-only account linking:** Initiating a link requires `POST <ADMIN_PATH>/security/oauth/link/{provider}` with a valid CSRF token and `confirm_password` (when the user has a local password). Legacy `GET /auth/{provider}/login?purpose=link` and `GET` link initiation requests are rejected.
+- **POST-only account linking:** Initiating a link requires `POST <ADMIN_PATH>/security/oauth/link/{provider}` with a valid CSRF token and `confirm_password` (when the user has a local password). Legacy `GET /auth/{provider}/login?purpose=link` and `GET` link initiation requests are rejected. Because strict CSP `form-action 'self'` blocks cross-origin `302` redirects after form `POST` submissions in Chromium, `POST` link initiation responds with a `200 OK` HTML meta-refresh trampoline (`Referrer-Policy: no-referrer`, `Cache-Control: no-store`, zero inline scripts). Cancelled or failed callbacks while authenticated redirect back to `<ADMIN_PATH>/security?err=oauth_failed`.
 - **Hardened unlinking & atomic last-method guard:** Unlinking an external provider requires `confirm_password` (when a local password exists) and `totp_code` (when 2FA is enabled). Removal executes through an atomic database-level `DeleteUserIdentityIfNotLast` check (`ErrLastLoginMethod`) to prevent concurrent or multi-node requests from leaving an account with zero login methods.
 - **2FA-after-OAuth:** If an account has TOTP 2FA enabled (or `admin_require_2fa` applies), OAuth sign-in creates a 2FA challenge instead of a full session and completes login only after the TOTP or recovery code check succeeds.
 
 > **Callback URL format:** `<BASE_URL>/auth/<provider>/callback` (for example, `https://example.com/auth/github/callback`).
 >
-> **Browser compatibility note:** Because strict CSP sets `form-action 'self'`, verify OAuth POST account linking across Chromium and Safari when `POST <ADMIN_PATH>/security/oauth/link/{provider}` returns a `302` redirect to an external identity provider.
+> **Browser verification note:** Verified end-to-end in Google Chrome `159.0.8154.113` (POST link → meta-refresh trampoline → mock OIDC approve → linked → unlink, zero CSP/console errors). Safari has not been verified locally.
 
 ## Configurable Admin Route & Concealment Mode
 

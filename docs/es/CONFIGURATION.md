@@ -11,10 +11,20 @@ SimpleCMS configura la infraestructura mediante variables de entorno (`.env` con
 | `SIMPLECMS_ADDR` | `:8080` | Dirección HTTP de escucha (`127.0.0.1:8080` recomendado fuera de red Docker). |
 | `SIMPLECMS_DB_PATH` | `./data/simplecms.db` | Ruta de la base SQLite WAL (`/data/simplecms.db` dentro del contenedor). |
 | `SIMPLECMS_MEDIA_DIR` | `./data/media` | Directorio de archivos multimedia subidos y procesados. |
+| `SIMPLECMS_BACKUP_DIR` | `./data/backups` | Directorio de archivos de respaldo gestionados (permisos `0o750`). |
+| `SIMPLECMS_DB_ENGINE` | `sqlite` | Selector de motor de base de datos: `sqlite` (defecto), `postgres` o `mysql`. |
+| `SIMPLECMS_DB_HOST` | `""` | Host del servidor de base de datos (requerido para `postgres` y `mysql`). |
+| `SIMPLECMS_DB_PORT` | `0` | Puerto TCP de la BD (`0` usa el predeterminado: `5432` PostgreSQL, `3306` MySQL). |
+| `SIMPLECMS_DB_NAME` | `""` | Nombre de la base de datos (requerido para `postgres` y `mysql`). |
+| `SIMPLECMS_DB_USER` | `""` | Usuario de la base de datos (requerido para `postgres` y `mysql`). |
+| `SIMPLECMS_DB_PASSWORD` | `""` | Contraseña de la base de datos (sensible; oculta en errores y resúmenes). |
+| `SIMPLECMS_DB_TLS` | `prefer` | Modo TLS para bases externas (`disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`). |
 | `SIMPLECMS_BASE_URL` | `http://localhost:8080` | Origen canónico público para OpenGraph, Sitemap, RSS, IndexNow y redirecciones. |
 | `SIMPLECMS_SECRET` | `""` | **Obligatoria en producción** (mín. 16 car.): deriva HMAC cookies/CSRF, AES-256-GCM (HKDF) en BD y `X-Origin-Auth`. Efímera al iniciar si está vacía. |
 | `SIMPLECMS_SECURE_COOKIES` | `false` | Marca `Secure` en cookies auth/CSRF (`true` recomendado tras HTTPS en producción; `false` para `http://localhost`). |
 | `SIMPLECMS_ADMIN_PATH` | `/_sysadmin` | Prefijo personalizado de administración (la ruta antigua `/_sysadmin` devuelve `404`). |
+| `SIMPLECMS_ADMIN_CONCEAL` | `false` | Devuelve `404` uniforme en peticiones de administración no autenticadas (solo defensa en profundidad). |
+| `SIMPLECMS_ADMIN_IP_ALLOWLIST` | `""` | Lista IPv4/IPv6/CIDR separada por comas o saltos de línea para restringir el acceso de administración. |
 | `SIMPLECMS_METRICS_TOKEN` | `""` | Token Bearer que habilita `GET /metrics` para Prometheus (`404` si vacío). |
 | `SIMPLECMS_HEALTHCHECK_INTERVAL` | `5m` | Intervalo de sondeo para URLs de Constructs (`<= 0` desactiva el planificador). |
 | `SIMPLECMS_DISABLE_HEALTHCHECKS` | `false` | Pon `true` para evitar cualquier petición saliente que pueda filtrar la IP del servidor. |
@@ -62,6 +72,11 @@ Configurados en `/setup` y editables luego en `<ADMIN_PATH>/settings`:
 
 # Emergency Turnstile recovery against the local SQLite database
 ./simplecms turnstile disable
+
+# Emergency 2FA, IP allowlist, and admin route recovery
+./simplecms 2fa reset --user <username>
+./simplecms ipallow disable
+./simplecms admin-path reset
 
 # Local quickstart, shell/docs/i18n checks, and full CI suite
 make quickstart

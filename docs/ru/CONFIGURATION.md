@@ -11,10 +11,20 @@
 | `SIMPLECMS_ADDR` | `:8080` | Адрес прослушивания HTTP (`127.0.0.1:8080` рекомендуется вне Docker-сети). |
 | `SIMPLECMS_DB_PATH` | `./data/simplecms.db` | Путь к базе SQLite WAL (`/data/simplecms.db` внутри контейнера). |
 | `SIMPLECMS_MEDIA_DIR` | `./data/media` | Каталог загруженных и преобразованных медиафайлов. |
+| `SIMPLECMS_BACKUP_DIR` | `./data/backups` | Каталог архивов резервных копий (права `0o750`). |
+| `SIMPLECMS_DB_ENGINE` | `sqlite` | Движок базы данных: `sqlite` (по умолчанию), `postgres` или `mysql`. |
+| `SIMPLECMS_DB_HOST` | `""` | Хост сервера БД (обязателен для `postgres` и `mysql`). |
+| `SIMPLECMS_DB_PORT` | `0` | TCP-порт БД (`0` выбирает порт по умолчанию: `5432` для PostgreSQL, `3306` для MySQL). |
+| `SIMPLECMS_DB_NAME` | `""` | Имя базы данных (обязательно для `postgres` и `mysql`). |
+| `SIMPLECMS_DB_USER` | `""` | Пользователь БД (обязателен для `postgres` и `mysql`). |
+| `SIMPLECMS_DB_PASSWORD` | `""` | Пароль БД (чувствительный параметр; скрывается в ошибках и сводках). |
+| `SIMPLECMS_DB_TLS` | `prefer` | Режим TLS для внешних БД (`disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`). |
 | `SIMPLECMS_BASE_URL` | `http://localhost:8080` | Канонический публичный URL для OpenGraph, Sitemap, RSS, IndexNow и редиректов. |
 | `SIMPLECMS_SECRET` | `""` | **Обязателен в продакшене** (от 16 символов): ключ HMAC для cookie/CSRF, AES-256-GCM (HKDF) в БД и `X-Origin-Auth`. Без него генерируется временно при запуске. |
 | `SIMPLECMS_SECURE_COOKIES` | `false` | Флаг `Secure` для cookie авторизации и CSRF (`true` рекомендуется за HTTPS в продакшене; `false` для локального `http://localhost`). |
 | `SIMPLECMS_ADMIN_PATH` | `/_sysadmin` | Пользовательский префикс админки (стандартный `/_sysadmin` отдаёт обычный `404` после переопределения). |
+| `SIMPLECMS_ADMIN_CONCEAL` | `false` | Возвращает единый `404` на неавторизованные запросы к админке (эшелонированная защита, не замена аутентификации). |
+| `SIMPLECMS_ADMIN_IP_ALLOWLIST` | `""` | Список IPv4/IPv6/CIDR через запятую или перевод строки для ограничения доступа к админке. |
 | `SIMPLECMS_METRICS_TOKEN` | `""` | Bearer-токен для доступа к `GET /metrics` (Prometheus); если пусто — маршрут возвращает `404`. |
 | `SIMPLECMS_HEALTHCHECK_INTERVAL` | `5m` | Интервал фоновых проверок URL проектов Construct (`<= 0` отключает планировщик). |
 | `SIMPLECMS_DISABLE_HEALTHCHECKS` | `false` | При `true` полностью запрещает исходящие healthcheck-запросы для защиты IP origin. |
@@ -62,6 +72,11 @@
 
 # Emergency Turnstile recovery against the local SQLite database
 ./simplecms turnstile disable
+
+# Emergency 2FA, IP allowlist, and admin route recovery
+./simplecms 2fa reset --user <username>
+./simplecms ipallow disable
+./simplecms admin-path reset
 
 # Local quickstart, shell/docs/i18n checks, and full CI suite
 make quickstart

@@ -15,7 +15,17 @@ If you discover a security vulnerability in **SimpleCMS**, please report it priv
 - **What to include:** affected version or commit hash, reproduction steps or proof-of-concept request (`httptest` or HTTP trace without live secrets), affected endpoint/module, and potential impact.
 - **Response targets:** initial acknowledgement within **72 hours**, triage assessment within **7 days**, and coordinated disclosure after a patched release and advisory are ready.
 
+## Security Controls Overview
+
+- **TOTP 2FA & Recovery:** Optional SHA-1 6-digit TOTP with AES-256-GCM encrypted secrets, `±1` skew with step replay protection, 10 single-use hashed recovery codes, global `admin_require_2fa` policy, and emergency CLI reset (`./simplecms 2fa reset --user <username>`).
+- **OAuth 2.0 / OIDC:** `google`, `github`, `microsoft`, and generic `oidc` with PKCE S256, CSRF state cookies, full ID token verification, SSRF-safe transport, strict `(provider, subject)` mapping (no email auto-linking), and 2FA-after-OAuth enforcement.
+- **Admin Route Hardening:** Customizable admin prefix (`SIMPLECMS_ADMIN_PATH`), optional concealment mode (`SIMPLECMS_ADMIN_CONCEAL`, defense-in-depth only), fail-closed IPv4/IPv6/CIDR allowlisting (`SIMPLECMS_ADMIN_IP_ALLOWLIST`) with self-lockout prevention, and emergency CLI recovery (`./simplecms ipallow disable`, `./simplecms admin-path reset`).
+- **Hardened Backups:** Archives scrub plaintext signing secrets and omit live sessions, auth challenges, OAuth states, `.env`, and `SIMPLECMS_SECRET`; restores verify SHA-256 checksums, enforce zip-slip/symlink/bomb limits, run `PRAGMA integrity_check`, and take a pre-restore safety snapshot.
+
 For operator deployment hardening, Origin IP protection, dual session isolation, and RBAC details, see:
 
+- [Authentication, 2FA, OAuth & Admin Route Hardening](docs/AUTHENTICATION.md)
+- [Backups & Restore](docs/BACKUPS.md)
+- [Database Engines & Portability](docs/DATABASE.md)
 - [Security Model, Sessions, RBAC, and Privacy](docs/en/SECURITY.md)
 - [Hide Origin IP and OPSEC Guide](docs/en/HIDE-ORIGIN-IP.md)

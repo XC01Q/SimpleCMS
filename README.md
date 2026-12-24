@@ -81,11 +81,11 @@ Runtime options are configured via `SIMPLECMS_*` environment variables, `.env`, 
 
 ## Database & Backups
 
-SQLite operates in WAL mode with foreign keys enabled. Full `.zip` backups (via atomic `VACUUM INTO`) and Markdown `.md` exports are available from the admin console. Preserve `SIMPLECMS_SECRET` across upgrades so existing sessions and Vault-encrypted secrets remain valid. See [Release & Upgrade Guide](docs/RELEASE.md#upgrade--sqlite-backup-guidance).
+SQLite operates in WAL mode with foreign keys enabled (connection pooling, dialect helpers, and experimental PostgreSQL/MySQL support live in `internal/database/`). The managed **Backup Manager** (`<ADMIN_PATH>/backups`) creates scheduled or on-demand `.zip` archives with SHA-256 verification and hardened staged restore, while Markdown `.md` exports remain available. Preserve `SIMPLECMS_SECRET` across upgrades so existing sessions and AES-256-GCM encrypted secrets remain valid. See [Database Engines & Portability](docs/DATABASE.md), [Backups & Restore](docs/BACKUPS.md), and [Release & Upgrade Guide](docs/RELEASE.md#upgrade--sqlite-backup-guidance).
 
 ## Authentication & RBAC
 
-Admin and user sessions use isolated `HttpOnly` cookies (`SameSite=Strict` for admin, `SameSite=Lax` for public accounts) backed by Argon2id hashing, CSRF validation on every mutating route, per-IP rate limits using daily-salted IP hashes, single-use recovery codes, and `Can(...)` RBAC checks. Details: [Security Model](docs/en/SECURITY.md) and [Accounts & Moderation](docs/en/ACCOUNTS.md).
+Admin and user sessions use isolated `HttpOnly` cookies (`SameSite=Strict` for admin, `SameSite=Lax` for public accounts) backed by Argon2id hashing, CSRF validation on every mutating route, per-IP rate limits using daily-salted IP hashes, optional TOTP 2FA with 10 single-use recovery codes, OAuth 2.0 / OIDC login (`google`, `github`, `microsoft`, `oidc`) with PKCE S256, configurable admin routes with concealment mode, IP allowlisting, and `Can(...)` RBAC checks. Details: [Authentication, 2FA & OAuth](docs/AUTHENTICATION.md), [Security Model](docs/en/SECURITY.md), and [Accounts & Moderation](docs/en/ACCOUNTS.md).
 
 ## Module System & SDK v1
 
@@ -131,6 +131,7 @@ Release packaging and checksum verification are documented in [Release Guide](do
 - [Hide Origin IP & OPSEC](docs/en/HIDE-ORIGIN-IP.md)
 - [SEO & Multilingual Guide](docs/en/SEO.md)
 - [Troubleshooting](docs/en/TROUBLESHOOTING.md)
+- [Database Engines & Portability](docs/DATABASE.md) | [Authentication, 2FA & OAuth](docs/AUTHENTICATION.md) | [Backups & Restore](docs/BACKUPS.md)
 - [Screenshot Gallery](docs/SCREENSHOTS.md) | [Release Guide](docs/RELEASE.md) | [OpenAPI Spec](api/openapi.yaml)
 
 ## Contributing, Security & License

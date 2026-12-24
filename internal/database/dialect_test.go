@@ -2,11 +2,14 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/go-sql-driver/mysql"
 	"github.com/simplecms/simplecms/internal/config"
 )
 
@@ -127,6 +130,7 @@ INSERT OR IGNORE INTO sample_items (code, note) VALUES ('a', 'hello');
 		"BIGINT AUTO_INCREMENT PRIMARY KEY",
 		"VARCHAR(255)",
 		"DATETIME(6)",
+		"DEFAULT CURRENT_TIMESTAMP(6)",
 		"LONGBLOB",
 		"DOUBLE",
 		"ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
@@ -138,10 +142,182 @@ INSERT OR IGNORE INTO sample_items (code, note) VALUES ('a', 'hello');
 			t.Errorf("mysql DDL missing %q:\n%s", want, my)
 		}
 	}
-	for _, forbid := range []string{"AUTOINCREMENT", "PRAGMA", "COLLATE NOCASE", "INSERT OR IGNORE", "CREATE INDEX IF NOT EXISTS"} {
+	for _, forbid := range []string{"AUTOINCREMENT", "PRAGMA", "COLLATE NOCASE", "INSERT OR IGNORE", "CREATE INDEX IF NOT EXISTS", "CURRENT_TIMESTAMP(6)(6)"} {
 		if strings.Contains(strings.ToUpper(my), forbid) {
 			t.Errorf("mysql DDL still contains %q:\n%s", forbid, my)
 		}
+	}
+}
+
+func TestDialectQueryHelpers(t *testing.T) {
+	now := time.Date(2026, 12, 24, 3, 45, 12, 123456789, time.FixedZone("EST", -5*3600))
+	utc := now.UTC()
+	var zero time.Time
+
+	sq := DialectFor(EngineSQLite)
+	pg := DialectFor(EnginePostgres)
+	my := DialectFor(EngineMySQL)
+
+	// FormatTime / FormatNullTime
+	if got, ok := sq.FormatTime(now).(string); !ok || got != utc.Format(time.RFC3339Nano) {
+		t.Fatalf("sqlite FormatTime = %T %v, want %q", sq.FormatTime(now), sq.FormatTime(now), utc.Format(time.RFC3339Nano))
+	}
+	if got, ok := pg.FormatTime(now).(time.Time); !ok || !got.Equal(utc) || got.Location() != time.UTC {
+		t.Fatalf("postgres FormatTime = %T %v, want UTC %v", pg.FormatTime(now), pg.FormatTime(now), utc)
+	}
+	if got, ok := my.FormatTime(now).(time.Time); !ok || !got.Equal(utc) || got.Location() != time.UTC {
+		t.Fatalf("mysql FormatTime = %T %v, want UTC %v", my.FormatTime(now), my.FormatTime(now), utc)
+	}
+
+	if ns, ok := sq.FormatNullTime(nil).(sql.NullString); !ok || ns.Valid {
+		t.Fatalf("sqlite FormatNullTime(nil) = %#v", sq.FormatNullTime(nil))
+	}
+	if ns, ok := sq.FormatNullTime(&zero).(sql.NullString); !ok || ns.Valid {
+		t.Fatalf("sqlite FormatNullTime(zero) = %#v", sq.FormatNullTime(&zero))
+	}
+	if ns, ok := sq.FormatNullTime(&now).(sql.NullString); !ok || !ns.Valid || ns.String != utc.Format(time.RFC3339Nano) {
+		t.Fatalf("sqlite FormatNullTime(now) = %#v", sq.FormatNullTime(&now))
+	}
+	for _, tc := range []struct {
+		name string
+		d    Dialect
+	}{{"postgres", pg}, {"mysql", my}} {
+		if nt, ok := tc.d.FormatNullTime(nil).(sql.NullTime); !ok || nt.Valid {
+			t.Fatalf("%s FormatNullTime(nil) = %#v", tc.name, tc.d.FormatNullTime(nil))
+		}
+		if nt, ok := tc.d.FormatNullTime(&zero).(sql.NullTime); !ok || nt.Valid {
+			t.Fatalf("%s FormatNullTime(zero) = %#v", tc.name, tc.d.FormatNullTime(&zero))
+		}
+		if nt, ok := tc.d.FormatNullTime(&now).(sql.NullTime); !ok || !nt.Valid || !nt.Time.Equal(utc) || nt.Time.Location() != time.UTC {
+			t.Fatalf("%s FormatNullTime(now) = %#v", tc.name, tc.d.FormatNullTime(&now))
+		}
+	}
+
+	// InsertIgnorePrefix / Suffix
+	if sq.InsertIgnorePrefix() != "INSERT OR IGNORE INTO" || sq.InsertIgnoreSuffix() != "" {
+		t.Fatalf("unexpected sqlite insert ignore: %q / %q", sq.InsertIgnorePrefix(), sq.InsertIgnoreSuffix())
+	}
+	if pg.InsertIgnorePrefix() != "INSERT INTO" || pg.InsertIgnoreSuffix() != "ON CONFLICT DO NOTHING" {
+		t.Fatalf("unexpected postgres insert ignore: %q / %q", pg.InsertIgnorePrefix(), pg.InsertIgnoreSuffix())
+	}
+	if my.InsertIgnorePrefix() != "INSERT IGNORE INTO" || my.InsertIgnoreSuffix() != "" {
+		t.Fatalf("unexpected mysql insert ignore: %q / %q", my.InsertIgnorePrefix(), my.InsertIgnoreSuffix())
+	}
+
+	// UpsertClause
+	wantConflict := "ON CONFLICT (\"key\") DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+	if got := sq.UpsertClause([]string{`"key"`}, []string{"value", "updated_at"}); got != wantConflict {
+		t.Fatalf("sqlite UpsertClause = %q, want %q", got, wantConflict)
+	}
+	if got := pg.UpsertClause([]string{`"key"`}, []string{"value", "updated_at"}); got != wantConflict {
+		t.Fatalf("postgres UpsertClause = %q, want %q", got, wantConflict)
+	}
+	wantMySQL := "ON DUPLICATE KEY UPDATE value = VALUES(value), updated_at = VALUES(updated_at)"
+	if got := my.UpsertClause([]string{`"key"`}, []string{"value", "updated_at"}); got != wantMySQL {
+		t.Fatalf("mysql UpsertClause = %q, want %q", got, wantMySQL)
+	}
+	if got := pg.UpsertClause([]string{"id"}, nil); got != "ON CONFLICT (id) DO NOTHING" {
+		t.Fatalf("postgres UpsertClause no updates = %q", got)
+	}
+	if got := my.UpsertClause([]string{"id"}, nil); got != "" {
+		t.Fatalf("mysql UpsertClause no updates = %q", got)
+	}
+
+	// DatePrefixExpr
+	if got := sq.DatePrefixExpr("created_at"); got != "substr(created_at, 1, 10)" {
+		t.Fatalf("sqlite DatePrefixExpr = %q", got)
+	}
+	if got := pg.DatePrefixExpr("created_at"); got != "TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')" {
+		t.Fatalf("postgres DatePrefixExpr = %q", got)
+	}
+	if got := my.DatePrefixExpr("created_at"); got != "DATE_FORMAT(created_at, '%Y-%m-%d')" {
+		t.Fatalf("mysql DatePrefixExpr = %q", got)
+	}
+
+	// BoolLiteral
+	for _, tc := range []struct {
+		name string
+		d    Dialect
+	}{{"sqlite", sq}, {"postgres", pg}, {"mysql", my}} {
+		if tc.d.BoolLiteral(true) != "1" || tc.d.BoolLiteral(false) != "0" {
+			t.Fatalf("%s BoolLiteral unexpected: %q/%q", tc.name, tc.d.BoolLiteral(true), tc.d.BoolLiteral(false))
+		}
+	}
+}
+
+func TestTranslateDDLMySQLEdgeCases(t *testing.T) {
+	my := DialectFor(EngineMySQL)
+
+	// Standalone ALTER TABLE for cross-migration known indexed TEXT column
+	alt := "ALTER TABLE posts ADD COLUMN translation_group TEXT NOT NULL DEFAULT '';"
+	got := my.TranslateDDL(alt)
+	if !strings.Contains(got, "VARCHAR(255)") {
+		t.Fatalf("expected VARCHAR(255) for posts.translation_group, got:\n%s", got)
+	}
+
+	// Functional index wrapping (idempotent)
+	idx := "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_nocase ON users(LOWER(username));"
+	gotIdx := my.TranslateDDL(idx)
+	if !strings.Contains(gotIdx, "ON users((LOWER(username)))") {
+		t.Fatalf("expected MySQL 8.4 double-wrapped functional index, got:\n%s", gotIdx)
+	}
+	if gotAgain := my.TranslateDDL(gotIdx); strings.Contains(gotAgain, "(((LOWER") {
+		t.Fatalf("functional index wrapping not idempotent:\n%s", gotAgain)
+	}
+
+	// DEFAULT CURRENT_TIMESTAMP not doubled when already precision-qualified
+	ts := "CREATE TABLE t (a DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, b DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6));"
+	gotTS := my.TranslateDDL(ts)
+	if !strings.Contains(gotTS, "DEFAULT CURRENT_TIMESTAMP(6)") {
+		t.Fatalf("expected DEFAULT CURRENT_TIMESTAMP(6), got:\n%s", gotTS)
+	}
+	if strings.Contains(gotTS, "CURRENT_TIMESTAMP(6)(6)") {
+		t.Fatalf("doubled CURRENT_TIMESTAMP precision:\n%s", gotTS)
+	}
+
+	// Reserved column key quoted in CREATE TABLE, REFERENCES, INSERT, SELECT
+	keySQL := `
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS role_permissions (
+    role_id INTEGER NOT NULL,
+    permission_key TEXT NOT NULL REFERENCES permissions(key) ON DELETE CASCADE,
+    PRIMARY KEY (role_id, permission_key)
+);
+INSERT OR IGNORE INTO permissions (key, module_id) VALUES ('a', 'b');
+SELECT r.id, p.key FROM roles r, permissions p WHERE p.key IN ('a');
+`
+	gotKey := my.TranslateDDL(keySQL)
+	for _, want := range []string{
+		`"key" VARCHAR(255) PRIMARY KEY`,
+		`REFERENCES permissions("key")`,
+		`INSERT IGNORE INTO permissions ("key", module_id)`,
+		`p."key"`,
+	} {
+		if !strings.Contains(gotKey, want) {
+			t.Errorf("mysql key quoting missing %q:\n%s", want, gotKey)
+		}
+	}
+}
+
+func TestCommentReportsPartialIndexAndDerivedDelete(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "modules", "comments", "migrations", "0002_comment_reports.sql"))
+	if err != nil {
+		t.Fatalf("read 0002_comment_reports.sql: %v", err)
+	}
+	src := string(raw)
+	pgDDL := DialectFor(EnginePostgres).TranslateDDL(src)
+	if !strings.Contains(pgDDL, "WHERE reporter_id > 0;") {
+		t.Fatalf("expected postgres DDL to preserve partial unique index, got:\n%s", pgDDL)
+	}
+	myDDL := DialectFor(EngineMySQL).TranslateDDL(src)
+	if strings.Contains(myDDL, "CREATE UNIQUE INDEX") {
+		t.Fatalf("expected mysql DDL to omit partial unique index, got:\n%s", myDDL)
+	}
+	if !strings.Contains(myDDL, "AS keep_rows") {
+		t.Fatalf("expected mysql DDL to preserve derived-table DELETE (avoids ERROR 1093), got:\n%s", myDDL)
 	}
 }
 
@@ -203,8 +379,34 @@ func TestTranslateDDLAllRepoMigrations(t *testing.T) {
 		if strings.Contains(strings.ToUpper(sqlText), "INTEGER PRIMARY KEY AUTOINCREMENT") && !strings.Contains(myUpper, "BIGINT AUTO_INCREMENT PRIMARY KEY") {
 			t.Errorf("[%s] mysql DDL missing BIGINT AUTO_INCREMENT PRIMARY KEY:\n%s", name, my)
 		}
+		if strings.Contains(sqlText, `"`) {
+			t.Errorf("[%s] source SQL contains double quotes (forbidden for cross-engine ANSI_QUOTES compatibility)", name)
+		}
+
 		if strings.Contains(strings.ToUpper(sqlText), "DATETIME") && !strings.Contains(myUpper, "DATETIME(6)") {
 			t.Errorf("[%s] mysql DDL missing DATETIME(6):\n%s", name, my)
+		}
+		if strings.Contains(strings.ToUpper(sqlText), "DEFAULT CURRENT_TIMESTAMP") {
+			if !strings.Contains(myUpper, "DEFAULT CURRENT_TIMESTAMP(6)") {
+				t.Errorf("[%s] mysql DDL missing DEFAULT CURRENT_TIMESTAMP(6):\n%s", name, my)
+			}
+			if strings.Contains(myUpper, "CURRENT_TIMESTAMP(6)(6)") {
+				t.Errorf("[%s] mysql DDL doubled CURRENT_TIMESTAMP precision:\n%s", name, my)
+			}
+		}
+		if strings.Contains(sqlText, "ON users(LOWER(username))") && !strings.Contains(my, "ON users((LOWER(username)))") {
+			t.Errorf("[%s] mysql DDL missing double-wrapped functional index ON users((LOWER(username))):\n%s", name, my)
+		}
+		if (strings.Contains(name, "0001_init.sql") || strings.Contains(name, "0001_rbac.sql")) && !strings.Contains(my, `"key"`) {
+			t.Errorf("[%s] mysql DDL missing quoted \"key\" column:\n%s", name, my)
+		}
+		if strings.Contains(name, "0001_rbac.sql") {
+			if !strings.Contains(my, `REFERENCES permissions("key")`) || !strings.Contains(my, `p."key"`) {
+				t.Errorf("[%s] mysql DDL missing quoted permissions key references:\n%s", name, my)
+			}
+		}
+		if strings.Contains(name, "0004_i18n.sql") && strings.Count(my, "VARCHAR(255)") < 2 {
+			t.Errorf("[%s] mysql DDL expected VARCHAR(255) for translation_group columns:\n%s", name, my)
 		}
 	}
 }
@@ -275,10 +477,18 @@ func TestConfigValidationAndPasswordRedaction(t *testing.T) {
 		if driver != "mysql" {
 			t.Fatalf("expected driver mysql, got %q", driver)
 		}
-		for _, want := range []string{"parseTime=true", "loc=UTC", "charset=utf8mb4", "tls=preferred"} {
+		for _, want := range []string{"parseTime=true", "loc=UTC", "charset=utf8mb4", "tls=preferred", "sql_mode="} {
 			if !strings.Contains(dsn, want) {
-				t.Fatalf("mysql DSN missing %q", want)
+				t.Fatalf("mysql DSN missing %q: %s", want, dsn)
 			}
+		}
+		parsed, err := mysql.ParseDSN(dsn)
+		if err != nil {
+			t.Fatalf("mysql.ParseDSN failed: %v", err)
+		}
+		wantSQLMode := "'ANSI_QUOTES,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'"
+		if gotMode := parsed.Params["sql_mode"]; gotMode != wantSQLMode {
+			t.Fatalf("mysql sql_mode = %q, want %q", gotMode, wantSQLMode)
 		}
 		summary := RedactedSummary(cfg)
 		if strings.Contains(summary, secret) {

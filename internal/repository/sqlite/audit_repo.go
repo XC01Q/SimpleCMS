@@ -2,37 +2,33 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/domain"
 )
 
-// AuditRepo implements domain.AuditRepository backed by SQLite.
+// AuditRepo implements domain.AuditRepository backed by a dialect-aware *DB.
 type AuditRepo struct {
-	db *sql.DB
+	db *DB
 }
 
 // NewAuditRepo returns a new AuditRepo.
 func NewAuditRepo(db *DB) *AuditRepo {
-	return &AuditRepo{db: db.SQL()}
+	return &AuditRepo{db: db}
 }
 
 func (r *AuditRepo) Record(ctx context.Context, entry *domain.AuditEntry) error {
 	if entry.CreatedAt.IsZero() {
 		entry.CreatedAt = time.Now().UTC()
 	}
-	res, err := r.db.ExecContext(ctx, `
+	id, err := r.db.InsertReturningID(ctx, `
 INSERT INTO audit_log (actor, action, target, status, detail, created_at)
 VALUES (?, ?, ?, ?, ?, ?)
-`, entry.Actor, entry.Action, entry.Target, entry.Status, entry.Detail, formatTime(entry.CreatedAt))
+`, entry.Actor, entry.Action, entry.Target, entry.Status, entry.Detail, r.db.FormatTime(entry.CreatedAt))
 	if err != nil {
-		return mapSQLiteError(err)
+		return mapDBError(err)
 	}
-	id, err := res.LastInsertId()
-	if err == nil {
-		entry.ID = id
-	}
+	entry.ID = id
 	return nil
 }
 
@@ -47,7 +43,7 @@ ORDER BY created_at DESC, id DESC
 LIMIT ?
 `, limit)
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	defer rows.Close()
 

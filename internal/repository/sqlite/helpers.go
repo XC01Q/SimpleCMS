@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-sql-driver/mysql"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/simplecms/simplecms/internal/domain"
 )
 
@@ -19,23 +21,6 @@ var timeLayouts = []string{
 	"2006-01-02 15:04:05-07:00",
 	"2006-01-02 15:04:05",
 	"2006-01-02",
-}
-
-func formatTime(t time.Time) string {
-	return t.UTC().Format(time.RFC3339Nano)
-}
-
-func rollbackTx(tx *sql.Tx) {
-	if tx != nil {
-		_ = tx.Rollback()
-	}
-}
-
-func formatNullTime(t *time.Time) sql.NullString {
-	if t == nil || t.IsZero() {
-		return sql.NullString{}
-	}
-	return sql.NullString{String: t.UTC().Format(time.RFC3339Nano), Valid: true}
 }
 
 func parseTime(raw any) (time.Time, error) {
@@ -81,11 +66,33 @@ func parseTimeString(s string) (time.Time, error) {
 }
 
 func mapSQLiteError(err error) error {
+	return mapDBError(err)
+}
+
+func mapDBError(err error) error {
 	if err == nil {
 		return nil
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.ErrNotFound
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "23505":
+			return fmt.Errorf("%w: %v", domain.ErrConflict, err)
+		case "23503", "23514":
+			return fmt.Errorf("%w: %v", domain.ErrValidation, err)
+		}
+	}
+	var myErr *mysql.MySQLError
+	if errors.As(err, &myErr) {
+		switch myErr.Number {
+		case 1062:
+			return fmt.Errorf("%w: %v", domain.ErrConflict, err)
+		case 1451, 1452, 3819:
+			return fmt.Errorf("%w: %v", domain.ErrValidation, err)
+		}
 	}
 	msg := err.Error()
 	if strings.Contains(msg, "UNIQUE constraint failed") || strings.Contains(msg, "constraint failed: UNIQUE") {

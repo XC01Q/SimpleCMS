@@ -13,24 +13,23 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 )
 
-// RBACRepo implements domain.RBACRepository backed by SQLite.
+// RBACRepo implements domain.RBACRepository backed by SQL.
 type RBACRepo struct {
-	db         *sql.DB
-	owner      *DB
-	mu         sync.RWMutex
-	epoch      int64
-	hasStatus  bool
+	db        *DB
+	mu        sync.RWMutex
+	epoch     int64
+	hasStatus bool
 }
 
 // NewRBACRepo returns a new RBACRepo.
 func NewRBACRepo(db *DB) *RBACRepo {
-	return &RBACRepo{db: db.SQL(), owner: db, epoch: -1}
+	return &RBACRepo{db: db, epoch: -1}
 }
 
 func (r *RBACRepo) hasUsersStatusCol(ctx context.Context) bool {
 	curEpoch := int64(0)
-	if r.owner != nil {
-		curEpoch = r.owner.SchemaEpoch()
+	if r.db != nil {
+		curEpoch = r.db.SchemaEpoch()
 	}
 	r.mu.RLock()
 	if r.epoch == curEpoch {
@@ -40,27 +39,16 @@ func (r *RBACRepo) hasUsersStatusCol(ctx context.Context) bool {
 	}
 	r.mu.RUnlock()
 
-	found := false
-	rows, err := r.db.QueryContext(ctx, `PRAGMA table_info(users)`)
+	cols, err := r.db.TableColumns(ctx, "users")
 	if err != nil {
 		return false
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var cid int
-		var name, ctype string
-		var notnull, pk int
-		var dflt sql.NullString
-		if scanErr := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); scanErr != nil {
-			return false
-		}
-		if name == "status" {
+	found := false
+	for _, name := range cols {
+		if strings.EqualFold(name, "status") {
 			found = true
 			break
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return false
 	}
 	r.mu.Lock()
 	if curEpoch >= r.epoch {
@@ -74,14 +62,14 @@ func (r *RBACRepo) hasUsersStatusCol(ctx context.Context) bool {
 // EnsureBootstrapAdminRoles assigns the built-in admin role to any existing legacy admin user
 // who does not yet have an entry in user_roles.
 func (r *RBACRepo) EnsureBootstrapAdminRoles(ctx context.Context) error {
-	_, err := r.db.ExecContext(ctx, `
-INSERT OR IGNORE INTO user_roles (user_id, role_id)
+	d := r.db.Dialect()
+	query := d.InsertIgnorePrefix() + ` user_roles (user_id, role_id)
 SELECT u.id, r.id
 FROM users u
 JOIN roles r ON r.name = 'admin'
 WHERE u.role = 'admin'
-  AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id)
-`)
+  AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id) ` + d.InsertIgnoreSuffix()
+	_, err := r.db.ExecContext(ctx, query)
 	return mapSQLiteError(err)
 }
 
@@ -94,7 +82,11 @@ func (r *RBACRepo) UpsertPermissions(ctx context.Context, perms []domain.Permiss
 	if err != nil {
 		return err
 	}
-	defer rollbackTx(tx)
+	defer func() { _ = tx.Rollback() }()
+
+	d := r.db.Dialect()
+	insertPermQuery := d.InsertIgnorePrefix() + ` permissions ("key", module_id, description) VALUES (?, ?, ?) ` + d.InsertIgnoreSuffix()
+	grantAdminQuery := d.InsertIgnorePrefix() + ` role_permissions (role_id, permission_key) SELECT id, ? FROM roles WHERE name = 'admin' ` + d.InsertIgnoreSuffix()
 
 	for _, p := range perms {
 		key := strings.TrimSpace(p.Key)
@@ -105,19 +97,18 @@ func (r *RBACRepo) UpsertPermissions(ctx context.Context, perms []domain.Permiss
 		if modID == "" {
 			modID = "core"
 		}
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO permissions (key, module_id, description)
-VALUES (?, ?, ?)
-ON CONFLICT(key) DO UPDATE SET
-	module_id = CASE WHEN excluded.module_id <> '' THEN excluded.module_id ELSE permissions.module_id END,
-	description = CASE WHEN excluded.description <> '' THEN excluded.description ELSE permissions.description END
-`, key, modID, p.Description); err != nil {
+		if _, err := tx.ExecContext(ctx, insertPermQuery, key, modID, p.Description); err != nil {
 			return mapSQLiteError(err)
 		}
 		if _, err := tx.ExecContext(ctx, `
-INSERT OR IGNORE INTO role_permissions (role_id, permission_key)
-SELECT id, ? FROM roles WHERE name = 'admin'
-`, key); err != nil {
+UPDATE permissions
+SET module_id = CASE WHEN ? <> '' THEN ? ELSE module_id END,
+    description = CASE WHEN ? <> '' THEN ? ELSE description END
+WHERE "key" = ?
+`, modID, modID, p.Description, p.Description, key); err != nil {
+			return mapSQLiteError(err)
+		}
+		if _, err := tx.ExecContext(ctx, grantAdminQuery, key); err != nil {
 			return mapSQLiteError(err)
 		}
 	}
@@ -127,9 +118,9 @@ SELECT id, ? FROM roles WHERE name = 'admin'
 // ListPermissions returns all known RBAC permissions ordered by module and key.
 func (r *RBACRepo) ListPermissions(ctx context.Context) ([]domain.PermissionInfo, error) {
 	rows, err := r.db.QueryContext(ctx, `
-SELECT key, module_id, description
+SELECT "key", module_id, description
 FROM permissions
-ORDER BY module_id ASC, key ASC
+ORDER BY module_id ASC, "key" ASC
 `)
 	if err != nil {
 		return nil, mapSQLiteError(err)
@@ -250,18 +241,14 @@ func (r *RBACRepo) CreateRole(ctx context.Context, name, description string, per
 	if err != nil {
 		return nil, err
 	}
-	defer rollbackTx(tx)
+	defer func() { _ = tx.Rollback() }()
 
-	res, err := tx.ExecContext(ctx, `
+	rid, err := tx.InsertReturningID(ctx, `
 INSERT INTO roles (name, description, is_system, created_at)
 VALUES (?, ?, 0, ?)
-`, name, description, formatTime(now))
+`, name, description, r.db.FormatTime(now))
 	if err != nil {
 		return nil, mapSQLiteError(err)
-	}
-	rid, err := res.LastInsertId()
-	if err != nil {
-		return nil, err
 	}
 
 	uniquePerms := normalizePermSlice(perms)
@@ -291,7 +278,7 @@ func (r *RBACRepo) SetRolePermissions(ctx context.Context, roleName string, perm
 	if err != nil {
 		return err
 	}
-	defer rollbackTx(tx)
+	defer func() { _ = tx.Rollback() }()
 
 	var rid int64
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM roles WHERE LOWER(name) = LOWER(?)`, roleName).Scan(&rid); err != nil {
@@ -445,9 +432,9 @@ func (r *RBACRepo) AssignRole(ctx context.Context, userID int64, roleName string
 		}
 		return mapSQLiteError(err)
 	}
-	_, err := r.db.ExecContext(ctx, `
-INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)
-`, userID, rid)
+	d := r.db.Dialect()
+	query := d.InsertIgnorePrefix() + ` user_roles (user_id, role_id) VALUES (?, ?) ` + d.InsertIgnoreSuffix()
+	_, err := r.db.ExecContext(ctx, query, userID, rid)
 	return mapSQLiteError(err)
 }
 

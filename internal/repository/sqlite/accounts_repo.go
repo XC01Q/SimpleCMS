@@ -11,14 +11,14 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 )
 
-// AccountsRepo implements domain.AccountsRepository backed by SQLite.
+// AccountsRepo implements domain.AccountsRepository backed by SQL.
 type AccountsRepo struct {
-	db *sql.DB
+	db *DB
 }
 
 // NewAccountsRepo constructs an AccountsRepo.
 func NewAccountsRepo(db *DB) *AccountsRepo {
-	return &AccountsRepo{db: db.SQL()}
+	return &AccountsRepo{db: db}
 }
 
 func (r *AccountsRepo) CreateAccount(ctx context.Context, user *domain.User) error {
@@ -39,7 +39,7 @@ func (r *AccountsRepo) CreateAccount(ctx context.Context, user *domain.User) err
 		pubFlag = 1
 	}
 
-	res, err := r.db.ExecContext(ctx, `
+	id, err := r.db.InsertReturningID(ctx, `
 INSERT INTO users (
 	username, display_name, email_enc, email_hash, password_hash, role,
 	avatar_id, bio, lang, theme, status, public_profile, last_seen_at, created_at, updated_at
@@ -47,14 +47,10 @@ INSERT INTO users (
 `,
 		user.Username, user.DisplayName, user.EmailEnc, user.EmailHash, user.PasswordHash, user.Role,
 		user.AvatarID, user.Bio, user.Lang, user.Theme, user.Status, pubFlag,
-		formatNullTime(user.LastSeenAt), formatTime(now), formatTime(now),
+		r.db.FormatNullTime(user.LastSeenAt), r.db.FormatTime(now), r.db.FormatTime(now),
 	)
 	if err != nil {
 		return mapSQLiteError(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
 	}
 	user.ID = id
 	return nil
@@ -165,7 +161,7 @@ func (r *AccountsRepo) UpdateProfile(ctx context.Context, userID int64, displayN
 UPDATE users
 SET display_name = ?, bio = ?, lang = ?, theme = ?, avatar_id = ?, updated_at = ?
 WHERE id = ?
-`, displayName, bio, lang, theme, avatarID, formatTime(time.Now().UTC()), userID)
+`, displayName, bio, lang, theme, avatarID, r.db.FormatTime(time.Now().UTC()), userID)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -182,7 +178,7 @@ func (r *AccountsRepo) UpdatePrivacy(ctx context.Context, userID int64, publicPr
 	}
 	res, err := r.db.ExecContext(ctx, `
 UPDATE users SET public_profile = ?, updated_at = ? WHERE id = ?
-`, flag, formatTime(time.Now().UTC()), userID)
+`, flag, r.db.FormatTime(time.Now().UTC()), userID)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -195,7 +191,7 @@ UPDATE users SET public_profile = ?, updated_at = ? WHERE id = ?
 func (r *AccountsRepo) UpdateStatus(ctx context.Context, userID int64, status string) error {
 	res, err := r.db.ExecContext(ctx, `
 UPDATE users SET status = ?, updated_at = ? WHERE id = ?
-`, status, formatTime(time.Now().UTC()), userID)
+`, status, r.db.FormatTime(time.Now().UTC()), userID)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -208,7 +204,7 @@ UPDATE users SET status = ?, updated_at = ? WHERE id = ?
 func (r *AccountsRepo) UpdatePasswordHash(ctx context.Context, userID int64, passwordHash string) error {
 	res, err := r.db.ExecContext(ctx, `
 UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?
-`, passwordHash, formatTime(time.Now().UTC()), userID)
+`, passwordHash, r.db.FormatTime(time.Now().UTC()), userID)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -221,7 +217,7 @@ UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?
 func (r *AccountsRepo) TouchLastSeenHour(ctx context.Context, userID int64, roundedHour time.Time) error {
 	_, err := r.db.ExecContext(ctx, `
 UPDATE users SET last_seen_at = ? WHERE id = ?
-`, formatTime(roundedHour.UTC().Truncate(time.Hour)), userID)
+`, r.db.FormatTime(roundedHour.UTC().Truncate(time.Hour)), userID)
 	return mapSQLiteError(err)
 }
 
@@ -233,7 +229,7 @@ func (r *AccountsRepo) CreateUserSession(ctx context.Context, s *domain.UserSess
 	_, err := r.db.ExecContext(ctx, `
 INSERT INTO user_sessions (id, user_id, csrf_token, device_label, last_seen_at, expires_at, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)
-`, s.ID, s.UserID, s.CSRFToken, s.DeviceLabel, formatNullTime(s.LastSeenAt), formatTime(s.ExpiresAt), formatTime(s.CreatedAt))
+`, s.ID, s.UserID, s.CSRFToken, s.DeviceLabel, r.db.FormatNullTime(s.LastSeenAt), r.db.FormatTime(s.ExpiresAt), r.db.FormatTime(s.CreatedAt))
 	return mapSQLiteError(err)
 }
 
@@ -265,7 +261,7 @@ FROM user_sessions WHERE id = ?
 func (r *AccountsRepo) TouchUserSessionHour(ctx context.Context, id string, roundedHour time.Time) error {
 	_, err := r.db.ExecContext(ctx, `
 UPDATE user_sessions SET last_seen_at = ? WHERE id = ?
-`, formatTime(roundedHour.UTC().Truncate(time.Hour)), id)
+`, r.db.FormatTime(roundedHour.UTC().Truncate(time.Hour)), id)
 	return mapSQLiteError(err)
 }
 
@@ -273,7 +269,7 @@ func (r *AccountsRepo) ListUserSessions(ctx context.Context, userID int64) ([]do
 	rows, err := r.db.QueryContext(ctx, `
 SELECT id, user_id, csrf_token, device_label, last_seen_at, expires_at, created_at
 FROM user_sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC
-`, userID, formatTime(time.Now().UTC()))
+`, userID, r.db.FormatTime(time.Now().UTC()))
 	if err != nil {
 		return nil, mapSQLiteError(err)
 	}
@@ -322,14 +318,14 @@ func (r *AccountsRepo) DeleteAllUserSessions(ctx context.Context, userID int64) 
 }
 
 func (r *AccountsRepo) DeleteExpiredUserSessionsAndInvites(ctx context.Context) (int64, error) {
-	nowStr := formatTime(time.Now().UTC())
-	res1, err := r.db.ExecContext(ctx, `DELETE FROM user_sessions WHERE expires_at <= ?`, nowStr)
+	nowVal := r.db.FormatTime(time.Now().UTC())
+	res1, err := r.db.ExecContext(ctx, `DELETE FROM user_sessions WHERE expires_at <= ?`, nowVal)
 	if err != nil {
 		return 0, mapSQLiteError(err)
 	}
 	n1, _ := res1.RowsAffected()
 
-	res2, err := r.db.ExecContext(ctx, `DELETE FROM user_invites WHERE used_at IS NULL AND expires_at <= ?`, nowStr)
+	res2, err := r.db.ExecContext(ctx, `DELETE FROM user_invites WHERE used_at IS NULL AND expires_at <= ?`, nowVal)
 	if err != nil {
 		return n1, mapSQLiteError(err)
 	}
@@ -342,16 +338,12 @@ func (r *AccountsRepo) CreateInvite(ctx context.Context, inv *domain.Invite) err
 	if inv.CreatedAt.IsZero() {
 		inv.CreatedAt = now
 	}
-	res, err := r.db.ExecContext(ctx, `
+	id, err := r.db.InsertReturningID(ctx, `
 INSERT INTO user_invites (code_hash, code_prefix, role_name, created_by, expires_at, created_at)
 VALUES (?, ?, ?, ?, ?, ?)
-`, inv.CodeHash, inv.CodePrefix, inv.RoleName, inv.CreatedBy, formatTime(inv.ExpiresAt), formatTime(inv.CreatedAt))
+`, inv.CodeHash, inv.CodePrefix, inv.RoleName, inv.CreatedBy, r.db.FormatTime(inv.ExpiresAt), r.db.FormatTime(inv.CreatedAt))
 	if err != nil {
 		return mapSQLiteError(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
 	}
 	inv.ID = id
 	return nil
@@ -439,7 +431,7 @@ func (r *AccountsRepo) ConsumeInviteByHash(ctx context.Context, codeHash string,
 	if err != nil {
 		return nil, err
 	}
-	defer rollbackTx(tx)
+	defer func() { _ = tx.Rollback() }()
 
 	var inv domain.Invite
 	var expRaw, createdRaw any
@@ -468,7 +460,7 @@ WHERE code_hash = ? AND used_at IS NULL
 	res, err := tx.ExecContext(ctx, `
 UPDATE user_invites SET used_by = ?, used_at = ?
 WHERE id = ? AND used_at IS NULL
-`, usedByUserID, formatTime(now), inv.ID)
+`, usedByUserID, r.db.FormatTime(now), inv.ID)
 	if err != nil {
 		return nil, mapSQLiteError(err)
 	}
@@ -489,19 +481,19 @@ func (r *AccountsRepo) ReplaceRecoveryCodes(ctx context.Context, userID int64, c
 	if err != nil {
 		return err
 	}
-	defer rollbackTx(tx)
+	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM user_recovery_codes WHERE user_id = ?`, userID); err != nil {
 		return mapSQLiteError(err)
 	}
-	nowStr := formatTime(time.Now().UTC())
+	nowVal := r.db.FormatTime(time.Now().UTC())
 	for _, ch := range codeHashes {
 		if ch == "" {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO user_recovery_codes (user_id, code_hash, created_at) VALUES (?, ?, ?)
-`, userID, ch, nowStr); err != nil {
+`, userID, ch, nowVal); err != nil {
 			return mapSQLiteError(err)
 		}
 	}
@@ -509,12 +501,12 @@ INSERT INTO user_recovery_codes (user_id, code_hash, created_at) VALUES (?, ?, ?
 }
 
 func (r *AccountsRepo) ConsumeRecoveryCode(ctx context.Context, userID int64, codeHash string) (bool, error) {
-	nowStr := formatTime(time.Now().UTC())
+	nowVal := r.db.FormatTime(time.Now().UTC())
 	res, err := r.db.ExecContext(ctx, `
 UPDATE user_recovery_codes
 SET used_at = ?
 WHERE user_id = ? AND code_hash = ? AND used_at IS NULL
-`, nowStr, userID, codeHash)
+`, nowVal, userID, codeHash)
 	if err != nil {
 		return false, mapSQLiteError(err)
 	}
@@ -568,12 +560,14 @@ func (r *AccountsRepo) DeleteAccountCascade(ctx context.Context, userID int64, k
 	if err != nil {
 		return err
 	}
-	defer rollbackTx(tx)
+	defer func() { _ = tx.Rollback() }()
 
 	// Anonymize comments if the comments module table is installed.
-	var commentsTable string
-	_ = tx.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type='table' AND name='comments'`).Scan(&commentsTable)
-	if commentsTable == "comments" {
+	hasComments, err := tx.TableExists(ctx, "comments")
+	if err != nil {
+		return mapSQLiteError(err)
+	}
+	if hasComments {
 		if _, err := tx.ExecContext(ctx, `UPDATE comments SET author_id = NULL WHERE author_id = ?`, userID); err != nil {
 			return mapSQLiteError(err)
 		}

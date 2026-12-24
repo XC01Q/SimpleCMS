@@ -11,15 +11,15 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 )
 
-// NotificationsRepo implements domain.NotificationsRepository backed by SQLite.
+// NotificationsRepo implements domain.NotificationsRepository backed by SQL.
 type NotificationsRepo struct {
-	db *sql.DB
+	db *DB
 	mu sync.Mutex
 }
 
 // NewNotificationsRepo constructs a NotificationsRepo.
 func NewNotificationsRepo(db *DB) *NotificationsRepo {
-	return &NotificationsRepo{db: db.SQL()}
+	return &NotificationsRepo{db: db}
 }
 
 func (r *NotificationsRepo) CreateOrAggregate(ctx context.Context, n *domain.Notification, maxPerUser int) (bool, error) {
@@ -30,10 +30,10 @@ func (r *NotificationsRepo) CreateOrAggregate(ctx context.Context, n *domain.Not
 	if err != nil {
 		return false, err
 	}
-	defer rollbackTx(tx)
+	defer func() { _ = tx.Rollback() }()
 
 	now := time.Now().UTC()
-	nowStr := formatTime(now)
+	nowVal := r.db.FormatTime(now)
 	groupKey := strings.TrimSpace(n.GroupKey)
 
 	if groupKey != "" && n.Kind == domain.NotifKindReaction {
@@ -52,7 +52,7 @@ ORDER BY id DESC LIMIT 1
 UPDATE notifications
 SET extra_count = extra_count + 1, updated_at = ?
 WHERE id = ?
-`, nowStr, existingID); uErr != nil {
+`, nowVal, existingID); uErr != nil {
 					return false, mapSQLiteError(uErr)
 				}
 			}
@@ -69,30 +69,57 @@ WHERE id = ?
 
 	n.CreatedAt = now
 	n.UpdatedAt = now
-	res, err := tx.ExecContext(ctx, `
+	id, err := tx.InsertReturningID(ctx, `
 INSERT INTO notifications (
 	user_id, kind, group_key, actor_id, actor_name, extra_count, title, body, target_url, is_read, created_at, updated_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
-`, n.UserID, n.Kind, groupKey, n.ActorID, n.ActorName, n.ExtraCount, n.Title, n.Body, n.TargetURL, nowStr, nowStr)
+`, n.UserID, n.Kind, groupKey, n.ActorID, n.ActorName, n.ExtraCount, n.Title, n.Body, n.TargetURL, nowVal, nowVal)
 	if err != nil {
 		return false, mapSQLiteError(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return false, err
 	}
 	n.ID = id
 
 	// Enforce per-user retention cap, pruning oldest notifications first.
+	// Select overflow IDs explicitly because MySQL forbids referencing the target table
+	// inside DELETE ... WHERE id NOT IN (SELECT ... LIMIT ?).
 	if maxPerUser > 0 {
-		if _, pErr := tx.ExecContext(ctx, `
-DELETE FROM notifications
+		for {
+			rows, pErr := tx.QueryContext(ctx, `
+SELECT id FROM notifications
 WHERE user_id = ?
-  AND id NOT IN (
-    SELECT id FROM notifications WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?
-  )
-`, n.UserID, n.UserID, maxPerUser); pErr != nil {
-			return false, mapSQLiteError(pErr)
+ORDER BY updated_at DESC, id DESC
+LIMIT 500 OFFSET ?
+`, n.UserID, maxPerUser)
+			if pErr != nil {
+				return false, mapSQLiteError(pErr)
+			}
+			var overflow []int64
+			for rows.Next() {
+				var oid int64
+				if scanErr := rows.Scan(&oid); scanErr != nil {
+					_ = rows.Close()
+					return false, scanErr
+				}
+				overflow = append(overflow, oid)
+			}
+			if rErr := rows.Err(); rErr != nil {
+				_ = rows.Close()
+				return false, rErr
+			}
+			_ = rows.Close()
+			if len(overflow) == 0 {
+				break
+			}
+			placeholders := strings.TrimSuffix(strings.Repeat("?,", len(overflow)), ",")
+			args := make([]any, 0, len(overflow)+1)
+			args = append(args, n.UserID)
+			for _, oid := range overflow {
+				args = append(args, oid)
+			}
+			// #nosec G202 -- placeholders contains only generated "?" tokens
+			if _, dErr := tx.ExecContext(ctx, `DELETE FROM notifications WHERE user_id = ? AND id IN (`+placeholders+`)`, args...); dErr != nil {
+				return false, mapSQLiteError(dErr)
+			}
 		}
 	}
 
@@ -209,18 +236,14 @@ func (r *NotificationsRepo) SavePrefs(ctx context.Context, p domain.Notification
 		}
 		return 0
 	}
-	_, err := r.db.ExecContext(ctx, `
+	upsert := r.db.Dialect().UpsertClause(
+		[]string{"user_id"},
+		[]string{"in_app_enabled", "email_enabled", "notify_replies", "notify_moderation", "notify_new_posts", "notify_reactions", "updated_at"},
+	)
+	query := `
 INSERT INTO notification_prefs (
 	user_id, in_app_enabled, email_enabled, notify_replies, notify_moderation, notify_new_posts, notify_reactions, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(user_id) DO UPDATE SET
-	in_app_enabled = excluded.in_app_enabled,
-	email_enabled = excluded.email_enabled,
-	notify_replies = excluded.notify_replies,
-	notify_moderation = excluded.notify_moderation,
-	notify_new_posts = excluded.notify_new_posts,
-	notify_reactions = excluded.notify_reactions,
-	updated_at = excluded.updated_at
-`, p.UserID, b2i(p.InAppEnabled), b2i(p.EmailEnabled), b2i(p.NotifyReplies), b2i(p.NotifyModeration), b2i(p.NotifyNewPosts), b2i(p.NotifyReactions), formatTime(time.Now().UTC()))
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ` + upsert
+	_, err := r.db.ExecContext(ctx, query, p.UserID, b2i(p.InAppEnabled), b2i(p.EmailEnabled), b2i(p.NotifyReplies), b2i(p.NotifyModeration), b2i(p.NotifyNewPosts), b2i(p.NotifyReactions), r.db.FormatTime(time.Now().UTC()))
 	return mapSQLiteError(err)
 }

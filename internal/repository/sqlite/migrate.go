@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/simplecms/simplecms/internal/database"
 )
@@ -53,14 +54,28 @@ func (d *DB) MigrateModule(ctx context.Context, moduleID string, fsys fs.FS) err
 		return err
 	}
 
+	dialect := d.Dialect()
+	engine := d.Engine()
+	isSQLite := engine == database.EngineSQLite
+
+	if engine == database.EngineMySQL {
+		release, err := d.acquireMySQLMigrationLock(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
+		applied, err = d.appliedVersions(ctx, moduleID)
+		if err != nil {
+			return err
+		}
+	}
+
 	appliedAny := false
 	defer func() {
 		if appliedAny {
 			d.BumpSchemaEpoch()
 		}
 	}()
-	dialect := d.Dialect()
-	isSQLite := d.Engine() == database.EngineSQLite
 
 	for _, m := range migrations {
 		if applied[m.version] {
@@ -70,6 +85,23 @@ func (d *DB) MigrateModule(ctx context.Context, moduleID string, fsys fs.FS) err
 		tx, err := d.sql.BeginTx(ctx, nil)
 		if err != nil {
 			return fmt.Errorf("begin %s migration %d (%s): %w", moduleID, m.version, m.name, err)
+		}
+
+		if engine == database.EnginePostgres {
+			if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext('simplecms_migrations'))"); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("acquire postgres migration lock: %w", err)
+			}
+			var exists int
+			checkSQL := dialect.Rebind("SELECT COUNT(*) FROM schema_migrations WHERE module = ? AND version = ?")
+			if err := tx.QueryRowContext(ctx, checkSQL, moduleID, m.version).Scan(&exists); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("check %s migration %d (%s): %w", moduleID, m.version, m.name, err)
+			}
+			if exists > 0 {
+				_ = tx.Commit()
+				continue
+			}
 		}
 
 		if isSQLite {
@@ -87,7 +119,7 @@ func (d *DB) MigrateModule(ctx context.Context, moduleID string, fsys fs.FS) err
 			}
 		}
 
-		insertSQL := dialect.Rebind("INSERT INTO schema_migrations (module, version, name) VALUES (?, ?, ?)")
+		insertSQL := buildMigrationInsertSQL(dialect)
 		if _, err := tx.ExecContext(ctx, insertSQL, moduleID, m.version, m.name); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("record %s migration %d (%s): %w", moduleID, m.version, m.name, err)
@@ -100,6 +132,39 @@ func (d *DB) MigrateModule(ctx context.Context, moduleID string, fsys fs.FS) err
 	}
 
 	return nil
+}
+
+func buildMigrationInsertSQL(dialect database.Dialect) string {
+	switch dialect.Engine() {
+	case database.EnginePostgres:
+		return dialect.Rebind("INSERT INTO schema_migrations (module, version, name) VALUES (?, ?, ?) ON CONFLICT (module, version) DO NOTHING")
+	case database.EngineMySQL:
+		return dialect.InsertIgnorePrefix() + " schema_migrations (module, version, name) VALUES (?, ?, ?)"
+	default:
+		return "INSERT INTO schema_migrations (module, version, name) VALUES (?, ?, ?)"
+	}
+}
+
+func (d *DB) acquireMySQLMigrationLock(ctx context.Context) (func(), error) {
+	conn, err := d.sql.Conn(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("acquire mysql migration connection: %w", err)
+	}
+	var gotLock int
+	if err := conn.QueryRowContext(ctx, "SELECT GET_LOCK('simplecms_migrations', 30)").Scan(&gotLock); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("acquire mysql migration lock: %w", err)
+	}
+	if gotLock != 1 {
+		_ = conn.Close()
+		return nil, fmt.Errorf("timed out waiting for mysql migration lock")
+	}
+	return func() {
+		releaseCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = conn.ExecContext(releaseCtx, "SELECT RELEASE_LOCK('simplecms_migrations')")
+		_ = conn.Close()
+	}, nil
 }
 
 // RollbackModule executes descending *.down.sql scripts for moduleID down to targetVersion.
@@ -236,29 +301,16 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 }
 
 func (d *DB) tableHasColumn(ctx context.Context, tableName, colName string) (bool, error) {
-	rows, err := d.sql.QueryContext(ctx, fmt.Sprintf("PRAGMA table_info(%s);", tableName))
+	cols, err := d.TableColumns(ctx, tableName)
 	if err != nil {
-		return false, fmt.Errorf("pragma table_info(%s): %w", tableName, err)
+		return false, err
 	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var (
-			cid     int
-			name    string
-			colType string
-			notNull int
-			dfltVal any
-			pk      int
-		)
-		if err := rows.Scan(&cid, &name, &colType, &notNull, &dfltVal, &pk); err != nil {
-			return false, fmt.Errorf("scan table_info: %w", err)
-		}
+	for _, name := range cols {
 		if strings.EqualFold(name, colName) {
 			return true, nil
 		}
 	}
-	return false, rows.Err()
+	return false, nil
 }
 
 func (d *DB) appliedVersions(ctx context.Context, moduleID string) (map[int]bool, error) {

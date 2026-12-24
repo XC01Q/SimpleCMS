@@ -4,16 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/domain"
 )
 
-// UserRepo implements domain.UserRepository backed by SQLite.
+// UserRepo implements domain.UserRepository backed by a dialect-aware *DB.
 type UserRepo struct {
-	db        *sql.DB
-	owner     *DB
+	db        *DB
 	mu        sync.RWMutex
 	epoch     int64
 	hasStatus bool
@@ -22,13 +22,13 @@ type UserRepo struct {
 
 // NewUserRepo returns a new UserRepo.
 func NewUserRepo(db *DB) *UserRepo {
-	return &UserRepo{db: db.SQL(), owner: db, epoch: -1}
+	return &UserRepo{db: db, epoch: -1}
 }
 
 func (r *UserRepo) hasStatusCol(ctx context.Context) bool {
 	curEpoch := int64(0)
-	if r.owner != nil {
-		curEpoch = r.owner.SchemaEpoch()
+	if r.db != nil {
+		curEpoch = r.db.SchemaEpoch()
 	}
 	r.mu.RLock()
 	if r.checked && r.epoch == curEpoch {
@@ -38,26 +38,17 @@ func (r *UserRepo) hasStatusCol(ctx context.Context) bool {
 	}
 	r.mu.RUnlock()
 
-	rows, err := r.db.QueryContext(ctx, "PRAGMA table_info(users)")
+	colNames, err := r.db.TableColumns(ctx, "users")
 	if err != nil {
 		return false
 	}
-	defer rows.Close()
 
 	found := false
-	for rows.Next() {
-		var cid, notnull, pk int
-		var name, ctype string
-		var dflt sql.NullString
-		if scanErr := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); scanErr != nil {
-			return false
-		}
+	for _, name := range colNames {
 		if name == "status" {
 			found = true
+			break
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return false
 	}
 	r.mu.Lock()
 	if curEpoch >= r.epoch {
@@ -77,16 +68,12 @@ func (r *UserRepo) Create(ctx context.Context, user *domain.User) error {
 	user.CreatedAt = now
 	user.UpdatedAt = now
 
-	res, err := r.db.ExecContext(ctx, `
+	id, err := r.db.InsertReturningID(ctx, `
 INSERT INTO users (username, password_hash, role, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?)
-`, user.Username, user.PasswordHash, user.Role, formatTime(now), formatTime(now))
+`, user.Username, user.PasswordHash, user.Role, r.db.FormatTime(now), r.db.FormatTime(now))
 	if err != nil {
-		return mapSQLiteError(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
+		return mapDBError(err)
 	}
 	user.ID = id
 	return nil
@@ -126,7 +113,7 @@ func (r *UserRepo) scanUserWithStatus(row *sql.Row) (*domain.User, error) {
 		return nil, domain.ErrNotFound
 	}
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	if u.Status == "" {
 		u.Status = domain.UserStatusActive
@@ -148,7 +135,7 @@ func (r *UserRepo) scanUser(row *sql.Row) (*domain.User, error) {
 		return nil, domain.ErrNotFound
 	}
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	u.Status = domain.UserStatusActive
 	if u.CreatedAt, err = parseTime(createdRaw); err != nil {
@@ -163,9 +150,9 @@ func (r *UserRepo) scanUser(row *sql.Row) (*domain.User, error) {
 func (r *UserRepo) UpdatePassword(ctx context.Context, id int64, passwordHash string) error {
 	res, err := r.db.ExecContext(ctx, `
 UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?
-`, passwordHash, formatTime(time.Now().UTC()), id)
+`, passwordHash, r.db.FormatTime(time.Now().UTC()), id)
 	if err != nil {
-		return mapSQLiteError(err)
+		return mapDBError(err)
 	}
 	affected, err := res.RowsAffected()
 	if err != nil {
@@ -180,19 +167,19 @@ UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?
 func (r *UserRepo) Count(ctx context.Context) (int64, error) {
 	var count int64
 	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&count); err != nil {
-		return 0, mapSQLiteError(err)
+		return 0, mapDBError(err)
 	}
 	return count, nil
 }
 
-// SessionRepo implements domain.SessionRepository backed by SQLite.
+// SessionRepo implements domain.SessionRepository backed by a dialect-aware *DB.
 type SessionRepo struct {
-	db *sql.DB
+	db *DB
 }
 
 // NewSessionRepo returns a new SessionRepo.
 func NewSessionRepo(db *DB) *SessionRepo {
-	return &SessionRepo{db: db.SQL()}
+	return &SessionRepo{db: db}
 }
 
 func (r *SessionRepo) Create(ctx context.Context, s *domain.Session) error {
@@ -203,8 +190,8 @@ func (r *SessionRepo) Create(ctx context.Context, s *domain.Session) error {
 	_, err := r.db.ExecContext(ctx, `
 INSERT INTO sessions (id, user_id, csrf_token, expires_at, created_at)
 VALUES (?, ?, ?, ?, ?)
-`, s.ID, s.UserID, s.CSRFToken, formatTime(s.ExpiresAt), formatTime(s.CreatedAt))
-	return mapSQLiteError(err)
+`, s.ID, s.UserID, s.CSRFToken, r.db.FormatTime(s.ExpiresAt), r.db.FormatTime(s.CreatedAt))
+	return mapDBError(err)
 }
 
 func (r *SessionRepo) Get(ctx context.Context, id string) (*domain.Session, error) {
@@ -218,7 +205,7 @@ FROM sessions WHERE id = ?
 		return nil, domain.ErrNotFound
 	}
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	if s.ExpiresAt, err = parseTime(expRaw); err != nil {
 		return nil, err
@@ -231,18 +218,45 @@ FROM sessions WHERE id = ?
 
 func (r *SessionRepo) Delete(ctx context.Context, id string) error {
 	_, err := r.db.ExecContext(ctx, "DELETE FROM sessions WHERE id = ?", id)
-	return mapSQLiteError(err)
+	return mapDBError(err)
 }
 
 func (r *SessionRepo) DeleteByUserID(ctx context.Context, userID int64) error {
 	_, err := r.db.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", userID)
-	return mapSQLiteError(err)
+	return mapDBError(err)
+}
+
+// DeleteByUserIDExcept revokes all sessions for userID except keepSessionID.
+func (r *SessionRepo) DeleteByUserIDExcept(ctx context.Context, userID int64, keepSessionID string) error {
+	if strings.TrimSpace(keepSessionID) == "" {
+		return r.DeleteByUserID(ctx, userID)
+	}
+	_, err := r.db.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND id <> ?", userID, keepSessionID)
+	return mapDBError(err)
 }
 
 func (r *SessionRepo) DeleteExpired(ctx context.Context) (int64, error) {
-	res, err := r.db.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at <= ?", formatTime(time.Now().UTC()))
+	res, err := r.db.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at <= ?", r.db.FormatTime(time.Now().UTC()))
 	if err != nil {
-		return 0, mapSQLiteError(err)
+		return 0, mapDBError(err)
 	}
 	return res.RowsAffected()
+}
+
+// CountActive returns the number of sessions expiring strictly after now.
+func (r *SessionRepo) CountActive(ctx context.Context, now time.Time) (int64, error) {
+	var count int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions WHERE expires_at > ?", r.db.FormatTime(now)).Scan(&count); err != nil {
+		return 0, mapDBError(err)
+	}
+	return count, nil
+}
+
+// CountActiveByUser returns the number of sessions for userID expiring strictly after now.
+func (r *SessionRepo) CountActiveByUser(ctx context.Context, userID int64, now time.Time) (int64, error) {
+	var count int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions WHERE user_id = ? AND expires_at > ?", userID, r.db.FormatTime(now)).Scan(&count); err != nil {
+		return 0, mapDBError(err)
+	}
+	return count, nil
 }

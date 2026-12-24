@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/database"
@@ -15,15 +16,15 @@ var (
 	_ domain.BackupRecordRepository = (*BackupRecordRepo)(nil)
 )
 
-// SecurityAuthRepo implements domain.SecurityAuthRepository backed by SQLite.
+// SecurityAuthRepo implements domain.SecurityAuthRepository backed by SQL.
 type SecurityAuthRepo struct {
-	db      *sql.DB
+	db      *DB
 	dialect database.Dialect
 }
 
 // NewSecurityAuthRepo constructs a SecurityAuthRepo.
 func NewSecurityAuthRepo(db *DB) *SecurityAuthRepo {
-	return &SecurityAuthRepo{db: db.SQL(), dialect: db.Dialect()}
+	return &SecurityAuthRepo{db: db, dialect: db.Dialect()}
 }
 
 func (r *SecurityAuthRepo) GetTOTP(ctx context.Context, userID int64) (*domain.UserTOTP, error) {
@@ -64,16 +65,14 @@ func (r *SecurityAuthRepo) UpsertTOTP(ctx context.Context, totp *domain.UserTOTP
 	if totp.Enabled {
 		enabledInt = 1
 	}
-	_, err := r.db.ExecContext(ctx, `
+	upsert := r.db.Dialect().UpsertClause(
+		[]string{"user_id"},
+		[]string{"secret_enc", "enabled", "verified_at", "last_used_step", "updated_at"},
+	)
+	query := `
 INSERT INTO user_totp (user_id, secret_enc, enabled, verified_at, last_used_step, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(user_id) DO UPDATE SET
-	secret_enc = excluded.secret_enc,
-	enabled = excluded.enabled,
-	verified_at = excluded.verified_at,
-	last_used_step = excluded.last_used_step,
-	updated_at = excluded.updated_at
-`, totp.UserID, totp.SecretEnc, enabledInt, formatNullTime(totp.VerifiedAt), totp.LastUsedStep, formatTime(totp.CreatedAt), formatTime(totp.UpdatedAt))
+VALUES (?, ?, ?, ?, ?, ?, ?) ` + upsert
+	_, err := r.db.ExecContext(ctx, query, totp.UserID, totp.SecretEnc, enabledInt, r.db.FormatNullTime(totp.VerifiedAt), totp.LastUsedStep, r.db.FormatTime(totp.CreatedAt), r.db.FormatTime(totp.UpdatedAt))
 	return mapSQLiteError(err)
 }
 
@@ -87,7 +86,7 @@ func (r *SecurityAuthRepo) UpdateTOTPLastUsedStep(ctx context.Context, userID in
 UPDATE user_totp
 SET last_used_step = ?, updated_at = ?
 WHERE user_id = ? AND last_used_step < ?
-`, step, formatTime(time.Now().UTC()), userID, step)
+`, step, r.db.FormatTime(time.Now().UTC()), userID, step)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -114,12 +113,12 @@ func (r *SecurityAuthRepo) ReplaceRecoveryCodes(ctx context.Context, userID int6
 	if err != nil {
 		return err
 	}
-	defer rollbackTx(tx)
+	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM user_recovery_codes WHERE user_id = ?`, userID); err != nil {
 		return mapSQLiteError(err)
 	}
-	nowStr := formatTime(time.Now().UTC())
+	nowVal := r.db.FormatTime(time.Now().UTC())
 	for _, h := range codeHashes {
 		if h == "" {
 			continue
@@ -127,7 +126,7 @@ func (r *SecurityAuthRepo) ReplaceRecoveryCodes(ctx context.Context, userID int6
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO user_recovery_codes (user_id, code_hash, used_at, created_at)
 VALUES (?, ?, NULL, ?)
-`, userID, h, nowStr); err != nil {
+`, userID, h, nowVal); err != nil {
 			return mapSQLiteError(err)
 		}
 	}
@@ -170,6 +169,46 @@ func (r *SecurityAuthRepo) MarkRecoveryCodeUsed(ctx context.Context, userID int6
 	if codeHash == "" {
 		return false, nil
 	}
+	nowVal := r.db.FormatTime(time.Now().UTC())
+	if r.db.Engine() == database.EngineMySQL {
+		// MySQL forbids referencing the target table in a subquery of UPDATE (ERROR 1093).
+		tx, err := r.db.BeginTx(ctx, nil)
+		if err != nil {
+			return false, err
+		}
+		defer func() { _ = tx.Rollback() }()
+
+		var id int64
+		qErr := tx.QueryRowContext(ctx, `
+SELECT id FROM user_recovery_codes
+WHERE user_id = ? AND code_hash = ? AND used_at IS NULL
+ORDER BY id ASC
+LIMIT 1
+FOR UPDATE
+`, userID, codeHash).Scan(&id)
+		if errors.Is(qErr, sql.ErrNoRows) {
+			return false, nil
+		}
+		if qErr != nil {
+			return false, mapSQLiteError(qErr)
+		}
+		res, err := tx.ExecContext(ctx, `
+UPDATE user_recovery_codes
+SET used_at = ?
+WHERE id = ? AND used_at IS NULL
+`, nowVal, id)
+		if err != nil {
+			return false, mapSQLiteError(err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return false, err
+		}
+		if err := tx.Commit(); err != nil {
+			return false, err
+		}
+		return n == 1, nil
+	}
 	res, err := r.db.ExecContext(ctx, `
 UPDATE user_recovery_codes
 SET used_at = ?
@@ -179,7 +218,7 @@ WHERE id = (
 	ORDER BY id ASC
 	LIMIT 1
 ) AND used_at IS NULL
-`, formatTime(time.Now().UTC()), userID, codeHash)
+`, nowVal, userID, codeHash)
 	if err != nil {
 		return false, mapSQLiteError(err)
 	}
@@ -208,7 +247,7 @@ func (r *SecurityAuthRepo) CreateAuthChallenge(ctx context.Context, ch *domain.A
 	_, err := r.db.ExecContext(ctx, `
 INSERT INTO auth_challenges (id, user_id, flow, provider, expires_at, attempts, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)
-`, ch.ID, ch.UserID, ch.Flow, ch.Provider, formatTime(ch.ExpiresAt), ch.Attempts, formatTime(ch.CreatedAt))
+`, ch.ID, ch.UserID, ch.Flow, ch.Provider, r.db.FormatTime(ch.ExpiresAt), ch.Attempts, r.db.FormatTime(ch.CreatedAt))
 	return mapSQLiteError(err)
 }
 
@@ -252,17 +291,180 @@ UPDATE auth_challenges SET attempts = attempts + 1 WHERE id = ?
 	return nil
 }
 
+// ReserveAuthChallengeAttempt atomically reserves one attempt against an active auth challenge.
+// Returns the updated challenge on success, domain.ErrNotFound if missing or expired (deleting expired rows),
+// or domain.ErrConflict if the challenge has reached maxAttempts (locked).
+func (r *SecurityAuthRepo) ReserveAuthChallengeAttempt(ctx context.Context, id string, maxAttempts int, now time.Time) (*domain.AuthChallenge, error) {
+	if id == "" {
+		return nil, domain.ErrNotFound
+	}
+	now = now.UTC()
+	if r.db.Engine() == database.EngineSQLite {
+		return r.reserveAuthChallengeAttemptSQLite(ctx, id, maxAttempts, now)
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, `
+UPDATE auth_challenges
+SET attempts = attempts + 1
+WHERE id = ? AND attempts < ? AND expires_at > ?
+`, id, maxAttempts, r.db.FormatTime(now))
+	if err != nil {
+		return nil, mapSQLiteError(err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if n == 1 {
+		ch, err := scanAuthChallengeRow(tx.QueryRowContext(ctx, `
+SELECT id, user_id, flow, provider, expires_at, attempts, created_at
+FROM auth_challenges
+WHERE id = ?
+`, id))
+		if err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		return ch, nil
+	}
+
+	// Row was not incremented: inspect with FOR UPDATE for a current read across Postgres and MySQL InnoDB.
+	ch, err := scanAuthChallengeRow(tx.QueryRowContext(ctx, `
+SELECT id, user_id, flow, provider, expires_at, attempts, created_at
+FROM auth_challenges
+WHERE id = ?
+FOR UPDATE
+`, id))
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !now.Before(ch.ExpiresAt) {
+		if _, delErr := tx.ExecContext(ctx, `DELETE FROM auth_challenges WHERE id = ?`, id); delErr != nil {
+			return nil, mapSQLiteError(delErr)
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		return nil, domain.ErrNotFound
+	}
+	return nil, domain.ErrConflict
+}
+
+func (r *SecurityAuthRepo) reserveAuthChallengeAttemptSQLite(ctx context.Context, id string, maxAttempts int, now time.Time) (*domain.AuthChallenge, error) {
+	conn, err := r.db.SQL().Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = conn.Close() }()
+
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return nil, mapSQLiteError(err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.WithoutCancel(ctx), `ROLLBACK`)
+		}
+	}()
+
+	res, err := conn.ExecContext(ctx, `
+UPDATE auth_challenges
+SET attempts = attempts + 1
+WHERE id = ? AND attempts < ? AND expires_at > ?
+`, id, maxAttempts, r.db.FormatTime(now))
+	if err != nil {
+		return nil, mapSQLiteError(err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if n == 1 {
+		ch, err := scanAuthChallengeRow(conn.QueryRowContext(ctx, `
+SELECT id, user_id, flow, provider, expires_at, attempts, created_at
+FROM auth_challenges
+WHERE id = ?
+`, id))
+		if err != nil {
+			return nil, err
+		}
+		if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+			return nil, mapSQLiteError(err)
+		}
+		committed = true
+		return ch, nil
+	}
+
+	ch, err := scanAuthChallengeRow(conn.QueryRowContext(ctx, `
+SELECT id, user_id, flow, provider, expires_at, attempts, created_at
+FROM auth_challenges
+WHERE id = ?
+`, id))
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !now.Before(ch.ExpiresAt) {
+		if _, delErr := conn.ExecContext(ctx, `DELETE FROM auth_challenges WHERE id = ?`, id); delErr != nil {
+			return nil, mapSQLiteError(delErr)
+		}
+		if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+			return nil, mapSQLiteError(err)
+		}
+		committed = true
+		return nil, domain.ErrNotFound
+	}
+	return nil, domain.ErrConflict
+}
+
+func scanAuthChallengeRow(row *sql.Row) (*domain.AuthChallenge, error) {
+	var ch domain.AuthChallenge
+	var expRaw, createdRaw any
+	err := row.Scan(&ch.ID, &ch.UserID, &ch.Flow, &ch.Provider, &expRaw, &ch.Attempts, &createdRaw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, mapSQLiteError(err)
+	}
+	if ch.ExpiresAt, err = parseTime(expRaw); err != nil {
+		return nil, err
+	}
+	if ch.CreatedAt, err = parseTime(createdRaw); err != nil {
+		return nil, err
+	}
+	return &ch, nil
+}
+
 func (r *SecurityAuthRepo) DeleteAuthChallenge(ctx context.Context, id string) error {
 	_, err := r.db.ExecContext(ctx, `DELETE FROM auth_challenges WHERE id = ?`, id)
 	return mapSQLiteError(err)
 }
 
 func (r *SecurityAuthRepo) DeleteExpiredAuthChallenges(ctx context.Context, now time.Time) (int64, error) {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM auth_challenges WHERE expires_at <= ?`, formatTime(now))
+	res, err := r.db.ExecContext(ctx, `DELETE FROM auth_challenges WHERE expires_at <= ?`, r.db.FormatTime(now))
 	if err != nil {
 		return 0, mapSQLiteError(err)
 	}
 	return res.RowsAffected()
+}
+
+// PruneExpiredAuthChallenges removes auth challenges whose expiration timestamp is at or before now.
+func (r *SecurityAuthRepo) PruneExpiredAuthChallenges(ctx context.Context, now time.Time) (int64, error) {
+	return r.DeleteExpiredAuthChallenges(ctx, now)
 }
 
 func (r *SecurityAuthRepo) ListOAuthProviders(ctx context.Context) ([]domain.OAuthProviderConfig, error) {
@@ -321,18 +523,14 @@ func (r *SecurityAuthRepo) UpsertOAuthProvider(ctx context.Context, p *domain.OA
 	if p.Enabled {
 		enabledInt = 1
 	}
-	_, err := r.db.ExecContext(ctx, `
+	upsert := r.db.Dialect().UpsertClause(
+		[]string{"id"},
+		[]string{"display_name", "enabled", "client_id", "client_secret_enc", "issuer_url", "scopes", "updated_at"},
+	)
+	query := `
 INSERT INTO oauth_providers (id, display_name, enabled, client_id, client_secret_enc, issuer_url, scopes, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(id) DO UPDATE SET
-	display_name = excluded.display_name,
-	enabled = excluded.enabled,
-	client_id = excluded.client_id,
-	client_secret_enc = excluded.client_secret_enc,
-	issuer_url = excluded.issuer_url,
-	scopes = excluded.scopes,
-	updated_at = excluded.updated_at
-`, p.ID, p.DisplayName, enabledInt, p.ClientID, p.ClientSecretEnc, p.IssuerURL, p.Scopes, formatTime(p.UpdatedAt))
+VALUES (?, ?, ?, ?, ?, ?, ?, ?) ` + upsert
+	_, err := r.db.ExecContext(ctx, query, p.ID, p.DisplayName, enabledInt, p.ClientID, p.ClientSecretEnc, p.IssuerURL, p.Scopes, r.db.FormatTime(p.UpdatedAt))
 	return mapSQLiteError(err)
 }
 
@@ -410,16 +608,12 @@ func (r *SecurityAuthRepo) CreateUserIdentity(ctx context.Context, ident *domain
 	if ident.EmailVerified {
 		verifiedInt = 1
 	}
-	res, err := r.db.ExecContext(ctx, `
+	id, err := r.db.InsertReturningID(ctx, `
 INSERT INTO user_identities (user_id, provider, subject, email, email_verified, created_at)
 VALUES (?, ?, ?, ?, ?, ?)
-`, ident.UserID, ident.Provider, ident.Subject, ident.Email, verifiedInt, formatTime(ident.CreatedAt))
+`, ident.UserID, ident.Provider, ident.Subject, ident.Email, verifiedInt, r.db.FormatTime(ident.CreatedAt))
 	if err != nil {
 		return mapSQLiteError(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
 	}
 	ident.ID = id
 	return nil
@@ -432,13 +626,96 @@ DELETE FROM user_identities WHERE id = ? AND user_id = ?
 	if err != nil {
 		return mapSQLiteError(err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
+	if n, _ := res.RowsAffected(); n == 0 {
 		return domain.ErrNotFound
 	}
+	return nil
+}
+
+// DeleteUserIdentityIfNotLast atomically checks the user's password presence and linked-identity
+// count inside a database transaction before removing an external identity, preventing multi-node
+// TOCTOU races that could permanently lock out a passwordless account.
+// Returns domain.ErrConflict if deleting would leave the user with zero usable login methods.
+func (r *SecurityAuthRepo) DeleteUserIdentityIfNotLast(ctx context.Context, id, userID int64, allowLastIfPassword bool) error {
+	if r.db.Engine() == database.EngineSQLite {
+		return r.deleteUserIdentityIfNotLastSQLite(ctx, id, userID, allowLastIfPassword)
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return mapSQLiteError(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var passwordHash string
+	err = tx.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = ? FOR UPDATE`, userID).Scan(&passwordHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrNotFound
+	}
+	if err != nil {
+		return mapSQLiteError(err)
+	}
+	effectiveHasPassword := allowLastIfPassword && strings.TrimSpace(passwordHash) != ""
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_identities WHERE user_id = ?`, userID).Scan(&count); err != nil {
+		return mapSQLiteError(err)
+	}
+	if !effectiveHasPassword && count <= 1 {
+		return domain.ErrConflict
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM user_identities WHERE id = ? AND user_id = ?`, id, userID)
+	if err != nil {
+		return mapSQLiteError(err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return domain.ErrNotFound
+	}
+	return mapSQLiteError(tx.Commit())
+}
+
+func (r *SecurityAuthRepo) deleteUserIdentityIfNotLastSQLite(ctx context.Context, id, userID int64, allowLastIfPassword bool) error {
+	conn, err := r.db.SQL().Conn(ctx)
+	if err != nil {
+		return mapSQLiteError(err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return mapSQLiteError(err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
+		}
+	}()
+
+	var passwordHash string
+	err = conn.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = ?`, userID).Scan(&passwordHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrNotFound
+	}
+	if err != nil {
+		return mapSQLiteError(err)
+	}
+	effectiveHasPassword := allowLastIfPassword && strings.TrimSpace(passwordHash) != ""
+	var count int
+	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_identities WHERE user_id = ?`, userID).Scan(&count); err != nil {
+		return mapSQLiteError(err)
+	}
+	if !effectiveHasPassword && count <= 1 {
+		return domain.ErrConflict
+	}
+	res, err := conn.ExecContext(ctx, `DELETE FROM user_identities WHERE id = ? AND user_id = ?`, id, userID)
+	if err != nil {
+		return mapSQLiteError(err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return domain.ErrNotFound
+	}
+	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+		return mapSQLiteError(err)
+	}
+	committed = true
 	return nil
 }
 
@@ -456,7 +733,7 @@ func (r *SecurityAuthRepo) CreateOAuthState(ctx context.Context, st *domain.OAut
 	_, err := r.db.ExecContext(ctx, `
 INSERT INTO oauth_states (state, provider, purpose, user_id, code_verifier, nonce, return_to, expires_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-`, st.State, st.Provider, st.Purpose, st.UserID, st.CodeVerifier, st.Nonce, st.ReturnTo, formatTime(st.ExpiresAt))
+`, st.State, st.Provider, st.Purpose, st.UserID, st.CodeVerifier, st.Nonce, st.ReturnTo, r.db.FormatTime(st.ExpiresAt))
 	return mapSQLiteError(err)
 }
 
@@ -466,10 +743,7 @@ func (r *SecurityAuthRepo) ConsumeOAuthState(ctx context.Context, state string, 
 	if state == "" {
 		return nil, domain.ErrNotFound
 	}
-	dialect := r.dialect
-	if dialect == nil {
-		dialect = database.DialectFor(database.EngineSQLite)
-	}
+	dialect := r.db.Dialect()
 	if dialect.Engine() == database.EngineSQLite {
 		return r.consumeOAuthStateSQLite(ctx, state, now)
 	}
@@ -478,17 +752,16 @@ func (r *SecurityAuthRepo) ConsumeOAuthState(ctx context.Context, state string, 
 	if err != nil {
 		return nil, err
 	}
-	defer rollbackTx(tx)
+	defer func() { _ = tx.Rollback() }()
 
-	selectQuery := dialect.Rebind(`
+	var st domain.OAuthState
+	var expRaw any
+	err = tx.QueryRowContext(ctx, `
 SELECT state, provider, purpose, user_id, code_verifier, nonce, return_to, expires_at
 FROM oauth_states
 WHERE state = ?
 FOR UPDATE
-`)
-	var st domain.OAuthState
-	var expRaw any
-	err = tx.QueryRowContext(ctx, selectQuery, state).Scan(
+`, state).Scan(
 		&st.State, &st.Provider, &st.Purpose, &st.UserID, &st.CodeVerifier, &st.Nonce, &st.ReturnTo, &expRaw,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -501,8 +774,7 @@ FOR UPDATE
 		return nil, err
 	}
 
-	deleteQuery := dialect.Rebind(`DELETE FROM oauth_states WHERE state = ?`)
-	res, err := tx.ExecContext(ctx, deleteQuery, state)
+	res, err := tx.ExecContext(ctx, `DELETE FROM oauth_states WHERE state = ?`, state)
 	if err != nil {
 		return nil, mapSQLiteError(err)
 	}
@@ -523,7 +795,7 @@ FOR UPDATE
 }
 
 func (r *SecurityAuthRepo) consumeOAuthStateSQLite(ctx context.Context, state string, now time.Time) (*domain.OAuthState, error) {
-	conn, err := r.db.Conn(ctx)
+	conn, err := r.db.SQL().Conn(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -581,21 +853,21 @@ WHERE state = ?
 }
 
 func (r *SecurityAuthRepo) DeleteExpiredOAuthStates(ctx context.Context, now time.Time) (int64, error) {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM oauth_states WHERE expires_at <= ?`, formatTime(now))
+	res, err := r.db.ExecContext(ctx, `DELETE FROM oauth_states WHERE expires_at <= ?`, r.db.FormatTime(now))
 	if err != nil {
 		return 0, mapSQLiteError(err)
 	}
 	return res.RowsAffected()
 }
 
-// BackupRecordRepo implements domain.BackupRecordRepository backed by SQLite.
+// BackupRecordRepo implements domain.BackupRecordRepository backed by SQL.
 type BackupRecordRepo struct {
-	db *sql.DB
+	db *DB
 }
 
 // NewBackupRecordRepo constructs a BackupRecordRepo.
 func NewBackupRecordRepo(db *DB) *BackupRecordRepo {
-	return &BackupRecordRepo{db: db.SQL()}
+	return &BackupRecordRepo{db: db}
 }
 
 func (r *BackupRecordRepo) Create(ctx context.Context, rec *domain.BackupRecord) error {
@@ -605,7 +877,7 @@ func (r *BackupRecordRepo) Create(ctx context.Context, rec *domain.BackupRecord)
 	_, err := r.db.ExecContext(ctx, `
 INSERT INTO backup_records (id, filename, engine, size_bytes, sha256, status, error_msg, included_summary, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-`, rec.ID, rec.Filename, rec.Engine, rec.SizeBytes, rec.SHA256, rec.Status, rec.ErrorMsg, rec.IncludedSummary, formatTime(rec.CreatedAt))
+`, rec.ID, rec.Filename, rec.Engine, rec.SizeBytes, rec.SHA256, rec.Status, rec.ErrorMsg, rec.IncludedSummary, r.db.FormatTime(rec.CreatedAt))
 	return mapSQLiteError(err)
 }
 

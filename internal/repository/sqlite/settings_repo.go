@@ -9,36 +9,36 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 )
 
-// SettingsRepo implements domain.SettingsRepository backed by SQLite.
+// SettingsRepo implements domain.SettingsRepository backed by a dialect-aware *DB.
 type SettingsRepo struct {
-	db *sql.DB
+	db *DB
 }
 
 // NewSettingsRepo returns a new SettingsRepo.
 func NewSettingsRepo(db *DB) *SettingsRepo {
-	return &SettingsRepo{db: db.SQL()}
+	return &SettingsRepo{db: db}
 }
 
 func (r *SettingsRepo) Get(ctx context.Context, key string) (string, error) {
 	var val string
-	err := r.db.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = ?", key).Scan(&val)
+	err := r.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE "key" = ?`, key).Scan(&val)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", domain.ErrNotFound
 	}
 	if err != nil {
-		return "", mapSQLiteError(err)
+		return "", mapDBError(err)
 	}
 	return val, nil
 }
 
 func (r *SettingsRepo) Set(ctx context.Context, key, value string) error {
-	now := formatTime(time.Now().UTC())
+	now := r.db.FormatTime(time.Now().UTC())
+	upsert := r.db.Dialect().UpsertClause([]string{`"key"`}, []string{"value", "updated_at"})
 	_, err := r.db.ExecContext(ctx, `
-INSERT INTO settings (key, value, updated_at)
+INSERT INTO settings ("key", value, updated_at)
 VALUES (?, ?, ?)
-ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-`, key, value, now)
-	return mapSQLiteError(err)
+`+upsert, key, value, now)
+	return mapDBError(err)
 }
 
 func (r *SettingsRepo) SetMany(ctx context.Context, values map[string]string) error {
@@ -47,33 +47,28 @@ func (r *SettingsRepo) SetMany(ctx context.Context, values map[string]string) er
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return mapDBError(err)
 	}
-	stmt, err := tx.PrepareContext(ctx, `
-INSERT INTO settings (key, value, updated_at)
-VALUES (?, ?, ?)
-ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-`)
-	if err != nil {
-		_ = tx.Rollback()
-		return err
-	}
-	defer stmt.Close()
+	defer func() { _ = tx.Rollback() }()
 
-	now := formatTime(time.Now().UTC())
+	upsert := r.db.Dialect().UpsertClause([]string{`"key"`}, []string{"value", "updated_at"})
+	query := `
+INSERT INTO settings ("key", value, updated_at)
+VALUES (?, ?, ?)
+` + upsert
+	now := r.db.FormatTime(time.Now().UTC())
 	for k, v := range values {
-		if _, err := stmt.ExecContext(ctx, k, v, now); err != nil {
-			_ = tx.Rollback()
-			return mapSQLiteError(err)
+		if _, err := tx.ExecContext(ctx, query, k, v, now); err != nil {
+			return mapDBError(err)
 		}
 	}
-	return tx.Commit()
+	return mapDBError(tx.Commit())
 }
 
 func (r *SettingsRepo) GetAll(ctx context.Context) (map[string]string, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT key, value FROM settings")
+	rows, err := r.db.QueryContext(ctx, `SELECT "key", value FROM settings`)
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	defer rows.Close()
 

@@ -8,14 +8,14 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 )
 
-// AnalyticsRepo implements domain.AnalyticsRepository backed by SQLite.
+// AnalyticsRepo implements domain.AnalyticsRepository backed by a dialect-aware *DB.
 type AnalyticsRepo struct {
-	db *sql.DB
+	db *DB
 }
 
 // NewAnalyticsRepo returns a new AnalyticsRepo.
 func NewAnalyticsRepo(db *DB) *AnalyticsRepo {
-	return &AnalyticsRepo{db: db.SQL()}
+	return &AnalyticsRepo{db: db}
 }
 
 func (r *AnalyticsRepo) InsertBatch(ctx context.Context, events []domain.AnalyticsEvent) error {
@@ -24,18 +24,14 @@ func (r *AnalyticsRepo) InsertBatch(ctx context.Context, events []domain.Analyti
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return mapDBError(err)
 	}
-	stmt, err := tx.PrepareContext(ctx, `
+	defer func() { _ = tx.Rollback() }()
+
+	const insertSQL = `
 INSERT INTO analytics_events (path, visitor_hash, referrer, os, browser, is_unique, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)
-`)
-	if err != nil {
-		_ = tx.Rollback()
-		return err
-	}
-	defer stmt.Close()
-
+`
 	for _, ev := range events {
 		created := ev.CreatedAt
 		if created.IsZero() {
@@ -53,39 +49,38 @@ VALUES (?, ?, ?, ?, ?, ?, ?)
 		if browser == "" {
 			browser = "Other"
 		}
-		if _, err := stmt.ExecContext(ctx, ev.Path, ev.VisitorHash, ev.Referrer, osName, browser, uniq, formatTime(created)); err != nil {
-			_ = tx.Rollback()
-			return mapSQLiteError(err)
+		if _, err := tx.ExecContext(ctx, insertSQL, ev.Path, ev.VisitorHash, ev.Referrer, osName, browser, uniq, r.db.FormatTime(created)); err != nil {
+			return mapDBError(err)
 		}
 	}
-	return tx.Commit()
+	return mapDBError(tx.Commit())
 }
 
 func (r *AnalyticsRepo) HasVisitorToday(ctx context.Context, visitorHash string, since time.Time) (bool, error) {
 	var exists int
 	err := r.db.QueryRowContext(ctx, `
 SELECT 1 FROM analytics_events WHERE visitor_hash = ? AND created_at >= ? LIMIT 1
-`, visitorHash, formatTime(since)).Scan(&exists)
+`, visitorHash, r.db.FormatTime(since)).Scan(&exists)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
 	if err != nil {
-		return false, mapSQLiteError(err)
+		return false, mapDBError(err)
 	}
 	return true, nil
 }
 
 func (r *AnalyticsRepo) GetSummary(ctx context.Context, since time.Time) (*domain.AnalyticsSummary, error) {
-	sinceStr := formatTime(since)
+	sinceVal := r.db.FormatTime(since)
 	summary := &domain.AnalyticsSummary{}
 
 	err := r.db.QueryRowContext(ctx, `
 SELECT COUNT(*), COUNT(DISTINCT visitor_hash)
 FROM analytics_events
 WHERE created_at >= ?
-`, sinceStr).Scan(&summary.TotalViews, &summary.UniqueVisitors)
+`, sinceVal).Scan(&summary.TotalViews, &summary.UniqueVisitors)
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 
 	// Top paths
@@ -96,9 +91,9 @@ WHERE created_at >= ?
 GROUP BY path
 ORDER BY views DESC, path ASC
 LIMIT 10
-`, sinceStr)
+`, sinceVal)
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	defer pathRows.Close()
 	for pathRows.Next() {
@@ -120,7 +115,7 @@ WHERE created_at >= ? AND referrer != ''
 GROUP BY referrer
 ORDER BY cnt DESC, referrer ASC
 LIMIT 10
-`, sinceStr); err != nil {
+`, sinceVal); err != nil {
 		return nil, err
 	}
 
@@ -132,7 +127,7 @@ WHERE created_at >= ?
 GROUP BY os
 ORDER BY cnt DESC, os ASC
 LIMIT 10
-`, sinceStr); err != nil {
+`, sinceVal); err != nil {
 		return nil, err
 	}
 
@@ -144,20 +139,22 @@ WHERE created_at >= ?
 GROUP BY browser
 ORDER BY cnt DESC, browser ASC
 LIMIT 10
-`, sinceStr); err != nil {
+`, sinceVal); err != nil {
 		return nil, err
 	}
 
-	// Daily series (substr on ISO-8601 UTC timestamp yields YYYY-MM-DD)
+	// Daily series using dialect-portable YYYY-MM-DD UTC date expression.
+	dayExpr := r.db.Dialect().DatePrefixExpr("created_at")
+	// #nosec G202 -- dayExpr is a fixed dialect expression over static column name created_at
 	dayRows, err := r.db.QueryContext(ctx, `
-SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS uniq
+SELECT `+dayExpr+` AS day, COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS uniq
 FROM analytics_events
 WHERE created_at >= ?
 GROUP BY day
 ORDER BY day ASC
-`, sinceStr)
+`, sinceVal)
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	defer dayRows.Close()
 	for dayRows.Next() {
@@ -174,10 +171,10 @@ ORDER BY day ASC
 	return summary, nil
 }
 
-func (r *AnalyticsRepo) queryNameCounts(ctx context.Context, query string, sinceStr string) ([]domain.NameCount, error) {
-	rows, err := r.db.QueryContext(ctx, query, sinceStr)
+func (r *AnalyticsRepo) queryNameCounts(ctx context.Context, query string, sinceVal any) ([]domain.NameCount, error) {
+	rows, err := r.db.QueryContext(ctx, query, sinceVal)
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	defer rows.Close()
 
@@ -194,12 +191,12 @@ func (r *AnalyticsRepo) queryNameCounts(ctx context.Context, query string, since
 
 // GetSearchTraffic aggregates organic search visits from Google, Bing, Yandex, and DuckDuckGo referrers.
 func (r *AnalyticsRepo) GetSearchTraffic(ctx context.Context, since time.Time) (*domain.SearchTrafficSummary, error) {
-	sinceStr := formatTime(since)
+	sinceVal := r.db.FormatTime(since)
 	out := &domain.SearchTrafficSummary{}
 
 	var totalViews int64
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM analytics_events WHERE created_at >= ?", sinceStr).Scan(&totalViews); err != nil {
-		return nil, mapSQLiteError(err)
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM analytics_events WHERE created_at >= ?", sinceVal).Scan(&totalViews); err != nil {
+		return nil, mapDBError(err)
 	}
 
 	const searchFilter = `(
@@ -224,9 +221,9 @@ FROM analytics_events
 WHERE created_at >= ? AND `+searchFilter+`
 GROUP BY engine
 ORDER BY cnt DESC
-`, sinceStr)
+`, sinceVal)
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	defer rows.Close()
 
@@ -253,9 +250,9 @@ WHERE created_at >= ? AND `+searchFilter+`
 GROUP BY path
 ORDER BY views DESC, path ASC
 LIMIT 10
-`, sinceStr)
+`, sinceVal)
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	defer pathRows.Close()
 

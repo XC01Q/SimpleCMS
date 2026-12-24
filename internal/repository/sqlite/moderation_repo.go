@@ -11,14 +11,14 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 )
 
-// ModerationRepo implements domain.ModerationRepository backed by SQLite.
+// ModerationRepo implements domain.ModerationRepository backed by SQL.
 type ModerationRepo struct {
-	db *sql.DB
+	db *DB
 }
 
 // NewModerationRepo constructs a ModerationRepo.
 func NewModerationRepo(db *DB) *ModerationRepo {
-	return &ModerationRepo{db: db.SQL()}
+	return &ModerationRepo{db: db}
 }
 
 func (r *ModerationRepo) CreateSubmission(ctx context.Context, sub *domain.ModerationSubmission) error {
@@ -45,7 +45,7 @@ func (r *ModerationRepo) CreateSubmission(ctx context.Context, sub *domain.Moder
 		revID = sub.ReviewerID
 	}
 
-	res, err := r.db.ExecContext(ctx, `
+	id, err := r.db.InsertReturningID(ctx, `
 INSERT INTO moderation_submissions (
 	target_type, target_id, author_id, status, is_revision,
 	proposed_title, proposed_slug, proposed_summary, proposed_body_md, proposed_tags, proposed_meta,
@@ -56,14 +56,10 @@ INSERT INTO moderation_submissions (
 		sub.TargetType, sub.TargetID, sub.AuthorID, sub.Status, isRev,
 		sub.ProposedTitle, sub.ProposedSlug, sub.ProposedSummary, sub.ProposedBodyMD, sub.ProposedTags, sub.ProposedMeta,
 		sub.PreviousTitle, sub.PreviousBodyMD, sub.ContentHash, string(flagsBytes),
-		revID, sub.ReviewComment, formatTime(sub.SubmittedAt), formatNullTime(sub.ReviewedAt), formatTime(now), formatTime(now),
+		revID, sub.ReviewComment, r.db.FormatTime(sub.SubmittedAt), r.db.FormatNullTime(sub.ReviewedAt), r.db.FormatTime(now), r.db.FormatTime(now),
 	)
 	if err != nil {
 		return mapSQLiteError(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
 	}
 	sub.ID = id
 	return nil
@@ -97,7 +93,7 @@ WHERE id = ?
 		sub.Status, isRev,
 		sub.ProposedTitle, sub.ProposedSlug, sub.ProposedSummary, sub.ProposedBodyMD, sub.ProposedTags, sub.ProposedMeta,
 		sub.PreviousTitle, sub.PreviousBodyMD, sub.ContentHash, string(flagsBytes),
-		revID, sub.ReviewComment, formatTime(sub.SubmittedAt), formatNullTime(sub.ReviewedAt), formatTime(now), sub.ID,
+		revID, sub.ReviewComment, r.db.FormatTime(sub.SubmittedAt), r.db.FormatNullTime(sub.ReviewedAt), r.db.FormatTime(now), sub.ID,
 	)
 	if err != nil {
 		return mapSQLiteError(err)
@@ -275,17 +271,13 @@ func (r *ModerationRepo) CreateReport(ctx context.Context, rep *domain.Moderatio
 		rep.Status = domain.ReportStatusOpen
 	}
 	rep.CreatedAt = now
-	res, err := r.db.ExecContext(ctx, `
+	id, err := r.db.InsertReturningID(ctx, `
 INSERT INTO moderation_reports (
 	target_type, target_id, target_label, reporter_id, reason_code, details, status, created_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-`, rep.TargetType, rep.TargetID, rep.TargetLabel, rep.ReporterID, rep.ReasonCode, rep.Details, rep.Status, formatTime(now))
+`, rep.TargetType, rep.TargetID, rep.TargetLabel, rep.ReporterID, rep.ReasonCode, rep.Details, rep.Status, r.db.FormatTime(now))
 	if err != nil {
 		return mapSQLiteError(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
 	}
 	rep.ID = id
 	return nil
@@ -384,7 +376,7 @@ func (r *ModerationRepo) ResolveReport(ctx context.Context, id int64, status str
 UPDATE moderation_reports
 SET status = ?, resolved_by = ?, resolve_note = ?, resolved_at = ?
 WHERE id = ?
-`, status, resBy, note, formatTime(now), id)
+`, status, resBy, note, r.db.FormatTime(now), id)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -405,17 +397,13 @@ func (r *ModerationRepo) CreateAction(ctx context.Context, act *domain.Moderatio
 	if act.ReportID != nil && *act.ReportID > 0 {
 		repID = *act.ReportID
 	}
-	res, err := r.db.ExecContext(ctx, `
+	id, err := r.db.InsertReturningID(ctx, `
 INSERT INTO moderation_actions (
 	report_id, target_type, target_id, action_type, actor_id, reason, previous_state, expires_at, created_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-`, repID, act.TargetType, act.TargetID, act.ActionType, act.ActorID, act.Reason, act.PreviousState, formatNullTime(act.ExpiresAt), formatTime(now))
+`, repID, act.TargetType, act.TargetID, act.ActionType, act.ActorID, act.Reason, act.PreviousState, r.db.FormatNullTime(act.ExpiresAt), r.db.FormatTime(now))
 	if err != nil {
 		return mapSQLiteError(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
 	}
 	act.ID = id
 	return nil
@@ -495,7 +483,7 @@ func (r *ModerationRepo) MarkActionReverted(ctx context.Context, id int64, rever
 UPDATE moderation_actions
 SET reverted_at = ?, reverted_by = ?, revert_reason = ?
 WHERE id = ? AND reverted_at IS NULL
-`, formatTime(now), revBy, reason, id)
+`, r.db.FormatTime(now), revBy, reason, id)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -514,7 +502,7 @@ func (r *ModerationRepo) HasActiveMute(ctx context.Context, userID int64, now ti
 WHERE a.target_type = 'user' AND a.target_id = ? AND a.action_type = 'mute' AND a.reverted_at IS NULL
   AND (a.expires_at IS NULL OR a.expires_at > ?)
 ORDER BY a.id DESC LIMIT 1
-`, userID, formatTime(now)))
+`, userID, r.db.FormatTime(now)))
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil, nil
 	}
@@ -551,7 +539,7 @@ func (r *ModerationRepo) SetPostModerationState(ctx context.Context, postID int6
 	var revAt any
 	if reviewerID > 0 {
 		revID = reviewerID
-		revAt = formatTime(time.Now().UTC())
+		revAt = r.db.FormatTime(time.Now().UTC())
 	}
 	res, err := r.db.ExecContext(ctx, `
 UPDATE posts
@@ -580,7 +568,7 @@ func (r *ModerationRepo) SetConstructModerationState(ctx context.Context, constr
 	var revAt any
 	if reviewerID > 0 {
 		revID = reviewerID
-		revAt = formatTime(time.Now().UTC())
+		revAt = r.db.FormatTime(time.Now().UTC())
 	}
 	res, err := r.db.ExecContext(ctx, `
 UPDATE constructs
@@ -621,7 +609,7 @@ INSERT INTO posts (
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `,
 		post.ID, post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags),
-		post.ReadingTimeMin, post.RevisionSHA, formatNullTime(post.PublishedAt), formatTime(post.CreatedAt), formatTime(time.Now().UTC()),
+		post.ReadingTimeMin, post.RevisionSHA, r.db.FormatNullTime(post.PublishedAt), r.db.FormatTime(post.CreatedAt), r.db.FormatTime(time.Now().UTC()),
 		post.SEOTitle, post.SEODescription, post.CanonicalURL, post.OGImageID,
 		noindex, post.Lang, post.TranslationGroup, post.Excerpt, authVal, post.ModerationStatus, verInt,
 	)
@@ -658,7 +646,7 @@ INSERT INTO constructs (
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `,
 		c.ID, c.Slug, c.Name, c.Description, joinTags(c.StackTags), c.RepoURL, c.LiveURL, c.HealthcheckURL,
-		string(c.Status), c.LastLatencyMS, formatNullTime(c.LastCheckedAt), iconID, c.SortOrder, formatTime(c.CreatedAt), formatTime(time.Now().UTC()),
+		string(c.Status), c.LastLatencyMS, r.db.FormatNullTime(c.LastCheckedAt), iconID, c.SortOrder, r.db.FormatTime(c.CreatedAt), r.db.FormatTime(time.Now().UTC()),
 		c.SEOTitle, c.SEODescription, c.OGImageID, noindex, c.Lang, c.TranslationGroup,
 		authVal, pubStatus, verInt,
 	)

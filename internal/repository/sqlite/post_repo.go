@@ -9,27 +9,27 @@ import (
 	"sync"
 	"time"
 
+	"github.com/simplecms/simplecms/internal/database"
 	"github.com/simplecms/simplecms/internal/domain"
 )
 
-// PostRepo implements domain.PostRepository backed by SQLite.
+// PostRepo implements domain.PostRepository backed by a dialect-aware *DB.
 type PostRepo struct {
-	db      *sql.DB
-	owner   *DB
-	mu      sync.RWMutex
-	epoch   int64
+	db       *DB
+	mu       sync.RWMutex
+	epoch    int64
 	colCache map[string]bool
 }
 
 // NewPostRepo returns a new PostRepo.
 func NewPostRepo(db *DB) *PostRepo {
-	return &PostRepo{db: db.SQL(), owner: db, epoch: -1}
+	return &PostRepo{db: db, epoch: -1}
 }
 
 func (r *PostRepo) hasColumn(ctx context.Context, col string) bool {
 	curEpoch := int64(0)
-	if r.owner != nil {
-		curEpoch = r.owner.SchemaEpoch()
+	if r.db != nil {
+		curEpoch = r.db.SchemaEpoch()
 	}
 	r.mu.RLock()
 	if r.epoch == curEpoch && r.colCache != nil {
@@ -39,24 +39,13 @@ func (r *PostRepo) hasColumn(ctx context.Context, col string) bool {
 	}
 	r.mu.RUnlock()
 
-	cols := make(map[string]bool)
-	rows, err := r.db.QueryContext(ctx, `PRAGMA table_info(posts)`)
+	colNames, err := r.db.TableColumns(ctx, "posts")
 	if err != nil {
 		return false
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var cid int
-		var name, ctype string
-		var notnull, pk int
-		var dflt sql.NullString
-		if scanErr := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); scanErr != nil {
-			return false
-		}
+	cols := make(map[string]bool, len(colNames))
+	for _, name := range colNames {
 		cols[name] = true
-	}
-	if err := rows.Err(); err != nil {
-		return false
 	}
 	r.mu.Lock()
 	if curEpoch >= r.epoch {
@@ -101,7 +90,7 @@ func (r *PostRepo) Create(ctx context.Context, post *domain.Post) error {
 	var colNames = `slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at, seo_title, seo_description, canonical_url, og_image_id, noindex, lang, translation_group, excerpt`
 	var placeholders = `?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`
 	args := []any{
-		post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags), post.ReadingTimeMin, post.RevisionSHA, formatNullTime(post.PublishedAt), formatTime(now), formatTime(now), post.SEOTitle, post.SEODescription, post.CanonicalURL, post.OGImageID, noindex, post.Lang, post.TranslationGroup, post.Excerpt,
+		post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags), post.ReadingTimeMin, post.RevisionSHA, r.db.FormatNullTime(post.PublishedAt), r.db.FormatTime(now), r.db.FormatTime(now), post.SEOTitle, post.SEODescription, post.CanonicalURL, post.OGImageID, noindex, post.Lang, post.TranslationGroup, post.Excerpt,
 	}
 	if hasAuthor {
 		colNames += `, author_id`
@@ -122,13 +111,9 @@ func (r *PostRepo) Create(ctx context.Context, post *domain.Post) error {
 		args = append(args, post.ModerationStatus, verInt)
 	}
 
-	res, err := r.db.ExecContext(ctx, "INSERT INTO posts ("+colNames+") VALUES ("+placeholders+")", args...)
+	id, err := r.db.InsertReturningID(ctx, "INSERT INTO posts ("+colNames+") VALUES ("+placeholders+")", args...)
 	if err != nil {
-		return mapSQLiteError(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
+		return mapDBError(err)
 	}
 	post.ID = id
 	return nil
@@ -150,7 +135,7 @@ func (r *PostRepo) Update(ctx context.Context, post *domain.Post) error {
 
 	setClause := `slug = ?, title = ?, summary = ?, body_md = ?, body_html = ?, status = ?, tags = ?, reading_time_min = ?, revision_sha = ?, published_at = ?, updated_at = ?, seo_title = ?, seo_description = ?, canonical_url = ?, og_image_id = ?, noindex = ?, lang = ?, translation_group = ?, excerpt = ?`
 	args := []any{
-		post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags), post.ReadingTimeMin, post.RevisionSHA, formatNullTime(post.PublishedAt), formatTime(now), post.SEOTitle, post.SEODescription, post.CanonicalURL, post.OGImageID, noindex, post.Lang, post.TranslationGroup, post.Excerpt,
+		post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags), post.ReadingTimeMin, post.RevisionSHA, r.db.FormatNullTime(post.PublishedAt), r.db.FormatTime(now), post.SEOTitle, post.SEODescription, post.CanonicalURL, post.OGImageID, noindex, post.Lang, post.TranslationGroup, post.Excerpt,
 	}
 	if hasAuthor && post.AuthorID > 0 {
 		setClause += `, author_id = ?`
@@ -168,7 +153,7 @@ func (r *PostRepo) Update(ctx context.Context, post *domain.Post) error {
 
 	res, err := r.db.ExecContext(ctx, "UPDATE posts SET "+setClause+" WHERE id = ?", args...)
 	if err != nil {
-		return mapSQLiteError(err)
+		return mapDBError(err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
@@ -183,7 +168,7 @@ func (r *PostRepo) Update(ctx context.Context, post *domain.Post) error {
 func (r *PostRepo) Delete(ctx context.Context, id int64) error {
 	res, err := r.db.ExecContext(ctx, "DELETE FROM posts WHERE id = ?", id)
 	if err != nil {
-		return mapSQLiteError(err)
+		return mapDBError(err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
@@ -232,7 +217,7 @@ func (r *PostRepo) scanPostCols(row rowScanner, hasAuthor, hasMod bool) (*domain
 		return nil, domain.ErrNotFound
 	}
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 
 	p.NoIndex = noindexInt == 1
@@ -271,7 +256,11 @@ func (r *PostRepo) List(ctx context.Context, filter domain.PostFilter) ([]domain
 	}
 	if tag := strings.TrimSpace(filter.Tag); tag != "" {
 		// Exact comma-delimited token match (case-insensitive)
-		query += " AND (',' || LOWER(tags) || ',') LIKE ?"
+		if r.db.Engine() == database.EngineMySQL {
+			query += " AND CONCAT(',', LOWER(tags), ',') LIKE ?"
+		} else {
+			query += " AND (',' || LOWER(tags) || ',') LIKE ?"
+		}
 		args = append(args, "%,"+strings.ToLower(tag)+",%")
 	}
 	if q := strings.TrimSpace(filter.Query); q != "" {
@@ -287,7 +276,12 @@ func (r *PostRepo) List(ctx context.Context, filter domain.PostFilter) ([]domain
 	}
 	if filter.Offset > 0 {
 		if filter.Limit <= 0 {
-			query += " LIMIT -1"
+			switch r.db.Engine() {
+			case database.EngineSQLite:
+				query += " LIMIT -1"
+			case database.EngineMySQL:
+				query += " LIMIT 18446744073709551615"
+			}
 		}
 		query += " OFFSET ?"
 		args = append(args, filter.Offset)
@@ -295,7 +289,7 @@ func (r *PostRepo) List(ctx context.Context, filter domain.PostFilter) ([]domain
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	defer rows.Close()
 
@@ -320,7 +314,7 @@ func (r *PostRepo) ListByTranslationGroup(ctx context.Context, group string) ([]
 	rows, err := r.db.QueryContext(ctx,
 		"SELECT "+cols+" FROM posts WHERE translation_group = ? AND status = 'published' ORDER BY id ASC", g)
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	defer rows.Close()
 
@@ -338,7 +332,7 @@ func (r *PostRepo) ListByTranslationGroup(ctx context.Context, group string) ([]
 func (r *PostRepo) ListAllTags(ctx context.Context) ([]domain.NameCount, error) {
 	rows, err := r.db.QueryContext(ctx, "SELECT tags FROM posts WHERE status = 'published' AND tags != ''")
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	defer rows.Close()
 
@@ -375,14 +369,14 @@ func (r *PostRepo) ListAllTags(ctx context.Context) ([]domain.NameCount, error) 
 }
 
 func (r *PostRepo) PublishScheduled(ctx context.Context, now time.Time) (int64, error) {
-	nowStr := formatTime(now)
+	nowVal := r.db.FormatTime(now)
 	res, err := r.db.ExecContext(ctx, `
 UPDATE posts
 SET status = 'published', updated_at = ?
 WHERE status = 'scheduled' AND published_at IS NOT NULL AND published_at <= ?
-`, nowStr, nowStr)
+`, nowVal, nowVal)
 	if err != nil {
-		return 0, mapSQLiteError(err)
+		return 0, mapDBError(err)
 	}
 	return res.RowsAffected()
 }
@@ -391,16 +385,12 @@ func (r *PostRepo) AddRevision(ctx context.Context, rev *domain.PostRevision) er
 	if rev.CreatedAt.IsZero() {
 		rev.CreatedAt = time.Now().UTC()
 	}
-	res, err := r.db.ExecContext(ctx, `
+	id, err := r.db.InsertReturningID(ctx, `
 INSERT INTO post_revisions (post_id, revision_sha, title, body_md, created_at)
 VALUES (?, ?, ?, ?, ?)
-`, rev.PostID, rev.RevisionSHA, rev.Title, rev.BodyMD, formatTime(rev.CreatedAt))
+`, rev.PostID, rev.RevisionSHA, rev.Title, rev.BodyMD, r.db.FormatTime(rev.CreatedAt))
 	if err != nil {
-		return mapSQLiteError(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
+		return mapDBError(err)
 	}
 	rev.ID = id
 	return nil
@@ -414,7 +404,7 @@ WHERE post_id = ?
 ORDER BY created_at DESC, id DESC
 `, postID)
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	defer rows.Close()
 

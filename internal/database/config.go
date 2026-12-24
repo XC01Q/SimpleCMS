@@ -206,7 +206,8 @@ func BuildDSN(cfg Config) (driverName, dsn string, err error) {
 		mc.Loc = time.UTC
 		mc.TLSConfig = tlsMode
 		mc.Params = map[string]string{
-			"charset": "utf8mb4",
+			"charset":  "utf8mb4",
+			"sql_mode": "'ANSI_QUOTES,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'",
 		}
 		dsn := mc.FormatDSN()
 		if !strings.Contains(dsn, "loc=UTC") {

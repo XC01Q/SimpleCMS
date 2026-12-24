@@ -8,18 +8,19 @@ import (
 	"sync"
 	"time"
 
+	"github.com/simplecms/simplecms/internal/database"
 	"github.com/simplecms/simplecms/internal/domain"
 )
 
-// ReactionsRepo implements domain.ReactionsRepository backed by SQLite with atomic counter updates.
+// ReactionsRepo implements domain.ReactionsRepository backed by SQL with atomic counter updates.
 type ReactionsRepo struct {
-	db *sql.DB
+	db *DB
 	mu sync.Mutex
 }
 
 // NewReactionsRepo constructs a ReactionsRepo.
 func NewReactionsRepo(db *DB) *ReactionsRepo {
-	return &ReactionsRepo{db: db.SQL()}
+	return &ReactionsRepo{db: db}
 }
 
 func (r *ReactionsRepo) ToggleReaction(ctx context.Context, targetType string, targetID, userID int64, kind string) (domain.ReactionSummary, string, bool, error) {
@@ -30,7 +31,7 @@ func (r *ReactionsRepo) ToggleReaction(ctx context.Context, targetType string, t
 	if err != nil {
 		return domain.ReactionSummary{}, "", false, err
 	}
-	defer rollbackTx(tx)
+	defer func() { _ = tx.Rollback() }()
 
 	var prevKind string
 	err = tx.QueryRowContext(ctx, `
@@ -40,17 +41,18 @@ SELECT kind FROM reactions WHERE target_type = ? AND target_id = ? AND user_id =
 		return domain.ReactionSummary{}, "", false, mapSQLiteError(err)
 	}
 
-	nowStr := formatTime(time.Now().UTC())
+	d := r.db.Dialect()
+	nowVal := r.db.FormatTime(time.Now().UTC())
 	active := false
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO reactions (target_type, target_id, user_id, kind, created_at)
 VALUES (?, ?, ?, ?, ?)
-`, targetType, targetID, userID, kind, nowStr); err != nil {
+`, targetType, targetID, userID, kind, nowVal); err != nil {
 			return domain.ReactionSummary{}, "", false, mapSQLiteError(err)
 		}
-		if err := upsertReactionCounter(ctx, tx, targetType, targetID, kind, 1); err != nil {
+		if err := upsertReactionCounter(ctx, tx, d, targetType, targetID, kind, 1); err != nil {
 			return domain.ReactionSummary{}, "", false, err
 		}
 		active = true
@@ -61,7 +63,7 @@ DELETE FROM reactions WHERE target_type = ? AND target_id = ? AND user_id = ?
 `, targetType, targetID, userID); err != nil {
 			return domain.ReactionSummary{}, "", false, mapSQLiteError(err)
 		}
-		if err := upsertReactionCounter(ctx, tx, targetType, targetID, prevKind, -1); err != nil {
+		if err := upsertReactionCounter(ctx, tx, d, targetType, targetID, prevKind, -1); err != nil {
 			return domain.ReactionSummary{}, "", false, err
 		}
 		active = false
@@ -69,13 +71,13 @@ DELETE FROM reactions WHERE target_type = ? AND target_id = ? AND user_id = ?
 	default:
 		if _, err := tx.ExecContext(ctx, `
 UPDATE reactions SET kind = ?, created_at = ? WHERE target_type = ? AND target_id = ? AND user_id = ?
-`, kind, nowStr, targetType, targetID, userID); err != nil {
+`, kind, nowVal, targetType, targetID, userID); err != nil {
 			return domain.ReactionSummary{}, "", false, mapSQLiteError(err)
 		}
-		if err := upsertReactionCounter(ctx, tx, targetType, targetID, prevKind, -1); err != nil {
+		if err := upsertReactionCounter(ctx, tx, d, targetType, targetID, prevKind, -1); err != nil {
 			return domain.ReactionSummary{}, "", false, err
 		}
-		if err := upsertReactionCounter(ctx, tx, targetType, targetID, kind, 1); err != nil {
+		if err := upsertReactionCounter(ctx, tx, d, targetType, targetID, kind, 1); err != nil {
 			return domain.ReactionSummary{}, "", false, err
 		}
 		active = true
@@ -89,24 +91,22 @@ UPDATE reactions SET kind = ?, created_at = ? WHERE target_type = ? AND target_i
 	return sum, prevKind, active, err
 }
 
-func upsertReactionCounter(ctx context.Context, tx *sql.Tx, targetType string, targetID int64, kind string, delta int) error {
-	if delta > 0 {
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO reaction_counts (target_type, target_id, kind, count)
-VALUES (?, ?, ?, ?)
-ON CONFLICT(target_type, target_id, kind) DO UPDATE SET
-	count = MAX(0, reaction_counts.count + excluded.count)
-`, targetType, targetID, kind, delta); err != nil {
-			return mapSQLiteError(err)
-		}
+func upsertReactionCounter(ctx context.Context, tx *Tx, dialect database.Dialect, targetType string, targetID int64, kind string, delta int) error {
+	if delta == 0 {
 		return nil
 	}
-	if delta < 0 {
-		if _, err := tx.ExecContext(ctx, `
-UPDATE reaction_counts SET count = MAX(0, count + ?) WHERE target_type = ? AND target_id = ? AND kind = ?
-`, delta, targetType, targetID, kind); err != nil {
+	if delta > 0 {
+		insQuery := dialect.InsertIgnorePrefix() + ` reaction_counts (target_type, target_id, kind, count) VALUES (?, ?, ?, 0) ` + dialect.InsertIgnoreSuffix()
+		if _, err := tx.ExecContext(ctx, insQuery, targetType, targetID, kind); err != nil {
 			return mapSQLiteError(err)
 		}
+	}
+	if _, err := tx.ExecContext(ctx, `
+UPDATE reaction_counts
+SET count = CASE WHEN count + ? < 0 THEN 0 ELSE count + ? END
+WHERE target_type = ? AND target_id = ? AND kind = ?
+`, delta, delta, targetType, targetID, kind); err != nil {
+		return mapSQLiteError(err)
 	}
 	return nil
 }
@@ -189,7 +189,7 @@ SELECT id FROM bookmarks WHERE user_id = ? AND target_type = ? AND target_id = ?
 	_, insErr := r.db.ExecContext(ctx, `
 INSERT INTO bookmarks (user_id, target_type, target_id, created_at)
 VALUES (?, ?, ?, ?)
-`, userID, targetType, targetID, formatTime(time.Now().UTC()))
+`, userID, targetType, targetID, r.db.FormatTime(time.Now().UTC()))
 	return insErr == nil, mapSQLiteError(insErr)
 }
 
@@ -261,7 +261,7 @@ SELECT id FROM subscriptions WHERE user_id = ? AND target_type = ? AND target_id
 	_, insErr := r.db.ExecContext(ctx, `
 INSERT INTO subscriptions (user_id, target_type, target_id, created_at)
 VALUES (?, ?, ?, ?)
-`, userID, targetType, targetID, formatTime(time.Now().UTC()))
+`, userID, targetType, targetID, r.db.FormatTime(time.Now().UTC()))
 	return insErr == nil, mapSQLiteError(insErr)
 }
 
@@ -280,7 +280,7 @@ func (r *ReactionsRepo) ListSubscriptions(ctx context.Context, userID int64) ([]
 	rows, err := r.db.QueryContext(ctx, `
 SELECT s.id, s.user_id, s.target_type, s.target_id,
        CASE s.target_type
-         WHEN 'author' THEN COALESCE((SELECT '@' || u.username FROM users u WHERE u.id = s.target_id), '')
+         WHEN 'author' THEN COALESCE((SELECT u.username FROM users u WHERE u.id = s.target_id), '')
          WHEN 'post' THEN COALESCE((SELECT p.title FROM posts p WHERE p.id = s.target_id), '')
          ELSE ''
        END AS label,
@@ -301,6 +301,9 @@ LIMIT 100
 		var createdRaw any
 		if err := rows.Scan(&sub.ID, &sub.UserID, &sub.TargetType, &sub.TargetID, &sub.Label, &createdRaw); err != nil {
 			return nil, err
+		}
+		if sub.TargetType == "author" && sub.Label != "" {
+			sub.Label = "@" + sub.Label
 		}
 		if sub.CreatedAt, err = parseTime(createdRaw); err != nil {
 			return nil, err

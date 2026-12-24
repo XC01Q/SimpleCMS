@@ -8,13 +8,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/simplecms/simplecms/internal/database"
 	"github.com/simplecms/simplecms/internal/domain"
 )
 
-// CommentsRepo implements domain.CommentsRepository backed by SQLite.
+// CommentsRepo implements domain.CommentsRepository backed by SQL.
 type CommentsRepo struct {
-	db         *sql.DB
-	owner      *DB
+	db         *DB
 	mu         sync.RWMutex
 	epoch      int64
 	tableCache map[string]bool
@@ -22,7 +22,7 @@ type CommentsRepo struct {
 
 // NewCommentsRepo constructs a CommentsRepo.
 func NewCommentsRepo(db *DB) *CommentsRepo {
-	return &CommentsRepo{db: db.SQL(), owner: db, epoch: -1}
+	return &CommentsRepo{db: db, epoch: -1}
 }
 
 func (r *CommentsRepo) Create(ctx context.Context, c *domain.Comment) error {
@@ -41,7 +41,7 @@ func (r *CommentsRepo) Create(ctx context.Context, c *domain.Comment) error {
 		authVal = *c.AuthorID
 	}
 
-	res, err := r.db.ExecContext(ctx, `
+	id, err := r.db.InsertReturningID(ctx, `
 INSERT INTO comments (
 	target_type, target_id, parent_id, depth, author_id, guest_name,
 	body_md, body_html, body_hash, status, report_count, likes_count,
@@ -50,14 +50,10 @@ INSERT INTO comments (
 `,
 		c.TargetType, c.TargetID, parentVal, c.Depth, authVal, c.GuestName,
 		c.BodyMD, c.BodyHTML, c.BodyHash, c.Status, c.ReportCount, c.LikesCount,
-		formatTime(now), formatTime(now),
+		r.db.FormatTime(now), r.db.FormatTime(now),
 	)
 	if err != nil {
 		return mapSQLiteError(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
 	}
 	c.ID = id
 	return nil
@@ -70,7 +66,7 @@ func (r *CommentsRepo) Update(ctx context.Context, c *domain.Comment) error {
 UPDATE comments
 SET body_md = ?, body_html = ?, body_hash = ?, status = ?, edited_at = ?, updated_at = ?
 WHERE id = ?
-`, c.BodyMD, c.BodyHTML, c.BodyHash, c.Status, formatNullTime(c.EditedAt), formatTime(now), c.ID)
+`, c.BodyMD, c.BodyHTML, c.BodyHash, c.Status, r.db.FormatNullTime(c.EditedAt), r.db.FormatTime(now), c.ID)
 	if err != nil {
 		return mapSQLiteError(err)
 	}
@@ -214,12 +210,12 @@ func (r *CommentsRepo) HasDuplicateHash(ctx context.Context, targetType string, 
 SELECT COUNT(*)
 FROM comments
 WHERE target_type = ? AND target_id = ? AND body_hash = ? AND created_at >= ? AND status <> 'deleted'
-`, targetType, targetID, bodyHash, formatTime(since)).Scan(&count)
+`, targetType, targetID, bodyHash, r.db.FormatTime(since)).Scan(&count)
 	return count > 0, mapSQLiteError(err)
 }
 
 func (r *CommentsRepo) SoftDelete(ctx context.Context, id int64) error {
-	now := formatTime(time.Now().UTC())
+	now := r.db.FormatTime(time.Now().UTC())
 	res, err := r.db.ExecContext(ctx, `
 UPDATE comments
 SET status = 'deleted', body_md = '', body_html = '', deleted_at = ?, updated_at = ?
@@ -241,9 +237,9 @@ WHERE id = ?
 func (r *CommentsRepo) IncrementLikesCount(ctx context.Context, id int64, delta int) error {
 	_, err := r.db.ExecContext(ctx, `
 UPDATE comments
-SET likes_count = MAX(0, likes_count + ?)
+SET likes_count = CASE WHEN likes_count + ? < 0 THEN 0 ELSE likes_count + ? END
 WHERE id = ?
-`, delta, id)
+`, delta, delta, id)
 	return mapSQLiteError(err)
 }
 
@@ -252,7 +248,7 @@ func (r *CommentsRepo) IncrementReportAndAutoHide(ctx context.Context, id int64,
 	if err != nil {
 		return 0, false, err
 	}
-	defer rollbackTx(tx)
+	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.ExecContext(ctx, `UPDATE comments SET report_count = report_count + 1 WHERE id = ?`, id); err != nil {
 		return 0, false, mapSQLiteError(err)
@@ -267,7 +263,7 @@ func (r *CommentsRepo) IncrementReportAndAutoHide(ctx context.Context, id int64,
 	}
 	hidden := false
 	if autoHideThreshold > 0 && cnt >= autoHideThreshold && status == domain.CommentStatusPublished {
-		if _, err := tx.ExecContext(ctx, `UPDATE comments SET status = 'hidden', updated_at = ? WHERE id = ?`, formatTime(time.Now().UTC()), id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE comments SET status = 'hidden', updated_at = ? WHERE id = ?`, r.db.FormatTime(time.Now().UTC()), id); err != nil {
 			return 0, false, mapSQLiteError(err)
 		}
 		hidden = true
@@ -284,16 +280,44 @@ func (r *CommentsRepo) CreateLocalReport(ctx context.Context, rep *domain.Commen
 	if rep.Status == "" {
 		rep.Status = "open"
 	}
-	res, err := r.db.ExecContext(ctx, `
+	if r.db.Engine() == database.EngineMySQL && rep.ReporterID > 0 {
+		// MySQL does not support partial unique indexes (WHERE reporter_id > 0);
+		// enforce logged-in reporter uniqueness while permitting multiple anonymous reports.
+		tx, err := r.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+
+		var existing int64
+		qErr := tx.QueryRowContext(ctx, `
+SELECT id FROM comment_reports WHERE comment_id = ? AND reporter_id = ? LIMIT 1 FOR UPDATE
+`, rep.CommentID, rep.ReporterID).Scan(&existing)
+		if qErr == nil {
+			return domain.ErrConflict
+		}
+		if !errors.Is(qErr, sql.ErrNoRows) {
+			return mapSQLiteError(qErr)
+		}
+		id, err := tx.InsertReturningID(ctx, `
 INSERT INTO comment_reports (comment_id, reporter_id, reason_code, details, status, created_at)
 VALUES (?, ?, ?, ?, ?, ?)
-`, rep.CommentID, rep.ReporterID, rep.ReasonCode, rep.Details, rep.Status, formatTime(now))
+`, rep.CommentID, rep.ReporterID, rep.ReasonCode, rep.Details, rep.Status, r.db.FormatTime(now))
+		if err != nil {
+			return mapSQLiteError(err)
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		rep.ID = id
+		return nil
+	}
+	id, err := r.db.InsertReturningID(ctx, `
+INSERT INTO comment_reports (comment_id, reporter_id, reason_code, details, status, created_at)
+VALUES (?, ?, ?, ?, ?, ?)
+`, rep.CommentID, rep.ReporterID, rep.ReasonCode, rep.Details, rep.Status, r.db.FormatTime(now))
 	if err != nil {
 		return mapSQLiteError(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
 	}
 	rep.ID = id
 	return nil
@@ -349,11 +373,11 @@ func (r *CommentsRepo) SetTargetDisabled(ctx context.Context, targetType string,
 	if disabled {
 		flag = 1
 	}
-	if _, err := r.db.ExecContext(ctx, `
+	upsert := r.db.Dialect().UpsertClause([]string{"target_type", "target_id"}, []string{"disabled"})
+	query := `
 INSERT INTO comment_target_settings (target_type, target_id, disabled)
-VALUES (?, ?, ?)
-ON CONFLICT(target_type, target_id) DO UPDATE SET disabled = excluded.disabled
-`, targetType, targetID, flag); err != nil {
+VALUES (?, ?, ?) ` + upsert
+	if _, err := r.db.ExecContext(ctx, query, targetType, targetID, flag); err != nil {
 		return mapSQLiteError(err)
 	}
 	return nil
@@ -372,8 +396,8 @@ SELECT disabled FROM comment_target_settings WHERE target_type = ? AND target_id
 
 func (r *CommentsRepo) hasTable(ctx context.Context, name string) bool {
 	curEpoch := int64(0)
-	if r.owner != nil {
-		curEpoch = r.owner.SchemaEpoch()
+	if r.db != nil {
+		curEpoch = r.db.SchemaEpoch()
 	}
 	r.mu.RLock()
 	if r.epoch == curEpoch && r.tableCache != nil {
@@ -384,14 +408,8 @@ func (r *CommentsRepo) hasTable(ctx context.Context, name string) bool {
 	}
 	r.mu.RUnlock()
 
-	var found string
-	err := r.db.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`, name).Scan(&found)
-	var exists bool
-	if err == nil {
-		exists = found == name
-	} else if errors.Is(err, sql.ErrNoRows) {
-		exists = false
-	} else {
+	exists, err := r.db.TableExists(ctx, name)
+	if err != nil {
 		// Do not poison schema cache on transient DB/context errors.
 		return false
 	}

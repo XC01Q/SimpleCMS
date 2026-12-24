@@ -3,10 +3,12 @@
 DELETE FROM comment_reports
 WHERE reporter_id > 0
   AND id NOT IN (
-      SELECT MIN(id)
-      FROM comment_reports
-      WHERE reporter_id > 0
-      GROUP BY comment_id, reporter_id
+      SELECT min_id FROM (
+          SELECT MIN(id) AS min_id
+          FROM comment_reports
+          WHERE reporter_id > 0
+          GROUP BY comment_id, reporter_id
+      ) AS keep_rows
   );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_comment_reports_unique_reporter

@@ -10,10 +10,9 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 )
 
-// ConstructRepo implements domain.ConstructRepository backed by SQLite.
+// ConstructRepo implements domain.ConstructRepository backed by a dialect-aware *DB.
 type ConstructRepo struct {
-	db       *sql.DB
-	owner    *DB
+	db       *DB
 	mu       sync.RWMutex
 	epoch    int64
 	colCache map[string]bool
@@ -21,13 +20,13 @@ type ConstructRepo struct {
 
 // NewConstructRepo returns a new ConstructRepo.
 func NewConstructRepo(db *DB) *ConstructRepo {
-	return &ConstructRepo{db: db.SQL(), owner: db, epoch: -1}
+	return &ConstructRepo{db: db, epoch: -1}
 }
 
 func (r *ConstructRepo) hasColumn(ctx context.Context, col string) bool {
 	curEpoch := int64(0)
-	if r.owner != nil {
-		curEpoch = r.owner.SchemaEpoch()
+	if r.db != nil {
+		curEpoch = r.db.SchemaEpoch()
 	}
 	r.mu.RLock()
 	if r.epoch == curEpoch && r.colCache != nil {
@@ -37,24 +36,13 @@ func (r *ConstructRepo) hasColumn(ctx context.Context, col string) bool {
 	}
 	r.mu.RUnlock()
 
-	cols := make(map[string]bool)
-	rows, err := r.db.QueryContext(ctx, `PRAGMA table_info(constructs)`)
+	colNames, err := r.db.TableColumns(ctx, "constructs")
 	if err != nil {
 		return false
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var cid int
-		var name, ctype string
-		var notnull, pk int
-		var dflt sql.NullString
-		if scanErr := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); scanErr != nil {
-			return false
-		}
+	cols := make(map[string]bool, len(colNames))
+	for _, name := range colNames {
 		cols[name] = true
-	}
-	if err := rows.Err(); err != nil {
-		return false
 	}
 	r.mu.Lock()
 	if curEpoch >= r.epoch {
@@ -98,7 +86,7 @@ func (r *ConstructRepo) Create(ctx context.Context, c *domain.Construct) error {
 	colNames := `slug, name, description, stack_tags, repo_url, live_url, healthcheck_url, status, last_latency_ms, last_checked_at, icon_media_id, sort_order, created_at, updated_at, seo_title, seo_description, og_image_id, noindex, lang, translation_group`
 	placeholders := `?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`
 	args := []any{
-		c.Slug, c.Name, c.Description, joinTags(c.StackTags), c.RepoURL, c.LiveURL, c.HealthcheckURL, string(c.Status), c.LastLatencyMS, formatNullTime(c.LastCheckedAt), iconID, c.SortOrder, formatTime(now), formatTime(now), c.SEOTitle, c.SEODescription, c.OGImageID, noindex, c.Lang, c.TranslationGroup,
+		c.Slug, c.Name, c.Description, joinTags(c.StackTags), c.RepoURL, c.LiveURL, c.HealthcheckURL, string(c.Status), c.LastLatencyMS, r.db.FormatNullTime(c.LastCheckedAt), iconID, c.SortOrder, r.db.FormatTime(now), r.db.FormatTime(now), c.SEOTitle, c.SEODescription, c.OGImageID, noindex, c.Lang, c.TranslationGroup,
 	}
 	if r.hasColumn(ctx, "author_id") && r.hasColumn(ctx, "publish_status") && r.hasColumn(ctx, "moderator_verified") {
 		colNames += `, author_id, publish_status, moderator_verified`
@@ -114,13 +102,9 @@ func (r *ConstructRepo) Create(ctx context.Context, c *domain.Construct) error {
 		args = append(args, authVal, c.PublishStatus, verInt)
 	}
 
-	res, err := r.db.ExecContext(ctx, "INSERT INTO constructs ("+colNames+") VALUES ("+placeholders+")", args...)
+	id, err := r.db.InsertReturningID(ctx, "INSERT INTO constructs ("+colNames+") VALUES ("+placeholders+")", args...)
 	if err != nil {
-		return mapSQLiteError(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return err
+		return mapDBError(err)
 	}
 	c.ID = id
 	return nil
@@ -148,7 +132,7 @@ func (r *ConstructRepo) Update(ctx context.Context, c *domain.Construct) error {
 
 	setClause := `slug = ?, name = ?, description = ?, stack_tags = ?, repo_url = ?, live_url = ?, healthcheck_url = ?, status = ?, last_latency_ms = ?, last_checked_at = ?, icon_media_id = ?, sort_order = ?, updated_at = ?, seo_title = ?, seo_description = ?, og_image_id = ?, noindex = ?, lang = ?, translation_group = ?`
 	args := []any{
-		c.Slug, c.Name, c.Description, joinTags(c.StackTags), c.RepoURL, c.LiveURL, c.HealthcheckURL, string(c.Status), c.LastLatencyMS, formatNullTime(c.LastCheckedAt), iconID, c.SortOrder, formatTime(now), c.SEOTitle, c.SEODescription, c.OGImageID, noindex, c.Lang, c.TranslationGroup,
+		c.Slug, c.Name, c.Description, joinTags(c.StackTags), c.RepoURL, c.LiveURL, c.HealthcheckURL, string(c.Status), c.LastLatencyMS, r.db.FormatNullTime(c.LastCheckedAt), iconID, c.SortOrder, r.db.FormatTime(now), c.SEOTitle, c.SEODescription, c.OGImageID, noindex, c.Lang, c.TranslationGroup,
 	}
 	if r.hasColumn(ctx, "author_id") && r.hasColumn(ctx, "publish_status") && r.hasColumn(ctx, "moderator_verified") {
 		verInt := 0
@@ -166,7 +150,7 @@ func (r *ConstructRepo) Update(ctx context.Context, c *domain.Construct) error {
 
 	res, err := r.db.ExecContext(ctx, "UPDATE constructs SET "+setClause+" WHERE id = ?", args...)
 	if err != nil {
-		return mapSQLiteError(err)
+		return mapDBError(err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
@@ -181,7 +165,7 @@ func (r *ConstructRepo) Update(ctx context.Context, c *domain.Construct) error {
 func (r *ConstructRepo) Delete(ctx context.Context, id int64) error {
 	res, err := r.db.ExecContext(ctx, "DELETE FROM constructs WHERE id = ?", id)
 	if err != nil {
-		return mapSQLiteError(err)
+		return mapDBError(err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
@@ -226,7 +210,7 @@ func (r *ConstructRepo) scanConstructCols(row rowScanner, hasMod bool) (*domain.
 		return nil, domain.ErrNotFound
 	}
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	c.NoIndex = noindexInt == 1
 	c.ModeratorVerified = verifiedInt == 1
@@ -254,7 +238,7 @@ func (r *ConstructRepo) listConstructs(ctx context.Context, where string, args .
 	query := "SELECT " + cols + " FROM constructs " + where + " ORDER BY sort_order ASC, id ASC"
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	defer rows.Close()
 
@@ -293,21 +277,17 @@ func (r *ConstructRepo) RecordHealthCheck(ctx context.Context, check *domain.Con
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return mapDBError(err)
 	}
+	defer func() { _ = tx.Rollback() }()
 
-	res, err := tx.ExecContext(ctx, `
+	checkedAtVal := r.db.FormatTime(check.CheckedAt)
+	id, err := tx.InsertReturningID(ctx, `
 INSERT INTO construct_health_checks (construct_id, status, latency_ms, status_code, checked_at)
 VALUES (?, ?, ?, ?, ?)
-`, check.ConstructID, string(check.Status), check.LatencyMS, check.StatusCode, formatTime(check.CheckedAt))
+`, check.ConstructID, string(check.Status), check.LatencyMS, check.StatusCode, checkedAtVal)
 	if err != nil {
-		_ = tx.Rollback()
-		return mapSQLiteError(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		_ = tx.Rollback()
-		return err
+		return mapDBError(err)
 	}
 	check.ID = id
 
@@ -315,13 +295,12 @@ VALUES (?, ?, ?, ?, ?)
 UPDATE constructs
 SET status = ?, last_latency_ms = ?, last_checked_at = ?, updated_at = ?
 WHERE id = ?
-`, string(check.Status), check.LatencyMS, formatTime(check.CheckedAt), formatTime(time.Now().UTC()), check.ConstructID)
+`, string(check.Status), check.LatencyMS, checkedAtVal, r.db.FormatTime(time.Now().UTC()), check.ConstructID)
 	if err != nil {
-		_ = tx.Rollback()
-		return mapSQLiteError(err)
+		return mapDBError(err)
 	}
 
-	return tx.Commit()
+	return mapDBError(tx.Commit())
 }
 
 func (r *ConstructRepo) ListHealthChecks(ctx context.Context, constructID int64, limit int) ([]domain.ConstructHealthCheck, error) {
@@ -336,7 +315,7 @@ ORDER BY checked_at DESC, id DESC
 LIMIT ?
 `, constructID, limit)
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	defer rows.Close()
 
@@ -366,9 +345,9 @@ LIMIT ?
 }
 
 func (r *ConstructRepo) PruneHealthChecks(ctx context.Context, olderThan time.Time) (int64, error) {
-	res, err := r.db.ExecContext(ctx, "DELETE FROM construct_health_checks WHERE checked_at < ?", formatTime(olderThan))
+	res, err := r.db.ExecContext(ctx, "DELETE FROM construct_health_checks WHERE checked_at < ?", r.db.FormatTime(olderThan))
 	if err != nil {
-		return 0, mapSQLiteError(err)
+		return 0, mapDBError(err)
 	}
 	return res.RowsAffected()
 }

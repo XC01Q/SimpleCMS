@@ -25,15 +25,19 @@ func (r *BackgroundRepo) GetByUser(ctx context.Context, userID int64) (*domain.U
 		return nil, domain.ErrNotFound
 	}
 	var p domain.UserBackgroundPref
-	err := r.db.SQL().QueryRowContext(ctx, `
+	var updatedRaw any
+	err := r.db.QueryRowContext(ctx, `
 		SELECT user_id, mode, scene, preset, seed, updated_at
 		FROM user_background_prefs
 		WHERE user_id = ?`, userID,
-	).Scan(&p.UserID, &p.Mode, &p.Scene, &p.Preset, &p.Seed, &p.UpdatedAt)
+	).Scan(&p.UserID, &p.Mode, &p.Scene, &p.Preset, &p.Seed, &updatedRaw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.ErrNotFound
 	}
 	if err != nil {
+		return nil, mapDBError(err)
+	}
+	if p.UpdatedAt, err = parseTime(updatedRaw); err != nil {
 		return nil, err
 	}
 	return &p, nil
@@ -46,16 +50,12 @@ func (r *BackgroundRepo) Upsert(ctx context.Context, pref *domain.UserBackground
 	}
 	now := time.Now().UTC()
 	pref.UpdatedAt = now
-	_, err := r.db.SQL().ExecContext(ctx, `
+	upsert := r.db.Dialect().UpsertClause([]string{"user_id"}, []string{"mode", "scene", "preset", "seed", "updated_at"})
+	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO user_background_prefs (user_id, mode, scene, preset, seed, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT(user_id) DO UPDATE SET
-			mode = excluded.mode,
-			scene = excluded.scene,
-			preset = excluded.preset,
-			seed = excluded.seed,
-			updated_at = excluded.updated_at`,
-		pref.UserID, pref.Mode, pref.Scene, pref.Preset, pref.Seed, now,
+		`+upsert,
+		pref.UserID, pref.Mode, pref.Scene, pref.Preset, pref.Seed, r.db.FormatTime(now),
 	)
-	return err
+	return mapDBError(err)
 }

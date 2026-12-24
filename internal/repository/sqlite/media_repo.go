@@ -9,14 +9,14 @@ import (
 	"github.com/simplecms/simplecms/internal/domain"
 )
 
-// MediaRepo implements domain.MediaRepository backed by SQLite.
+// MediaRepo implements domain.MediaRepository backed by a dialect-aware *DB.
 type MediaRepo struct {
-	db *sql.DB
+	db *DB
 }
 
 // NewMediaRepo returns a new MediaRepo.
 func NewMediaRepo(db *DB) *MediaRepo {
-	return &MediaRepo{db: db.SQL()}
+	return &MediaRepo{db: db}
 }
 
 func (r *MediaRepo) Create(ctx context.Context, m *domain.Media) error {
@@ -26,8 +26,8 @@ func (r *MediaRepo) Create(ctx context.Context, m *domain.Media) error {
 	_, err := r.db.ExecContext(ctx, `
 INSERT INTO media (id, original_name, stored_name, dithered_name, mime_type, size_bytes, width, height, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-`, m.ID, m.OriginalName, m.StoredName, m.DitheredName, m.MimeType, m.SizeBytes, m.Width, m.Height, formatTime(m.CreatedAt))
-	return mapSQLiteError(err)
+`, m.ID, m.OriginalName, m.StoredName, m.DitheredName, m.MimeType, m.SizeBytes, m.Width, m.Height, r.db.FormatTime(m.CreatedAt))
+	return mapDBError(err)
 }
 
 func (r *MediaRepo) GetByID(ctx context.Context, id string) (*domain.Media, error) {
@@ -41,7 +41,7 @@ FROM media WHERE id = ?
 		return nil, domain.ErrNotFound
 	}
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	if m.CreatedAt, err = parseTime(createdRaw); err != nil {
 		return nil, err
@@ -55,7 +55,7 @@ SELECT id, original_name, stored_name, dithered_name, mime_type, size_bytes, wid
 FROM media ORDER BY created_at DESC
 `)
 	if err != nil {
-		return nil, mapSQLiteError(err)
+		return nil, mapDBError(err)
 	}
 	defer rows.Close()
 
@@ -77,7 +77,7 @@ FROM media ORDER BY created_at DESC
 func (r *MediaRepo) Delete(ctx context.Context, id string) error {
 	res, err := r.db.ExecContext(ctx, "DELETE FROM media WHERE id = ?", id)
 	if err != nil {
-		return mapSQLiteError(err)
+		return mapDBError(err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {

@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/simplecms/simplecms/internal/database"
 )
 
 //go:embed migrations/*.sql
@@ -57,6 +59,9 @@ func (d *DB) MigrateModule(ctx context.Context, moduleID string, fsys fs.FS) err
 			d.BumpSchemaEpoch()
 		}
 	}()
+	dialect := d.Dialect()
+	isSQLite := d.Engine() == database.EngineSQLite
+
 	for _, m := range migrations {
 		if applied[m.version] {
 			continue
@@ -67,12 +72,23 @@ func (d *DB) MigrateModule(ctx context.Context, moduleID string, fsys fs.FS) err
 			return fmt.Errorf("begin %s migration %d (%s): %w", moduleID, m.version, m.name, err)
 		}
 
-		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("execute %s migration %d (%s): %w", moduleID, m.version, m.name, err)
+		if isSQLite {
+			if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("execute %s migration %d (%s): %w", moduleID, m.version, m.name, err)
+			}
+		} else {
+			translated := dialect.TranslateDDL(m.sql)
+			for _, stmt := range database.SplitStatements(translated) {
+				if _, err := tx.ExecContext(ctx, stmt); err != nil {
+					_ = tx.Rollback()
+					return fmt.Errorf("execute %s migration %d (%s): %w", moduleID, m.version, m.name, err)
+				}
+			}
 		}
 
-		if _, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations (module, version, name) VALUES (?, ?, ?)", moduleID, m.version, m.name); err != nil {
+		insertSQL := dialect.Rebind("INSERT INTO schema_migrations (module, version, name) VALUES (?, ?, ?)")
+		if _, err := tx.ExecContext(ctx, insertSQL, moduleID, m.version, m.name); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("record %s migration %d (%s): %w", moduleID, m.version, m.name, err)
 		}
@@ -115,6 +131,9 @@ func (d *DB) RollbackModule(ctx context.Context, moduleID string, fsys fs.FS, ta
 			d.BumpSchemaEpoch()
 		}
 	}()
+	dialect := d.Dialect()
+	isSQLite := d.Engine() == database.EngineSQLite
+
 	for _, m := range downs {
 		if m.version <= targetVersion || !applied[m.version] {
 			continue
@@ -123,11 +142,22 @@ func (d *DB) RollbackModule(ctx context.Context, moduleID string, fsys fs.FS, ta
 		if err != nil {
 			return fmt.Errorf("begin rollback %s v%d: %w", moduleID, m.version, err)
 		}
-		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("execute rollback %s v%d (%s): %w", moduleID, m.version, m.name, err)
+		if isSQLite {
+			if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("execute rollback %s v%d (%s): %w", moduleID, m.version, m.name, err)
+			}
+		} else {
+			translated := dialect.TranslateDDL(m.sql)
+			for _, stmt := range database.SplitStatements(translated) {
+				if _, err := tx.ExecContext(ctx, stmt); err != nil {
+					_ = tx.Rollback()
+					return fmt.Errorf("execute rollback %s v%d (%s): %w", moduleID, m.version, m.name, err)
+				}
+			}
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM schema_migrations WHERE module = ? AND version = ?", moduleID, m.version); err != nil {
+		deleteSQL := dialect.Rebind("DELETE FROM schema_migrations WHERE module = ? AND version = ?")
+		if _, err := tx.ExecContext(ctx, deleteSQL, moduleID, m.version); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("delete rollback record %s v%d: %w", moduleID, m.version, err)
 		}
@@ -145,7 +175,8 @@ func (d *DB) ModuleSchemaVersion(ctx context.Context, moduleID string) (int, err
 		return 0, err
 	}
 	var ver int
-	err := d.sql.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) FROM schema_migrations WHERE module = ?", moduleID).Scan(&ver)
+	query := d.Dialect().Rebind("SELECT COALESCE(MAX(version), 0) FROM schema_migrations WHERE module = ?")
+	err := d.sql.QueryRowContext(ctx, query, moduleID).Scan(&ver)
 	return ver, err
 }
 
@@ -158,8 +189,13 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 	applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 	PRIMARY KEY (module, version)
 );`
-	if _, err := d.sql.ExecContext(ctx, createTableSQL); err != nil {
+	stmt := d.Dialect().TranslateDDL(createTableSQL)
+	if _, err := d.sql.ExecContext(ctx, stmt); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
+	}
+
+	if d.Engine() != database.EngineSQLite {
+		return nil
 	}
 
 	hasModuleCol, err := d.tableHasColumn(ctx, "schema_migrations", "module")
@@ -226,7 +262,8 @@ func (d *DB) tableHasColumn(ctx context.Context, tableName, colName string) (boo
 }
 
 func (d *DB) appliedVersions(ctx context.Context, moduleID string) (map[int]bool, error) {
-	rows, err := d.sql.QueryContext(ctx, "SELECT version FROM schema_migrations WHERE module = ?", moduleID)
+	query := d.Dialect().Rebind("SELECT version FROM schema_migrations WHERE module = ?")
+	rows, err := d.sql.QueryContext(ctx, query, moduleID)
 	if err != nil {
 		return nil, fmt.Errorf("query schema_migrations (%s): %w", moduleID, err)
 	}

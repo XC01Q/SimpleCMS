@@ -10,13 +10,18 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/simplecms/simplecms/internal/database"
 	_ "modernc.org/sqlite"
 )
 
-// DB wraps a SQLite connection pool configured for WAL mode and foreign keys.
+// DB wraps a database connection pool configured for WAL mode and foreign keys on SQLite,
+// while supporting alternate engines via OpenWithConfig.
 type DB struct {
 	sql         *sql.DB
+	db          *database.DB
 	dbPath      string
+	engine      database.Engine
+	dialect     database.Dialect
 	schemaEpoch atomic.Int64
 }
 
@@ -37,51 +42,115 @@ func (d *DB) BumpSchemaEpoch() {
 
 // Open initializes a SQLite database at dbPath (or ":memory:") with WAL and foreign keys.
 func Open(ctx context.Context, dbPath string) (*DB, error) {
-	isMemory := dbPath == ":memory:" || strings.HasPrefix(dbPath, "file::memory:")
-	if !isMemory {
-		dir := filepath.Dir(dbPath)
-		if dir != "" && dir != "." {
-			if err := os.MkdirAll(dir, 0o750); err != nil {
-				return nil, fmt.Errorf("create db directory %q: %w", dir, err)
+	return OpenWithConfig(ctx, database.Config{
+		Engine: database.EngineSQLite,
+		Path:   dbPath,
+	})
+}
+
+// OpenWithConfig opens a database connection pool using internal/database configuration.
+// It preserves SQLite behavior for EngineSQLite and attaches dialect metadata for all engines.
+func OpenWithConfig(ctx context.Context, cfg database.Config) (*DB, error) {
+	if cfg.Engine == "" {
+		cfg.Engine = database.EngineSQLite
+	}
+	engine := database.NormalizeEngine(string(cfg.Engine))
+	if engine == database.EngineSQLite {
+		dbPath := cfg.Path
+		isMemory := dbPath == ":memory:" || strings.HasPrefix(dbPath, "file::memory:")
+		if !isMemory {
+			dir := filepath.Dir(dbPath)
+			if dir != "" && dir != "." {
+				if err := os.MkdirAll(dir, 0o750); err != nil {
+					return nil, fmt.Errorf("create db directory %q: %w", dir, err)
+				}
 			}
 		}
-	}
 
-	dsn := buildDSN(dbPath, isMemory)
-	sqlDB, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, fmt.Errorf("open sqlite %q: %w", dbPath, err)
-	}
-
-	if isMemory {
-		sqlDB.SetMaxOpenConns(1)
-		sqlDB.SetMaxIdleConns(1)
-	} else {
-		sqlDB.SetMaxOpenConns(4)
-		sqlDB.SetMaxIdleConns(4)
-	}
-
-	if err := sqlDB.PingContext(ctx); err != nil {
-		_ = sqlDB.Close()
-		return nil, fmt.Errorf("ping sqlite: %w", err)
-	}
-
-	// Ensure pragmas are active on the connection.
-	if _, err := sqlDB.ExecContext(ctx, "PRAGMA foreign_keys = ON;"); err != nil {
-		_ = sqlDB.Close()
-		return nil, fmt.Errorf("enable foreign_keys: %w", err)
-	}
-	if !isMemory {
-		if _, err := sqlDB.ExecContext(ctx, "PRAGMA journal_mode = WAL;"); err != nil {
-			_ = sqlDB.Close()
-			return nil, fmt.Errorf("enable WAL mode: %w", err)
+		dsn := buildDSN(dbPath, isMemory)
+		sqlDB, err := sql.Open("sqlite", dsn)
+		if err != nil {
+			return nil, fmt.Errorf("open sqlite %q: %w", dbPath, err)
 		}
+
+		if isMemory {
+			sqlDB.SetMaxOpenConns(1)
+			sqlDB.SetMaxIdleConns(1)
+		} else {
+			maxOpen := cfg.MaxOpenConns
+			if maxOpen <= 0 {
+				maxOpen = 4
+			}
+			maxIdle := cfg.MaxIdleConns
+			if maxIdle <= 0 {
+				maxIdle = 4
+			}
+			sqlDB.SetMaxOpenConns(maxOpen)
+			sqlDB.SetMaxIdleConns(maxIdle)
+		}
+		if cfg.ConnMaxLifetime > 0 {
+			sqlDB.SetConnMaxLifetime(cfg.ConnMaxLifetime)
+		}
+
+		if err := sqlDB.PingContext(ctx); err != nil {
+			_ = sqlDB.Close()
+			return nil, fmt.Errorf("ping sqlite: %w", err)
+		}
+
+		// Ensure pragmas are active on the connection.
+		if _, err := sqlDB.ExecContext(ctx, "PRAGMA foreign_keys = ON;"); err != nil {
+			_ = sqlDB.Close()
+			return nil, fmt.Errorf("enable foreign_keys: %w", err)
+		}
+		if !isMemory {
+			if _, err := sqlDB.ExecContext(ctx, "PRAGMA journal_mode = WAL;"); err != nil {
+				_ = sqlDB.Close()
+				return nil, fmt.Errorf("enable WAL mode: %w", err)
+			}
+		}
+
+		return &DB{
+			sql:     sqlDB,
+			dbPath:  dbPath,
+			engine:  database.EngineSQLite,
+			dialect: database.DialectFor(database.EngineSQLite),
+		}, nil
 	}
 
+	wrapped, err := database.Open(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
 	return &DB{
-		sql:    sqlDB,
-		dbPath: dbPath,
+		sql:     wrapped.SQL(),
+		db:      wrapped,
+		engine:  wrapped.Engine(),
+		dialect: wrapped.Dialect(),
 	}, nil
+}
+
+// Engine returns the active database engine.
+func (d *DB) Engine() database.Engine {
+	if d == nil || d.engine == "" {
+		return database.EngineSQLite
+	}
+	return d.engine
+}
+
+// Dialect returns the active SQL dialect helper.
+func (d *DB) Dialect() database.Dialect {
+	if d == nil || d.dialect == nil {
+		return database.DialectFor(database.EngineSQLite)
+	}
+	return d.dialect
+}
+
+// Database returns the underlying *database.DB when opened via OpenWithConfig for a non-SQLite engine.
+func (d *DB) Database() *database.DB {
+	if d == nil {
+		return nil
+	}
+	return d.db
 }
 
 func buildDSN(dbPath string, isMemory bool) string {

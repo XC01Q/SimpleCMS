@@ -1,11 +1,45 @@
 package config
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 )
+
+var reservedAdminPrefixes = []string{
+	"/static",
+	"/media",
+	"/api",
+	"/datalogs",
+	"/constructs",
+	"/login",
+	"/register",
+	"/logout",
+	"/me",
+	"/setup",
+	"/comments",
+	"/reactions",
+	"/reports",
+	"/metrics",
+	"/rss.xml",
+	"/atom.xml",
+	"/sitemap.xml",
+	"/robots.txt",
+	"/llms.txt",
+	"/og",
+	"/auth",
+	"/.well-known",
+	"/en",
+	"/ru",
+	"/fr",
+	"/es",
+	"/de",
+	"/uk",
+	"/ja",
+}
 
 // Config holds runtime configuration loaded from environment variables.
 type Config struct {
@@ -19,6 +53,18 @@ type Config struct {
 	DisableHealthchecks bool
 	Secret              string
 	AdminPath           string
+	BackupDir           string
+	AdminConceal        bool
+	AdminIPAllowlist    string
+
+	// Database engine configuration (sqlite default; postgres/mysql optional)
+	DBEngine   string
+	DBHost     string
+	DBPort     int
+	DBName     string
+	DBUser     string
+	DBPassword string
+	DBTLS      string
 
 	// Cloudflare & Turnstile
 	CloudflareMode           string
@@ -58,6 +104,16 @@ func Load() Config {
 		DisableHealthchecks:      getEnvBool("SIMPLECMS_DISABLE_HEALTHCHECKS", false),
 		Secret:                   getEnv("SIMPLECMS_SECRET", ""),
 		AdminPath:                NormalizeAdminPath(getEnv("SIMPLECMS_ADMIN_PATH", "/_sysadmin")),
+		BackupDir:                getEnv("SIMPLECMS_BACKUP_DIR", "./data/backups"),
+		AdminConceal:             getEnvBool("SIMPLECMS_ADMIN_CONCEAL", false),
+		AdminIPAllowlist:         getEnv("SIMPLECMS_ADMIN_IP_ALLOWLIST", ""),
+		DBEngine:                 normalizeDBEngine(getEnv("SIMPLECMS_DB_ENGINE", "sqlite")),
+		DBHost:                   getEnv("SIMPLECMS_DB_HOST", ""),
+		DBPort:                   getEnvInt("SIMPLECMS_DB_PORT", 0),
+		DBName:                   getEnv("SIMPLECMS_DB_NAME", ""),
+		DBUser:                   getEnv("SIMPLECMS_DB_USER", ""),
+		DBPassword:               getEnv("SIMPLECMS_DB_PASSWORD", ""),
+		DBTLS:                    getEnv("SIMPLECMS_DB_TLS", "prefer"),
 		CloudflareMode:           strings.ToLower(getEnv("SIMPLECMS_CF_MODE", "off")),
 		CloudflareOriginLock:     getEnvBool("SIMPLECMS_CF_ORIGIN_LOCK", false),
 		CloudflareTrustedProxies: getEnv("SIMPLECMS_TRUSTED_PROXIES", "127.0.0.1/32,::1/128,172.16.0.0/12,10.0.0.0/8"),
@@ -131,4 +187,59 @@ func NormalizeAdminPath(raw string) string {
 		return "/_sysadmin"
 	}
 	return p
+}
+
+// ValidateAdminPath strictly validates a custom admin path prefix.
+// It rejects empty/root paths, missing leading slashes, whitespace, CR/LF,
+// backslashes, query/fragment delimiters, traversal sequences, double slashes,
+// paths longer than 64 bytes, reserved route prefixes, and characters outside
+// [a-zA-Z0-9/_-].
+func ValidateAdminPath(raw string) (string, error) {
+	if raw == "" {
+		return "", errors.New("admin path must not be empty")
+	}
+	if strings.ContainsAny(raw, " \t\r\n\\?#") {
+		return "", errors.New("admin path contains disallowed whitespace or control characters")
+	}
+	if !strings.HasPrefix(raw, "/") {
+		return "", errors.New("admin path must start with '/'")
+	}
+	if strings.Contains(raw, "..") {
+		return "", errors.New("admin path must not contain '..'")
+	}
+	p := strings.TrimRight(raw, "/")
+	if p == "" {
+		return "", errors.New("admin path must not be root '/'")
+	}
+	if strings.Contains(p, "//") {
+		return "", errors.New("admin path must not contain '//'")
+	}
+	if len(p) > 64 {
+		return "", errors.New("admin path must be at most 64 characters")
+	}
+	lower := strings.ToLower(p)
+	for _, prefix := range reservedAdminPrefixes {
+		if lower == prefix || strings.HasPrefix(lower, prefix+"/") {
+			return "", fmt.Errorf("admin path conflicts with reserved prefix %q", prefix)
+		}
+	}
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '/' && c != '_' && c != '-' {
+			return "", fmt.Errorf("admin path contains invalid character %q", c)
+		}
+	}
+	return p, nil
+}
+
+func normalizeDBEngine(raw string) string {
+	e := strings.ToLower(strings.TrimSpace(raw))
+	switch e {
+	case "":
+		return "sqlite"
+	case "postgresql":
+		return "postgres"
+	default:
+		return e
+	}
 }

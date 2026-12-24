@@ -1,0 +1,382 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <h1 class="window-title mono">{{T .Lang "admin.security.title"}}</h1>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  {{template "admin_nav" .}}
+
+  <div class="window-body security-stack">
+    {{if .Error}}<div class="alert mono" role="alert">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono" role="status">{{.Success}}</div>{{end}}
+
+    {{if .Security}}
+    {{if .Security.EnrollRequired}}
+    <div class="alert warn mono" role="alert">{{T .Lang "admin.security.enroll_required_warn"}}</div>
+    {{end}}
+
+    <!-- 1. SECURITY STATUS SUMMARY -->
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "admin.security.sec1_status"}}</div>
+      <div class="subpanel-body">
+        <div class="stat-grid mono" style="margin-bottom:0;">
+          <div class="stat-card">
+            <div class="stat-label">{{T .Lang "admin.security.stat_admin_route"}}</div>
+            <div class="stat-value sm">{{.Security.AdminPath}}</div>
+          </div>
+          <div class="stat-card {{if .Security.AdminConceal}}ok{{else}}warn{{end}}">
+            <div class="stat-label">{{T .Lang "admin.security.stat_conceal"}}</div>
+            <div class="stat-value sm">{{if .Security.AdminConceal}}{{T .Lang "admin.security.state_on"}}{{else}}{{T .Lang "admin.security.state_off"}}{{end}}</div>
+          </div>
+          <div class="stat-card {{if .Security.IPAllowlistEnabled}}ok{{end}}">
+            <div class="stat-label">{{T .Lang "admin.security.stat_ip_allow"}}</div>
+            <div class="stat-value sm">{{if .Security.IPAllowlistEnabled}}{{T .Lang "admin.security.state_enabled"}}{{else}}{{T .Lang "admin.security.state_disabled"}}{{end}}</div>
+          </div>
+          <div class="stat-card {{if .Security.TwoFactorEnabled}}ok{{else}}warn{{end}}">
+            <div class="stat-label">{{T .Lang "admin.security.stat_2fa"}}</div>
+            <div class="stat-value sm">{{if .Security.TwoFactorEnabled}}{{T .Lang "admin.security.state_enabled"}}{{else}}{{T .Lang "admin.security.state_disabled"}}{{end}}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">{{T .Lang "admin.security.stat_oauth"}}</div>
+            <div class="stat-value sm">{{len .Security.OAuthProviders}}</div>
+          </div>
+          <div class="stat-card {{if .Security.VaultEnabled}}ok{{else}}err{{end}}">
+            <div class="stat-label">{{T .Lang "admin.security.stat_vault"}}</div>
+            <div class="stat-value sm">{{if .Security.VaultEnabled}}{{T .Lang "admin.security.vault_ready"}}{{else}}{{T .Lang "admin.security.vault_off"}}{{end}}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. ADMINISTRATIVE ENTRY ROUTE & CONCEALMENT -->
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "admin.security.sec2_route"}}</div>
+      <div class="subpanel-body">
+        {{if or .Security.AdminPathEnvLocked .Security.AdminConcealEnvLocked}}
+        <div class="alert warn mono">{{T .Lang "admin.security.env_override_note"}}</div>
+        {{end}}
+        <form method="POST" action="{{.AdminPath}}/security/admin-path" class="form-grid">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <div class="field">
+            <label for="sec_admin_path">{{T .Lang "admin.security.admin_path_label"}}</label>
+            <input type="text" id="sec_admin_path" name="admin_path" class="mono" value="{{.Security.AdminPath}}" placeholder="/_sysadmin" {{if .Security.AdminPathEnvLocked}}readonly{{end}} required>
+            <span class="hint-text">{{T .Lang "setup.admin_path_hint"}}</span>
+          </div>
+          <div class="field">
+            <label for="sec_route_pw">{{T .Lang "admin.security.confirm_password"}}</label>
+            <input type="password" id="sec_route_pw" name="confirm_password" autocomplete="current-password" {{if .Security.HasPassword}}required{{end}}>
+          </div>
+          <div class="field full">
+            <label class="check-pill">
+              <input type="checkbox" name="admin_conceal" value="true" {{if .Security.AdminConceal}}checked{{end}} {{if .Security.AdminConcealEnvLocked}}disabled{{end}}>
+              <span>{{T .Lang "admin.security.admin_conceal_label"}}</span>
+            </label>
+            <span class="hint-text">{{T .Lang "setup.admin_conceal_hint"}}</span>
+          </div>
+          <div class="field full">
+            <button type="submit" class="btn btn-secondary mono" style="width:fit-content;">{{T .Lang "admin.security.save_route_btn"}}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- 3. IP ALLOWLIST -->
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "admin.security.sec3_ipallow"}}</div>
+      <div class="subpanel-body">
+        <div class="kv-list mono" style="margin-bottom:0.8rem;">
+          <span class="kv-key">{{T .Lang "admin.security.visible_ip"}}</span>
+          <span class="kv-val">{{if .Security.VisibleIP}}{{.Security.VisibleIP}}{{else}}-{{end}}</span>
+        </div>
+        {{if .Security.IPAllowlistEnvLocked}}
+        <div class="alert warn mono">{{T .Lang "admin.security.ipallow_env_locked"}}</div>
+        {{end}}
+        <form method="POST" action="{{.AdminPath}}/security/ip-allowlist" class="form-grid">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <div class="field full">
+            <label class="check-pill">
+              <input type="checkbox" name="ip_allowlist_enabled" value="true" {{if .Security.IPAllowlistEnabled}}checked{{end}} {{if .Security.IPAllowlistEnvLocked}}disabled{{end}}>
+              <span>{{T .Lang "admin.security.ipallow_enable_label"}}</span>
+            </label>
+          </div>
+          <div class="field full">
+            <label for="sec_ip_entries">{{T .Lang "admin.security.ipallow_entries_label"}}</label>
+            <textarea id="sec_ip_entries" name="ip_allowlist_entries" class="mono" rows="3" placeholder="203.0.113.10, 198.51.100.0/24, 2001:db8::/32" {{if .Security.IPAllowlistEnvLocked}}readonly{{end}}>{{.Security.IPAllowlistEntries}}</textarea>
+            <span class="hint-text">{{T .Lang "admin.security.ipallow_hint"}}</span>
+          </div>
+          <div class="field full">
+            <label class="check-pill">
+              <input type="checkbox" name="confirm_lockout" value="true" {{if .Security.IPAllowlistEnvLocked}}disabled{{end}}>
+              <span>{{T .Lang "admin.security.ipallow_confirm_lockout"}}</span>
+            </label>
+          </div>
+          <div class="field">
+            <label for="sec_ip_pw">{{T .Lang "admin.security.confirm_password"}}</label>
+            <input type="password" id="sec_ip_pw" name="confirm_password" autocomplete="current-password" {{if .Security.IPAllowlistEnvLocked}}disabled{{else if .Security.HasPassword}}required{{end}}>
+          </div>
+          <div class="field full">
+            <button type="submit" class="btn btn-secondary mono" style="width:fit-content;" {{if .Security.IPAllowlistEnvLocked}}disabled{{end}}>{{T .Lang "admin.security.save_ipallow_btn"}}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- 4. TWO-FACTOR AUTHENTICATION (TOTP) -->
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "admin.security.sec4_2fa"}}</div>
+      <div class="subpanel-body" style="display:flex; flex-direction:column; gap:1rem;">
+        {{if not .Security.VaultEnabled}}
+        <div class="alert mono">{{T .Lang "admin.security.vault_required_2fa"}}</div>
+        {{end}}
+
+        {{if .Security.RecoveryCodes}}
+        <div class="alert warn">
+          <div class="mono" style="font-weight:700; margin-bottom:0.45rem;">{{T .Lang "admin.security.recovery_once_warning"}}</div>
+          <div id="recovery-codes-list" class="recovery-grid mono">
+            {{range .Security.RecoveryCodes}}
+            <div class="recovery-code" data-code>{{.}}</div>
+            {{end}}
+          </div>
+          <div class="row-actions" style="margin-top:0.5rem;">
+            <button type="button" class="btn btn-secondary btn-sm mono" data-copy-target="recovery-codes-list" data-copied-label="{{T .Lang "bg.btn.copied"}}">{{T .Lang "admin.security.copy_codes_btn"}}</button>
+          </div>
+        </div>
+        {{end}}
+
+        {{if .Security.EnrollQRDataURI}}
+        <div class="totp-enroll-grid">
+          <div class="qr-box">
+            <img src="{{.Security.EnrollQRDataURI}}" alt="{{T .Lang "admin.security.totp_qr_alt"}}">
+          </div>
+          <div style="display:flex; flex-direction:column; gap:0.75rem;">
+            <p class="hint-text" style="margin:0;">{{T .Lang "admin.security.totp_scan_hint"}}</p>
+            <div>
+              <div class="kv-key mono" style="font-size:0.74rem; margin-bottom:0.25rem;">{{T .Lang "admin.security.totp_manual_key"}}</div>
+              <code class="secret-code-box mono">{{.Security.EnrollManualKey}}</code>
+            </div>
+            <form method="POST" action="{{.AdminPath}}/security/2fa/confirm" class="form-grid" style="max-width:340px; grid-template-columns:1fr;">
+              <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+              <div class="field">
+                <label for="totp_confirm_code">{{T .Lang "admin.security.totp_confirm_label"}}</label>
+                <input type="text" id="totp_confirm_code" name="totp_code" class="mono" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required>
+              </div>
+              <button type="submit" class="btn btn-success mono">{{T .Lang "admin.security.totp_confirm_btn"}}</button>
+            </form>
+          </div>
+        </div>
+        {{else if not .Security.TwoFactorEnabled}}
+        <div>
+          <p class="hint-text" style="margin-top:0;">{{T .Lang "admin.security.totp_disabled_hint"}}</p>
+          <form method="POST" action="{{.AdminPath}}/security/2fa/begin" style="margin-top:0.65rem;">
+            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+            <button type="submit" class="btn mono" {{if not .Security.VaultEnabled}}disabled{{end}}>{{T .Lang "admin.security.totp_enable_btn"}}</button>
+          </form>
+        </div>
+        {{else}}
+        <div class="kv-list mono">
+          <span class="kv-key">{{T .Lang "admin.security.stat_2fa"}}</span>
+          <span class="kv-val" style="color:var(--success);">{{T .Lang "admin.security.state_enabled"}}</span>
+          <span class="kv-key">{{T .Lang "admin.security.recovery_left_label"}}</span>
+          <span class="kv-val">{{.Security.RecoveryCodesLeft}}</span>
+        </div>
+
+        <div class="grid-2">
+          <form method="POST" action="{{.AdminPath}}/security/2fa/recovery-regen" class="provider-card form-grid" style="grid-template-columns:1fr; margin-bottom:0;">
+            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+            <div class="mono" style="font-size:0.78rem; font-weight:700;">{{T .Lang "admin.security.regen_codes_title"}}</div>
+            <div class="field">
+              <label for="regen_pw">{{T .Lang "admin.security.confirm_password"}}</label>
+              <input type="password" id="regen_pw" name="confirm_password" autocomplete="current-password" {{if .Security.HasPassword}}required{{end}}>
+            </div>
+            <div class="field">
+              <label for="regen_code">{{T .Lang "admin.security.second_factor_label"}}</label>
+              <input type="text" id="regen_code" name="totp_code" class="mono" autocomplete="one-time-code" required>
+            </div>
+            <button type="submit" class="btn btn-secondary btn-sm mono">{{T .Lang "admin.security.regen_codes_btn"}}</button>
+          </form>
+
+          <form method="POST" action="{{.AdminPath}}/security/2fa/disable" class="provider-card form-grid" style="grid-template-columns:1fr; margin-bottom:0;">
+            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+            <div class="mono" style="font-size:0.78rem; font-weight:700;">{{T .Lang "admin.security.disable_2fa_title"}}</div>
+            <div class="field">
+              <label for="disable_pw">{{T .Lang "admin.security.confirm_password"}}</label>
+              <input type="password" id="disable_pw" name="confirm_password" autocomplete="current-password" {{if .Security.HasPassword}}required{{end}}>
+            </div>
+            <div class="field">
+              <label for="disable_code">{{T .Lang "admin.security.second_factor_label"}}</label>
+              <input type="text" id="disable_code" name="totp_code" class="mono" autocomplete="one-time-code" required>
+            </div>
+            <button type="submit" class="btn btn-danger btn-sm mono">{{T .Lang "admin.security.disable_2fa_btn"}}</button>
+          </form>
+        </div>
+        {{end}}
+
+        <form method="POST" action="{{.AdminPath}}/security/2fa/policy" class="form-grid" style="padding-top:0.85rem; border-top:1px solid var(--border); align-items:end;">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <div class="field">
+            <label class="check-pill">
+              <input type="checkbox" name="require_admin_2fa" value="true" {{if .Security.RequireAdmin2FA}}checked{{end}}>
+              <span>{{T .Lang "admin.security.require_admin_2fa_label"}}</span>
+            </label>
+          </div>
+          <div class="field">
+            <label for="policy_pw">{{T .Lang "admin.security.confirm_password"}}</label>
+            <input type="password" id="policy_pw" name="confirm_password" autocomplete="current-password" {{if .Security.HasPassword}}required{{end}}>
+          </div>
+          <div class="field full">
+            <button type="submit" class="btn btn-secondary btn-sm mono" style="width:fit-content;">{{T .Lang "admin.security.save_policy_btn"}}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- 5. EXTERNAL AUTHENTICATION PROVIDERS (OAUTH2 / OIDC) -->
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "admin.security.sec5_oauth"}}</div>
+      <div class="subpanel-body">
+        {{if .Security.CallbackBaseURL}}
+        <p class="hint-text mono" style="margin-top:0; margin-bottom:0.85rem;">{{T .Lang "admin.security.oauth_callback_hint" "base" .Security.CallbackBaseURL}}</p>
+        {{end}}
+
+        {{if .Security.OAuthTestResult}}
+        <div class="alert {{if .Security.OAuthTestResult.OK}}success{{end}} mono" role="status">
+          <strong>{{.Security.OAuthTestResult.Provider}}:</strong> {{if .Security.OAuthTestResult.OK}}{{T .Lang "admin.security.oauth_test_ok"}}{{else}}{{T .Lang "admin.security.oauth_test_fail"}}{{end}} {{.Security.OAuthTestResult.Detail}}
+        </div>
+        {{end}}
+
+        {{range .Security.OAuthProviders}}
+        <div class="provider-card">
+          <div class="provider-card-head">
+            <span class="mono" style="font-weight:700;">{{.DisplayName}} <span class="kv-key">({{.ID}})</span></span>
+            <span class="row-actions">
+              <span class="backup-badge mono {{if .Enabled}}ok{{end}}">{{if .Enabled}}{{T $.Lang "admin.security.state_enabled"}}{{else}}{{T $.Lang "admin.security.state_disabled"}}{{end}}</span>
+              {{if .Enabled}}
+              <a class="btn btn-secondary btn-xs mono" href="{{$.AdminPath}}/security/oauth/link/{{.ID}}">{{T $.Lang "admin.security.oauth_link_btn"}}</a>
+              {{end}}
+              <form method="POST" action="{{$.AdminPath}}/security/oauth/test" class="inline-form">
+                <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                <input type="hidden" name="provider_id" value="{{.ID}}">
+                <button type="submit" class="btn btn-secondary btn-xs mono">{{T $.Lang "admin.security.oauth_test_btn"}}</button>
+              </form>
+            </span>
+          </div>
+          <form method="POST" action="{{$.AdminPath}}/security/oauth/save" class="form-grid">
+            <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+            <input type="hidden" name="provider_id" value="{{.ID}}">
+            <div class="field">
+              <label for="oa_name_{{.ID}}">{{T $.Lang "admin.security.oauth_display_name"}}</label>
+              <input type="text" id="oa_name_{{.ID}}" name="display_name" value="{{.DisplayName}}">
+            </div>
+            <div class="field">
+              <label for="oa_cid_{{.ID}}">{{T $.Lang "admin.security.oauth_client_id"}}</label>
+              <input type="text" id="oa_cid_{{.ID}}" name="client_id" class="mono" value="{{.ClientID}}" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="oa_sec_{{.ID}}">{{T $.Lang "admin.security.oauth_client_secret"}}</label>
+              <input type="password" id="oa_sec_{{.ID}}" name="client_secret" value="" autocomplete="new-password" placeholder="{{if .HasSecret}}{{T $.Lang "admin.security.oauth_secret_keep"}}{{else}}{{T $.Lang "admin.security.oauth_secret_new"}}{{end}}">
+            </div>
+            <div class="field">
+              <label for="oa_iss_{{.ID}}">{{T $.Lang "admin.security.oauth_issuer"}}</label>
+              <input type="url" id="oa_iss_{{.ID}}" name="issuer_url" class="mono" value="{{.IssuerURL}}" placeholder="https://issuer.example.com">
+            </div>
+            <div class="field">
+              <label for="oa_scp_{{.ID}}">{{T $.Lang "admin.security.oauth_scopes"}}</label>
+              <input type="text" id="oa_scp_{{.ID}}" name="scopes" class="mono" value="{{.Scopes}}" placeholder="openid email profile">
+            </div>
+            <div class="field" style="justify-content:center;">
+              <label class="check-pill">
+                <input type="checkbox" name="enabled" value="true" {{if .Enabled}}checked{{end}}>
+                <span>{{T $.Lang "admin.security.oauth_enable_label"}}</span>
+              </label>
+            </div>
+            <div class="field">
+              <label for="oa_pw_{{.ID}}">{{T $.Lang "admin.security.confirm_password"}}</label>
+              <input type="password" id="oa_pw_{{.ID}}" name="confirm_password" autocomplete="current-password" {{if $.Security.HasPassword}}required{{end}}>
+            </div>
+            <div class="field full">
+              <button type="submit" class="btn btn-secondary btn-sm mono" style="width:fit-content;" {{if not $.Security.VaultEnabled}}disabled{{end}}>{{T $.Lang "admin.security.oauth_save_btn"}}</button>
+            </div>
+          </form>
+        </div>
+        {{end}}
+
+        <div style="margin-top:1rem;">
+          <div class="kv-key mono" style="font-size:0.76rem; font-weight:700; margin-bottom:0.5rem;">{{T .Lang "admin.security.linked_identities_heading"}}</div>
+          {{if .Security.LinkedIdentities}}
+          <div class="table-wrap">
+            <table class="data-table mono">
+              <thead>
+                <tr>
+                  <th>{{T .Lang "admin.security.th_provider"}}</th>
+                  <th>{{T .Lang "admin.security.th_subject"}}</th>
+                  <th>{{T .Lang "admin.security.th_email"}}</th>
+                  <th>{{T .Lang "admin.security.th_linked_at"}}</th>
+                  <th>{{T .Lang "admin.col.actions"}}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {{range .Security.LinkedIdentities}}
+                <tr>
+                  <td>{{.Provider}}</td>
+                  <td>{{.Subject}}</td>
+                  <td>{{if .Email}}{{.Email}}{{else}}-{{end}}</td>
+                  <td>{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
+                  <td>
+                    <form method="POST" action="{{$.AdminPath}}/security/oauth/unlink" class="inline-form">
+                      <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                      <input type="hidden" name="identity_id" value="{{.ID}}">
+                      <button type="submit" class="btn btn-danger btn-xs mono">{{T $.Lang "admin.security.oauth_unlink_btn"}}</button>
+                    </form>
+                  </td>
+                </tr>
+                {{end}}
+              </tbody>
+            </table>
+          </div>
+          {{else}}
+          <div class="empty-state mono">{{T .Lang "admin.security.linked_empty"}}</div>
+          {{end}}
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. SESSION & LOGIN SECURITY SUMMARY -->
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "admin.security.sec6_sessions"}}</div>
+      <div class="subpanel-body">
+        <div class="kv-list mono">
+          <span class="kv-key">{{T .Lang "admin.security.sess_active_count"}}</span><span class="kv-val">{{.Security.ActiveSessionsCount}}</span>
+          <span class="kv-key">{{T .Lang "admin.security.sess_cookies"}}</span><span class="kv-val">{{T .Lang "admin.security.sess_cookies_val"}}</span>
+          <span class="kv-key">{{T .Lang "admin.security.sess_rate_limit"}}</span><span class="kv-val">{{T .Lang "admin.security.sess_rate_limit_val"}}</span>
+          <span class="kv-key">{{T .Lang "admin.security.sess_csrf"}}</span><span class="kv-val">{{T .Lang "admin.security.sess_csrf_val"}}</span>
+          <span class="kv-key">{{T .Lang "admin.security.sess_csp"}}</span><span class="kv-val">{{T .Lang "admin.security.sess_csp_val"}}</span>
+          <span class="kv-key">{{T .Lang "admin.security.stat_vault"}}</span><span class="kv-val">{{if .Security.VaultEnabled}}{{T .Lang "admin.security.vault_ready"}}{{else}}{{T .Lang "admin.security.vault_off"}}{{end}}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7. EMERGENCY RECOVERY CLI REFERENCE -->
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "admin.security.sec7_recovery"}}</div>
+      <div class="subpanel-body">
+        <p class="hint-text" style="margin-top:0; margin-bottom:0.65rem;">{{T .Lang "admin.security.recovery_cli_intro"}}</p>
+        {{if .Security.CLIHints}}
+        <pre class="cli-ref mono">{{range .Security.CLIHints}}{{.}}
+{{end}}</pre>
+        {{else}}
+        <pre class="cli-ref mono">simplecms 2fa reset --user &lt;username&gt;
+simplecms ipallow disable
+simplecms admin-path reset
+simplecms turnstile disable</pre>
+        {{end}}
+      </div>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{end}}

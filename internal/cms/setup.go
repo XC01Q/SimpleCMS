@@ -11,6 +11,7 @@ import (
 
 	"github.com/simplecms/simplecms/internal/auth"
 	"github.com/simplecms/simplecms/internal/config"
+	"github.com/simplecms/simplecms/internal/database"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/i18n"
 )
@@ -59,6 +60,19 @@ type SetupInput struct {
 	FeatureTelemetry  bool
 	FeatureAnalytics  bool
 	RegistrationMode  string
+
+	AdminPath            string
+	AdminConceal         bool
+	BackupScheduleHours  int
+	BackupRetentionCount int
+
+	DBEngine   string
+	DBHost     string
+	DBPort     int
+	DBName     string
+	DBUser     string
+	DBPassword string `json:"-"`
+	DBTLS      string
 }
 
 // SetupService manages first-run installation and permanent lock of /setup*.
@@ -159,6 +173,54 @@ func (s *SetupService) CompleteSetup(ctx context.Context, input SetupInput) erro
 	if !IsValidTheme(input.DefaultTheme) {
 		return fmt.Errorf("%w: invalid theme %q", domain.ErrValidation, input.DefaultTheme)
 	}
+	input.AdminPath = strings.TrimSpace(input.AdminPath)
+	if input.AdminPath != "" {
+		validatedAdminPath, err := config.ValidateAdminPath(input.AdminPath)
+		if err != nil {
+			return fmt.Errorf("%w: %v", domain.ErrValidation, err)
+		}
+		input.AdminPath = validatedAdminPath
+	}
+
+	switch input.BackupScheduleHours {
+	case 0, 24, 168:
+	default:
+		input.BackupScheduleHours = 0
+	}
+	if input.BackupRetentionCount < 0 {
+		input.BackupRetentionCount = 0
+	} else if input.BackupRetentionCount > 365 {
+		input.BackupRetentionCount = 365
+	}
+
+	dbEngine := database.NormalizeEngine(input.DBEngine)
+	switch dbEngine {
+	case database.EngineSQLite, database.EnginePostgres, database.EngineMySQL:
+	default:
+		return fmt.Errorf("%w: unsupported database engine %q", domain.ErrValidation, input.DBEngine)
+	}
+	input.DBEngine = string(dbEngine)
+	input.DBHost = strings.TrimSpace(input.DBHost)
+	input.DBName = strings.TrimSpace(input.DBName)
+	input.DBUser = strings.TrimSpace(input.DBUser)
+	input.DBTLS = strings.ToLower(strings.TrimSpace(input.DBTLS))
+
+	dbSummary := "sqlite"
+	if dbEngine != database.EngineSQLite {
+		dbCfg := database.Config{
+			Engine:   dbEngine,
+			Host:     input.DBHost,
+			Port:     input.DBPort,
+			Name:     input.DBName,
+			User:     input.DBUser,
+			Password: input.DBPassword,
+			TLS:      input.DBTLS,
+		}
+		if err := dbCfg.Validate(); err != nil {
+			return fmt.Errorf("%w: %v", domain.ErrValidation, err)
+		}
+		dbSummary = database.RedactedSummary(dbCfg)
+	}
 	if input.OwnerName == "" {
 		input.OwnerName = input.AdminUser
 	}
@@ -190,24 +252,42 @@ func (s *SetupService) CompleteSetup(ctx context.Context, input SetupInput) erro
 	}
 
 	settingsMap := map[string]string{
-		"site_name":          input.SiteName,
-		"site_domain":        input.SiteDomain,
-		"site_subtitle":      input.SiteSubtitle,
-		"site_lang":          input.SiteLang,
-		"admin_lang":         input.AdminLang,
-		"default_theme":      input.DefaultTheme,
-		"owner_name":         input.OwnerName,
-		"owner_role":         input.OwnerRole,
-		"owner_bio":          input.OwnerBio,
-		"owner_avatar_id":    strings.TrimSpace(input.OwnerAvatarID),
-		"owner_banner_id":    strings.TrimSpace(input.OwnerBannerID),
-		"feature_datalogs":   strconv.FormatBool(input.FeatureDatalogs),
-		"feature_constructs": strconv.FormatBool(input.FeatureConstructs),
-		"feature_cli":        strconv.FormatBool(input.FeatureCLI),
-		"feature_telemetry":  strconv.FormatBool(input.FeatureTelemetry),
-		"feature_analytics":  strconv.FormatBool(input.FeatureAnalytics),
-		"registration_mode":  regMode,
-		"is_installed":       "true",
+		"site_name":              input.SiteName,
+		"site_domain":            input.SiteDomain,
+		"site_subtitle":          input.SiteSubtitle,
+		"site_lang":              input.SiteLang,
+		"admin_lang":             input.AdminLang,
+		"default_theme":          input.DefaultTheme,
+		"owner_name":             input.OwnerName,
+		"owner_role":             input.OwnerRole,
+		"owner_bio":              input.OwnerBio,
+		"owner_avatar_id":        strings.TrimSpace(input.OwnerAvatarID),
+		"owner_banner_id":        strings.TrimSpace(input.OwnerBannerID),
+		"feature_datalogs":       strconv.FormatBool(input.FeatureDatalogs),
+		"feature_constructs":     strconv.FormatBool(input.FeatureConstructs),
+		"feature_cli":            strconv.FormatBool(input.FeatureCLI),
+		"feature_telemetry":      strconv.FormatBool(input.FeatureTelemetry),
+		"feature_analytics":      strconv.FormatBool(input.FeatureAnalytics),
+		"registration_mode":      regMode,
+		"admin_conceal":          strconv.FormatBool(input.AdminConceal),
+		"backup_schedule_hours":  strconv.Itoa(input.BackupScheduleHours),
+		"backup_retention_count": strconv.Itoa(input.BackupRetentionCount),
+		"db_engine":              input.DBEngine,
+		"db_summary":             dbSummary,
+		"is_installed":           "true",
+	}
+	if input.AdminPath != "" {
+		settingsMap["admin_path"] = input.AdminPath
+	}
+	if dbEngine != database.EngineSQLite {
+		// Never persist DBPassword in plaintext settings or logs.
+		settingsMap["db_host"] = input.DBHost
+		settingsMap["db_port"] = strconv.Itoa(input.DBPort)
+		settingsMap["db_name"] = input.DBName
+		settingsMap["db_user"] = input.DBUser
+		if input.DBTLS != "" {
+			settingsMap["db_tls"] = input.DBTLS
+		}
 	}
 	if input.Preset != "" {
 		settingsMap["active_preset"] = input.Preset

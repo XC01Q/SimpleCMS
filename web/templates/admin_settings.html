@@ -53,13 +53,28 @@
             <label for="s_banner_id">{{T .Lang "admin.settings.banner_id"}}</label>
             <input type="text" id="s_banner_id" name="owner_banner_id" value="{{index .Settings "owner_banner_id"}}">
           </div>
-          <div class="field">
-            <label for="s_theme">{{T .Lang "admin.settings.default_theme"}}</label>
-            <select id="s_theme" name="default_theme">
-              {{range .AllowedThemes}}
-              <option value="{{.}}" {{if eq (index $.Settings "default_theme") .}}selected{{end}}>{{.}}</option>
+          <div class="field full">
+            <span class="kv-key mono" style="font-size:0.78rem; font-weight:600;">{{T .Lang "admin.settings.default_theme"}}</span>
+            <div class="theme-grid" role="radiogroup" aria-label="{{T .Lang "admin.settings.default_theme"}}">
+              {{$curTheme := index .Settings "default_theme"}}
+              {{range .Themes}}
+              {{$selected := or (eq $curTheme .ID) (and (eq $curTheme "") .IsDefault)}}
+              <label class="theme-card {{if $selected}}active{{end}}" data-theme-card="{{.ID}}">
+                <input class="sr-only" type="radio" name="default_theme" value="{{.ID}}" {{if $selected}}checked{{end}}>
+                <span class="theme-swatches" aria-hidden="true">
+                  {{range .Swatches}}
+                  <span class="theme-swatch" style="background:{{.}};"></span>
+                  {{end}}
+                </span>
+                <span class="theme-card-head">
+                  <span class="theme-card-name">{{T $.Lang .NameKey}}</span>
+                  {{if .IsDefault}}<span class="theme-badge mono">{{T $.Lang "theme.default_badge"}}</span>{{end}}
+                </span>
+                <span class="theme-card-id mono">{{.ID}}</span>
+                <span class="theme-card-desc">{{T $.Lang .DescKey}}</span>
+              </label>
               {{end}}
-            </select>
+            </div>
           </div>
           <div class="field">
             <label for="s_anim">{{T .Lang "admin.settings.default_anim"}}</label>

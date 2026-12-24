@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="window">
   <div class="window-header">
-    <div class="window-title mono">{{T .Lang "setup.title"}}</div>
+    <h1 class="window-title mono">{{T .Lang "setup.title"}}</h1>
     <div class="window-controls" aria-hidden="true">
       <span class="win-btn min"></span>
       <span class="win-btn max"></span>
@@ -11,14 +11,21 @@
   <div class="window-body">
     <p class="kv-key" style="margin-top:0;">{{T .Lang "setup.intro"}}</p>
 
+    <ol class="setup-steps mono" aria-label="{{T .Lang "setup.steps_aria"}}">
+      <li><a class="setup-step active" href="#setup-step-1"><span class="setup-step-num">1</span><span>{{T .Lang "setup.step1"}}</span></a></li>
+      <li><a class="setup-step" href="#setup-step-2"><span class="setup-step-num">2</span><span>{{T .Lang "setup.step2"}}</span></a></li>
+      <li><a class="setup-step" href="#setup-step-3"><span class="setup-step-num">3</span><span>{{T .Lang "setup.step3"}}</span></a></li>
+      <li><a class="setup-step" href="#setup-step-4"><span class="setup-step-num">4</span><span>{{T .Lang "setup.step4"}}</span></a></li>
+    </ol>
+
     {{if .Error}}
-    <div class="alert mono">{{.Error}}</div>
+    <div class="alert mono" role="alert">{{.Error}}</div>
     {{end}}
 
     <form method="POST" action="/setup" enctype="multipart/form-data">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
 
-      <div class="subpanel" style="margin-bottom:1rem;">
+      <div id="setup-step-1" class="subpanel" style="margin-bottom:1rem;">
         <div class="subpanel-header mono">{{T .Lang "setup.sec1"}}</div>
         <div class="subpanel-body form-grid">
           <div class="field">
@@ -27,7 +34,7 @@
           </div>
           <div class="field">
             <label for="site_domain">{{T .Lang "setup.domain"}}</label>
-            <input type="text" id="site_domain" name="site_domain" value="{{.Form.SiteDomain}}" placeholder="https://example.org">
+            <input type="text" id="site_domain" name="site_domain" value="{{.Form.SiteDomain}}" placeholder="https://example.com">
           </div>
           <div class="field full">
             <label for="site_subtitle">{{T .Lang "setup.subtitle"}}</label>
@@ -52,7 +59,7 @@
         </div>
       </div>
 
-      <div class="subpanel" style="margin-bottom:1rem;">
+      <div id="setup-step-2" class="subpanel" style="margin-bottom:1rem;">
         <div class="subpanel-header mono">{{T .Lang "setup.sec2"}}</div>
         <div class="subpanel-body form-grid">
           <div class="field">
@@ -82,31 +89,43 @@
         </div>
       </div>
 
-      <div class="subpanel" style="margin-bottom:1rem;">
+      <div id="setup-step-3" class="subpanel" style="margin-bottom:1rem;">
         <div class="subpanel-header mono">{{T .Lang "setup.sec3"}}</div>
         <div class="subpanel-body form-grid">
           <div class="field">
             <label for="admin_user">{{T .Lang "setup.admin_user"}}</label>
-            <input type="text" id="admin_user" name="admin_user" value="{{.Form.AdminUser}}" minlength="3" required>
+            <input type="text" id="admin_user" name="admin_user" value="{{.Form.AdminUser}}" minlength="3" autocomplete="username" required>
           </div>
           <div class="field">
             <label for="admin_pass">{{T .Lang "setup.admin_pass"}}</label>
-            <input type="password" id="admin_pass" name="admin_pass" minlength="10" required>
+            <input type="password" id="admin_pass" name="admin_pass" minlength="10" autocomplete="new-password" required>
           </div>
           <div class="field full">
-            <label for="setup-default-theme">{{T .Lang "setup.default_theme"}}</label>
-            <select id="setup-default-theme" name="default_theme">
-              <option value="gnome-dark" {{if eq .Form.DefaultTheme "gnome-dark"}}selected{{end}}>gnome-dark (Adwaita Dark)</option>
-              <option value="blueprint-cyan" {{if eq .Form.DefaultTheme "blueprint-cyan"}}selected{{end}}>blueprint-cyan (Blue Blueprint)</option>
-              <option value="gits-phosphor" {{if eq .Form.DefaultTheme "gits-phosphor"}}selected{{end}}>gits-phosphor (Ghost Phosphor)</option>
-              <option value="dedsec-crimson" {{if eq .Form.DefaultTheme "dedsec-crimson"}}selected{{end}}>dedsec-crimson (Crimson Noir)</option>
-              <option value="night-city" {{if eq .Form.DefaultTheme "night-city"}}selected{{end}}>night-city (Cyber Amber)</option>
-            </select>
+            <span class="kv-key mono" style="font-size:0.78rem; font-weight:600;">{{T .Lang "setup.default_theme"}}</span>
+            <div class="theme-grid" role="radiogroup" aria-label="{{T .Lang "setup.default_theme"}}">
+              {{range .Themes}}
+              {{$selected := or (eq $.Form.DefaultTheme .ID) (and (eq $.Form.DefaultTheme "") .IsDefault)}}
+              <label class="theme-card {{if $selected}}active{{end}}" data-theme-card="{{.ID}}">
+                <input class="sr-only" type="radio" name="default_theme" value="{{.ID}}" {{if $selected}}checked{{end}}>
+                <span class="theme-swatches" aria-hidden="true">
+                  {{range .Swatches}}
+                  <span class="theme-swatch" style="background:{{.}};"></span>
+                  {{end}}
+                </span>
+                <span class="theme-card-head">
+                  <span class="theme-card-name">{{T $.Lang .NameKey}}</span>
+                  {{if .IsDefault}}<span class="theme-badge mono">{{T $.Lang "theme.default_badge"}}</span>{{end}}
+                </span>
+                <span class="theme-card-id mono">{{.ID}}</span>
+                <span class="theme-card-desc">{{T $.Lang .DescKey}}</span>
+              </label>
+              {{end}}
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="subpanel" style="margin-bottom:1rem;">
+      <div id="setup-step-4" class="subpanel" style="margin-bottom:1rem;">
         <div class="subpanel-header mono">{{T .Lang "setup.sec_preset"}}</div>
         <div class="subpanel-body form-grid">
           <div class="field full">
@@ -117,7 +136,7 @@
               <option value="community" {{if eq .Form.Preset "community"}}selected{{end}}>{{T .Lang "setup.preset_community"}}</option>
               <option value="full" {{if eq .Form.Preset "full"}}selected{{end}}>{{T .Lang "setup.preset_full"}}</option>
             </select>
-            <div class="kv-key" style="font-size:0.82rem; margin-top:0.35rem;">{{T .Lang "setup.preset_hint"}}</div>
+            <div class="hint-text">{{T .Lang "setup.preset_hint"}}</div>
           </div>
           <div class="field full">
             <label for="setup_reg_mode">{{T .Lang "admin.users.reg_mode"}}</label>
@@ -140,6 +159,105 @@
           <label class="check-pill"><input type="checkbox" name="feature_analytics" value="true" checked><span>{{T .Lang "setup.feat_analytics"}}</span></label>
         </div>
       </div>
+
+      <details class="advanced-panel">
+        <summary class="mono">{{T .Lang "setup.adv_title"}}</summary>
+        <div class="advanced-panel-body">
+          <p class="hint-text" style="margin:0;">{{T .Lang "setup.adv_hint"}}</p>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="db_engine">{{T .Lang "setup.db_engine"}}</label>
+              <select id="db_engine" name="db_engine">
+                {{$dbe := printf "%v" .Form.DBEngine}}
+                <option value="sqlite" {{if or (eq $dbe "") (eq $dbe "sqlite")}}selected{{end}}>{{T .Lang "setup.db_engine_sqlite"}}</option>
+                <option value="postgres" {{if eq $dbe "postgres"}}selected{{end}}>{{T .Lang "setup.db_engine_postgres"}}</option>
+                <option value="mysql" {{if eq $dbe "mysql"}}selected{{end}}>{{T .Lang "setup.db_engine_mysql"}}</option>
+              </select>
+            </div>
+
+            <div class="field" data-db-group="sqlite">
+              <label for="db_path">{{T .Lang "setup.db_path"}}</label>
+              <input type="text" id="db_path" name="db_path" value="" placeholder="./data/simplecms.db">
+            </div>
+
+            <div class="field" data-db-group="network">
+              <label for="db_host">{{T .Lang "setup.db_host"}}</label>
+              <input type="text" id="db_host" name="db_host" value="{{.Form.DBHost}}" placeholder="db.example.com">
+            </div>
+
+            <div class="field" data-db-group="network">
+              <label for="db_port">{{T .Lang "setup.db_port"}}</label>
+              <input type="number" id="db_port" name="db_port" min="1" max="65535" value="{{if .Form.DBPort}}{{.Form.DBPort}}{{end}}" placeholder="5432">
+            </div>
+
+            <div class="field" data-db-group="network">
+              <label for="db_name">{{T .Lang "setup.db_name"}}</label>
+              <input type="text" id="db_name" name="db_name" value="{{.Form.DBName}}" placeholder="simplecms">
+            </div>
+
+            <div class="field" data-db-group="network">
+              <label for="db_user">{{T .Lang "setup.db_user"}}</label>
+              <input type="text" id="db_user" name="db_user" value="{{.Form.DBUser}}" placeholder="simplecms">
+            </div>
+
+            <div class="field" data-db-group="network">
+              <label for="db_password">{{T .Lang "setup.db_password"}}</label>
+              <input type="password" id="db_password" name="db_password" value="" autocomplete="new-password" placeholder="{{T .Lang "setup.db_password_ph"}}">
+            </div>
+
+            <div class="field" data-db-group="network">
+              <label for="db_tls">{{T .Lang "setup.db_tls"}}</label>
+              <select id="db_tls" name="db_tls">
+                {{$tls := printf "%v" .Form.DBTLS}}
+                <option value="prefer" {{if or (eq $tls "") (eq $tls "prefer")}}selected{{end}}>prefer</option>
+                <option value="require" {{if eq $tls "require"}}selected{{end}}>require</option>
+                <option value="verify-full" {{if eq $tls "verify-full"}}selected{{end}}>verify-full</option>
+                <option value="disable" {{if eq $tls "disable"}}selected{{end}}>disable</option>
+              </select>
+            </div>
+
+            <div class="field full" data-db-group="network">
+              <div class="db-test-row">
+                <button type="button" id="btn-test-db" class="btn btn-secondary btn-sm mono" data-endpoint="/setup/test-db" data-label-testing="{{T .Lang "setup.db_testing"}}" data-label-ok="{{T .Lang "setup.db_test_ok"}}" data-label-err="{{T .Lang "setup.db_test_err"}}">{{T .Lang "setup.db_test_btn"}}</button>
+                <span id="test-db-result" class="db-test-status mono" role="status" aria-live="polite"></span>
+              </div>
+              <span class="hint-text">{{T .Lang "setup.db_password_note"}}</span>
+            </div>
+          </div>
+
+          <div class="form-grid" style="padding-top:0.75rem; border-top:1px solid var(--border);">
+            <div class="field">
+              <label for="setup_admin_path">{{T .Lang "setup.admin_path"}}</label>
+              <input type="text" id="setup_admin_path" name="admin_path" class="mono" value="{{.Form.AdminPath}}" placeholder="/_sysadmin">
+              <span class="hint-text">{{T .Lang "setup.admin_path_hint"}}</span>
+            </div>
+            <div class="field" style="justify-content:center;">
+              <label class="check-pill">
+                <input type="checkbox" name="admin_conceal" value="true" {{if .Form.AdminConceal}}checked{{end}}>
+                <span>{{T .Lang "setup.admin_conceal"}}</span>
+              </label>
+              <span class="hint-text">{{T .Lang "setup.admin_conceal_hint"}}</span>
+            </div>
+          </div>
+
+          <div class="form-grid" style="padding-top:0.75rem; border-top:1px solid var(--border);">
+            <div class="field">
+              <label for="setup_backup_schedule">{{T .Lang "setup.backup_schedule"}}</label>
+              {{$bs := printf "%v" .Form.BackupScheduleHours}}
+              <select id="setup_backup_schedule" name="backup_schedule_hours">
+                <option value="0" {{if or (eq $bs "") (eq $bs "0")}}selected{{end}}>{{T .Lang "admin.backups.sched_off"}}</option>
+                <option value="24" {{if eq $bs "24"}}selected{{end}}>{{T .Lang "admin.backups.sched_daily"}}</option>
+                <option value="168" {{if eq $bs "168"}}selected{{end}}>{{T .Lang "admin.backups.sched_weekly"}}</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="setup_backup_retention">{{T .Lang "setup.backup_retention"}}</label>
+              <input type="number" id="setup_backup_retention" name="backup_retention_count" min="1" max="100" value="{{if .Form.BackupRetentionCount}}{{.Form.BackupRetentionCount}}{{else}}7{{end}}">
+            </div>
+          </div>
+        </div>
+      </details>
 
       {{if .TurnstileEnabled}}
       <div class="js-cf-turnstile" style="margin-bottom:0.85rem;" data-sitekey="{{.TurnstileSiteKey}}" data-mode="{{.TurnstileWidgetMode}}" data-action="setup"></div>

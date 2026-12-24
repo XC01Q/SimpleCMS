@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/accounts"
@@ -24,9 +25,10 @@ import (
 	"github.com/simplecms/simplecms/internal/handler"
 	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
-	"github.com/simplecms/simplecms/internal/module"
 	"github.com/simplecms/simplecms/internal/moderation"
+	"github.com/simplecms/simplecms/internal/module"
 	"github.com/simplecms/simplecms/internal/notifications"
+	"github.com/simplecms/simplecms/internal/oauth"
 	"github.com/simplecms/simplecms/internal/rbac"
 	"github.com/simplecms/simplecms/internal/reactions"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
@@ -40,12 +42,12 @@ const Version = "1.0.0"
 
 // Server encapsulates the HTTP router, CMS services, middleware chain, and lifecycle management.
 type Server struct {
-	cfg       config.Config
-	db        *sqlite.DB
-	bus       *eventbus.Bus
-	logger    *slog.Logger
-	mux       *http.ServeMux
-	httpSrv   *http.Server
+	cfg          config.Config
+	db           *sqlite.DB
+	bus          *eventbus.Bus
+	logger       *slog.Logger
+	mux          *http.ServeMux
+	httpSrv      *http.Server
 	startedAt    time.Time
 	workerMu     sync.Mutex
 	shuttingDown bool
@@ -53,34 +55,34 @@ type Server struct {
 	cfPurgeSem   chan struct{}
 	workerStop   context.CancelFunc
 
-	settingsRepo  domain.SettingsRepository
-	userRepo      domain.UserRepository
-	sessionRepo   domain.SessionRepository
-	analyticsRepo domain.AnalyticsRepository
-	auditRepo     domain.AuditRepository
-	notFoundRepo  domain.NotFoundRepository
-	indexNowRepo  domain.IndexNowRepository
-	vault         *security.Vault
-	cfMgr         *cloudflare.Manager
-	turnstileSvc  *turnstile.Service
-	cfHandler     *handler.CloudflareHandler
-	redirectSvc   *seo.RedirectService
-	indexNowSvc   *seo.IndexNowService
-	notFoundTrack *seo.NotFoundTracker
-	ogGen         *seo.OGGenerator
-	seoAdminH     *handler.SEOAdminHandler
-	publicH       *handler.PublicHandler
-	rbacRepo      domain.RBACRepository
-	rbacSvc       *rbac.Service
-	accountsRepo  domain.AccountsRepository
-	accountsSvc   *accounts.Service
-	rbacAdminH       *handler.RBACAdminHandler
-	accountsPubH     *handler.AccountsPublicHandler
-	accountsAdmH     *handler.AccountsAdminHandler
-	moderationRepo   domain.ModerationRepository
-	moderationSvc    *moderation.Service
-	moderationAdmH   *handler.ModerationAdminHandler
-	moderationAuthH  *handler.ModerationAuthorHandler
+	settingsRepo      domain.SettingsRepository
+	userRepo          domain.UserRepository
+	sessionRepo       domain.SessionRepository
+	analyticsRepo     domain.AnalyticsRepository
+	auditRepo         domain.AuditRepository
+	notFoundRepo      domain.NotFoundRepository
+	indexNowRepo      domain.IndexNowRepository
+	vault             *security.Vault
+	cfMgr             *cloudflare.Manager
+	turnstileSvc      *turnstile.Service
+	cfHandler         *handler.CloudflareHandler
+	redirectSvc       *seo.RedirectService
+	indexNowSvc       *seo.IndexNowService
+	notFoundTrack     *seo.NotFoundTracker
+	ogGen             *seo.OGGenerator
+	seoAdminH         *handler.SEOAdminHandler
+	publicH           *handler.PublicHandler
+	rbacRepo          domain.RBACRepository
+	rbacSvc           *rbac.Service
+	accountsRepo      domain.AccountsRepository
+	accountsSvc       *accounts.Service
+	rbacAdminH        *handler.RBACAdminHandler
+	accountsPubH      *handler.AccountsPublicHandler
+	accountsAdmH      *handler.AccountsAdminHandler
+	moderationRepo    domain.ModerationRepository
+	moderationSvc     *moderation.Service
+	moderationAdmH    *handler.ModerationAdminHandler
+	moderationAuthH   *handler.ModerationAuthorHandler
 	commentsRepo      domain.CommentsRepository
 	commentsSvc       *comments.Service
 	commentsH         *handler.CommentsHandler
@@ -93,21 +95,35 @@ type Server struct {
 	bgPrefsRepo       domain.BackgroundPrefsRepository
 	bgH               *handler.BackgroundHandler
 	authMgr           *auth.Manager
-	csrfMgr       *auth.CSRFManager
-	setupSvc      *cms.SetupService
-	postSvc       *cms.PostService
-	constructSvc  *cms.ConstructService
-	mediaSvc      *cms.MediaService
-	backupSvc     *cms.BackupService
-	tracker       *analytics.Tracker
-	collector     *metrics.Collector
-	renderer      *handler.TemplateRenderer
-	registry      *module.Registry
-	adminH        *handler.AdminHandler
-	setupH        *handler.SetupHandler
-	seoH          *handler.SEOHandler
-	cliH          *handler.CLIHandler
-	sseH          *handler.SSEHandler
+	csrfMgr           *auth.CSRFManager
+	setupSvc          *cms.SetupService
+	postSvc           *cms.PostService
+	constructSvc      *cms.ConstructService
+	mediaSvc          *cms.MediaService
+	backupSvc         *cms.BackupService
+	tracker           *analytics.Tracker
+	collector         *metrics.Collector
+	renderer          *handler.TemplateRenderer
+	registry          *module.Registry
+	adminH            *handler.AdminHandler
+	setupH            *handler.SetupHandler
+	seoH              *handler.SEOHandler
+	cliH              *handler.CLIHandler
+	sseH              *handler.SSEHandler
+
+	secAuthRepo        domain.SecurityAuthRepository
+	backupRecordRepo   domain.BackupRecordRepository
+	totpSvc            *auth.TOTPService
+	oauthSvc           *oauth.Service
+	backupMgr          *cms.BackupManager
+	securityAdmH       *handler.SecurityAdminHandler
+	backupAdmH         *handler.BackupAdminHandler
+	oauthH             *handler.OAuthHandler
+	adminRouteState    atomic.Pointer[AdminRouteState]
+	mountAdminPath     string
+	adminPathEnvLocked bool
+	concealEnvLocked   bool
+	ipAllowEnvLocked   bool
 }
 
 // New constructs a Server with all services, routes, and security middleware wired.
@@ -117,10 +133,10 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 	}
 
 	s := &Server{
-		cfg:       cfg,
-		db:        db,
-		bus:       bus,
-		logger:    logger,
+		cfg:        cfg,
+		db:         db,
+		bus:        bus,
+		logger:     logger,
 		mux:        http.NewServeMux(),
 		startedAt:  time.Now().UTC(),
 		cfPurgeSem: make(chan struct{}, 4),
@@ -132,6 +148,21 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 	}
 	s.renderer = renderer
 
+	s.mountAdminPath = config.NormalizeAdminPath(cfg.AdminPath)
+	if envPath, ok := os.LookupEnv("SIMPLECMS_ADMIN_PATH"); ok && strings.TrimSpace(envPath) != "" {
+		s.adminPathEnvLocked = true
+	}
+	if envConceal, ok := os.LookupEnv("SIMPLECMS_ADMIN_CONCEAL"); ok && strings.TrimSpace(envConceal) != "" {
+		s.concealEnvLocked = true
+	}
+	if envAllow, ok := os.LookupEnv("SIMPLECMS_ADMIN_IP_ALLOWLIST"); ok && strings.TrimSpace(envAllow) != "" {
+		s.ipAllowEnvLocked = true
+	}
+
+	activeAdminPath := s.mountAdminPath
+	activeConceal := cfg.AdminConceal
+	var activeIPAllowlist *security.IPAllowlist
+
 	if db != nil {
 		settingsRepo := sqlite.NewSettingsRepo(db)
 		userRepo := sqlite.NewUserRepo(db)
@@ -140,6 +171,42 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		constructRepo := sqlite.NewConstructRepo(db)
 		mediaRepo := sqlite.NewMediaRepo(db)
 		analyticsRepo := sqlite.NewAnalyticsRepo(db)
+		s.secAuthRepo = sqlite.NewSecurityAuthRepo(db)
+		s.backupRecordRepo = sqlite.NewBackupRecordRepo(db)
+
+		// Resolve runtime admin_path and admin_conceal (env vars win when explicitly set).
+		if !s.adminPathEnvLocked {
+			if dbPath, err := settingsRepo.Get(context.Background(), "admin_path"); err == nil && strings.TrimSpace(dbPath) != "" {
+				if validated, vErr := config.ValidateAdminPath(strings.TrimSpace(dbPath)); vErr == nil {
+					activeAdminPath = validated
+				}
+			}
+		}
+		if !s.concealEnvLocked {
+			if dbConceal, err := settingsRepo.Get(context.Background(), "admin_conceal"); err == nil && strings.TrimSpace(dbConceal) != "" {
+				activeConceal = strings.EqualFold(strings.TrimSpace(dbConceal), "true")
+			}
+		}
+		if s.ipAllowEnvLocked {
+			al, alErr := security.ParseIPAllowlist(cfg.AdminIPAllowlist)
+			if alErr != nil {
+				logger.Error("invalid SIMPLECMS_ADMIN_IP_ALLOWLIST", "error", alErr)
+			} else {
+				activeIPAllowlist = al
+			}
+		} else {
+			enabledStr, _ := settingsRepo.Get(context.Background(), security.SettingAdminIPAllowlistEnabled)
+			entriesStr, _ := settingsRepo.Get(context.Background(), security.SettingAdminIPAllowlistCIDRs)
+			if strings.TrimSpace(entriesStr) == "" {
+				entriesStr, _ = settingsRepo.Get(context.Background(), "admin_ip_allowlist")
+			}
+			alEnabled := strings.EqualFold(strings.TrimSpace(enabledStr), "true")
+			if al, alErr := security.NewIPAllowlist(alEnabled, entriesStr); alErr == nil {
+				activeIPAllowlist = al
+			} else {
+				logger.Error("invalid stored admin IP allowlist", "error", alErr)
+			}
+		}
 
 		mediaDir := cfg.MediaDir
 		if mediaDir == "" {
@@ -231,6 +298,28 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		s.constructSvc = cms.NewConstructService(constructRepo, bus)
 		s.mediaSvc = mediaSvc
 		s.backupSvc = cms.NewBackupService(db, postRepo, mediaRepo, mediaDir)
+		backupDir := cfg.BackupDir
+		if strings.TrimSpace(backupDir) == "" {
+			backupDir = filepath.Join(os.TempDir(), "simplecms-backups")
+		}
+		bm, bmErr := cms.NewBackupManager(cms.BackupManagerConfig{
+			BackupDir:   backupDir,
+			MediaDir:    mediaDir,
+			DBPath:      cfg.DBPath,
+			BackupStore: db,
+			Records:     s.backupRecordRepo,
+			Posts:       postRepo,
+			Media:       mediaRepo,
+			Settings:    settingsRepo,
+			Audit:       s.auditRepo,
+		})
+		if bmErr != nil {
+			logger.Error("failed to initialize backup manager", "error", bmErr)
+		}
+		s.backupMgr = bm
+		siteIssuer, _ := settingsRepo.Get(context.Background(), "site_name")
+		s.totpSvc = auth.NewTOTPService(s.secAuthRepo, settingsRepo, vault, s.auditRepo, siteIssuer)
+		s.oauthSvc = oauth.NewService(s.secAuthRepo, vault, s.auditRepo)
 		s.moderationRepo = sqlite.NewModerationRepo(db)
 		s.moderationSvc = moderation.NewService(
 			s.moderationRepo,
@@ -288,15 +377,42 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 			func() bool { return s.registry != nil && s.registry.IsEnabled("notifications") },
 		)
 		s.tracker = analytics.NewTracker(analyticsRepo, settingsRepo, 512)
-	s.collector = metrics.NewCollector(db, bus, s.tracker)
+		s.collector = metrics.NewCollector(db, bus, s.tracker)
 	} else {
 		s.collector = metrics.NewCollector(nil, bus, nil)
 	}
 
+	s.adminRouteState.Store(&AdminRouteState{
+		MountPath:   s.mountAdminPath,
+		ActivePath:  activeAdminPath,
+		Conceal:     activeConceal,
+		IPAllowlist: activeIPAllowlist,
+	})
+
 	s.registerRoutes()
 	s.setupModuleRegistry()
+	s.mountPhase11Routes()
+	if activeAdminPath != s.mountAdminPath {
+		s.UpdateAdminRoute(activeAdminPath, activeConceal)
+	}
 
 	var coreHandler http.Handler = s.mux
+	var notFoundFn http.HandlerFunc
+	if s.publicH != nil {
+		notFoundFn = s.publicH.RenderNotFound
+	}
+	coreHandler = AdminRouteMiddleware(
+		func() AdminRouteState {
+			if st := s.adminRouteState.Load(); st != nil {
+				return *st
+			}
+			return AdminRouteState{MountPath: s.mountAdminPath, ActivePath: s.mountAdminPath}
+		},
+		s.cfMgr,
+		s.authMgr,
+		s.auditRepo,
+		notFoundFn,
+	)(coreHandler)
 	if s.redirectSvc != nil && s.publicH != nil {
 		redirMW := s.redirectSvc.Middleware(func(w http.ResponseWriter, r *http.Request) {
 			lang := "en"
@@ -339,7 +455,7 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		coreHandler = s.cfMgr.OriginLockMiddleware(coreHandler)
 	}
 	if s.settingsRepo != nil {
-		coreHandler = XRobotsMiddlewareWithAdminPath(s.settingsRepo, config.NormalizeAdminPath(s.cfg.AdminPath))(coreHandler)
+		coreHandler = XRobotsMiddlewareWithAdminPathFunc(s.settingsRepo, s.ActiveAdminPath)(coreHandler)
 	}
 	var tsCheck func(*http.Request) bool
 	if s.turnstileSvc != nil {
@@ -362,26 +478,145 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 }
 
 // Service accessors for handlers, tests, and lifecycle management.
-func (s *Server) Mux() *http.ServeMux                 { return s.mux }
-func (s *Server) Handler() http.Handler               { return s.httpSrv.Handler }
-func (s *Server) SetupService() *cms.SetupService     { return s.setupSvc }
-func (s *Server) PostService() *cms.PostService       { return s.postSvc }
-func (s *Server) ConstructService() *cms.ConstructService { return s.constructSvc }
-func (s *Server) MediaService() *cms.MediaService     { return s.mediaSvc }
-func (s *Server) AuthManager() *auth.Manager             { return s.authMgr }
-func (s *Server) AnalyticsTracker() *analytics.Tracker    { return s.tracker }
-func (s *Server) TurnstileService() *turnstile.Service    { return s.turnstileSvc }
-func (s *Server) CloudflareManager() *cloudflare.Manager  { return s.cfMgr }
+func (s *Server) Mux() *http.ServeMux                           { return s.mux }
+func (s *Server) Handler() http.Handler                         { return s.httpSrv.Handler }
+func (s *Server) SetupService() *cms.SetupService               { return s.setupSvc }
+func (s *Server) PostService() *cms.PostService                 { return s.postSvc }
+func (s *Server) ConstructService() *cms.ConstructService       { return s.constructSvc }
+func (s *Server) MediaService() *cms.MediaService               { return s.mediaSvc }
+func (s *Server) AuthManager() *auth.Manager                    { return s.authMgr }
+func (s *Server) AnalyticsTracker() *analytics.Tracker          { return s.tracker }
+func (s *Server) TurnstileService() *turnstile.Service          { return s.turnstileSvc }
+func (s *Server) CloudflareManager() *cloudflare.Manager        { return s.cfMgr }
 func (s *Server) CloudflareHandler() *handler.CloudflareHandler { return s.cfHandler }
-func (s *Server) RedirectService() *seo.RedirectService        { return s.redirectSvc }
-func (s *Server) IndexNowService() *seo.IndexNowService        { return s.indexNowSvc }
-func (s *Server) Registry() *module.Registry                   { return s.registry }
-func (s *Server) RBACService() *rbac.Service                   { return s.rbacSvc }
-func (s *Server) AccountsService() *accounts.Service       { return s.accountsSvc }
-func (s *Server) ModerationService() *moderation.Service   { return s.moderationSvc }
-func (s *Server) CommentsService() *comments.Service       { return s.commentsSvc }
-func (s *Server) ReactionsService() *reactions.Service     { return s.reactionsSvc }
-func (s *Server) NotificationsService() *notifications.Service { return s.notificationsSvc }
+func (s *Server) RedirectService() *seo.RedirectService         { return s.redirectSvc }
+func (s *Server) IndexNowService() *seo.IndexNowService         { return s.indexNowSvc }
+func (s *Server) Registry() *module.Registry                    { return s.registry }
+func (s *Server) RBACService() *rbac.Service                    { return s.rbacSvc }
+func (s *Server) AccountsService() *accounts.Service            { return s.accountsSvc }
+func (s *Server) ModerationService() *moderation.Service        { return s.moderationSvc }
+func (s *Server) CommentsService() *comments.Service            { return s.commentsSvc }
+func (s *Server) ReactionsService() *reactions.Service          { return s.reactionsSvc }
+func (s *Server) NotificationsService() *notifications.Service  { return s.notificationsSvc }
+func (s *Server) TOTPService() *auth.TOTPService                { return s.totpSvc }
+func (s *Server) OAuthService() *oauth.Service                  { return s.oauthSvc }
+func (s *Server) BackupManager() *cms.BackupManager             { return s.backupMgr }
+
+// ActiveAdminPath returns the currently active runtime admin path prefix.
+func (s *Server) ActiveAdminPath() string {
+	if st := s.adminRouteState.Load(); st != nil && st.ActivePath != "" {
+		return st.ActivePath
+	}
+	if s.mountAdminPath != "" {
+		return s.mountAdminPath
+	}
+	return config.NormalizeAdminPath(s.cfg.AdminPath)
+}
+
+func (s *Server) activeAdminConceal() bool {
+	if st := s.adminRouteState.Load(); st != nil {
+		return st.Conceal
+	}
+	return s.cfg.AdminConceal
+}
+
+// UpdateAdminRoute atomically updates the active admin_path and admin_conceal state across all handlers.
+func (s *Server) UpdateAdminRoute(newPath string, conceal bool) {
+	newPath = strings.TrimRight(strings.TrimSpace(newPath), "/")
+	if newPath == "" {
+		newPath = "/_sysadmin"
+	}
+	prev := s.adminRouteState.Load()
+	next := &AdminRouteState{
+		MountPath:  s.mountAdminPath,
+		ActivePath: newPath,
+		Conceal:    conceal,
+	}
+	if prev != nil {
+		next.IPAllowlist = prev.IPAllowlist
+		if next.MountPath == "" {
+			next.MountPath = prev.MountPath
+		}
+	}
+	s.adminRouteState.Store(next)
+
+	if s.redirectSvc != nil {
+		s.redirectSvc.SetAdminPath(newPath)
+	}
+	if s.tracker != nil {
+		s.tracker.SetAdminPath(newPath)
+	}
+	if s.seoH != nil {
+		s.seoH.SetAdminPath(newPath)
+		s.seoH.SetAdminConceal(conceal)
+	}
+	if s.publicH != nil {
+		s.publicH.SetAdminPath(newPath)
+	}
+	if s.adminH != nil {
+		s.adminH.SetAdminPath(newPath)
+	}
+	if s.rbacAdminH != nil {
+		s.rbacAdminH.SetAdminPath(newPath)
+	}
+	if s.accountsPubH != nil {
+		s.accountsPubH.SetAdminPath(newPath)
+	}
+	if s.accountsAdmH != nil {
+		s.accountsAdmH.SetAdminPath(newPath)
+	}
+	if s.moderationAdmH != nil {
+		s.moderationAdmH.SetAdminPath(newPath)
+	}
+	if s.moderationAuthH != nil {
+		s.moderationAuthH.SetAdminPath(newPath)
+	}
+	if s.commentsH != nil {
+		s.commentsH.SetAdminPath(newPath)
+	}
+	if s.reactionsH != nil {
+		s.reactionsH.SetAdminPath(newPath)
+	}
+	if s.notificationsH != nil {
+		s.notificationsH.SetAdminPath(newPath)
+	}
+	if s.cfHandler != nil {
+		s.cfHandler.SetAdminPath(newPath)
+	}
+	if s.seoAdminH != nil {
+		s.seoAdminH.SetAdminPath(newPath)
+	}
+	if s.securityAdmH != nil {
+		s.securityAdmH.SetAdminPath(newPath)
+	}
+	if s.backupAdmH != nil {
+		s.backupAdmH.SetAdminPath(newPath)
+	}
+	if s.oauthH != nil {
+		s.oauthH.SetAdminPath(newPath)
+		s.oauthH.SetAdminConceal(conceal)
+	}
+}
+
+// UpdateIPAllowlist atomically replaces the runtime IPAllowlist enforced on admin routes.
+func (s *Server) UpdateIPAllowlist(al *security.IPAllowlist) {
+	prev := s.adminRouteState.Load()
+	next := &AdminRouteState{
+		MountPath:   s.mountAdminPath,
+		ActivePath:  s.ActiveAdminPath(),
+		IPAllowlist: al,
+	}
+	if prev != nil {
+		next.Conceal = prev.Conceal
+		if next.MountPath == "" {
+			next.MountPath = prev.MountPath
+		}
+		if next.ActivePath == "" {
+			next.ActivePath = prev.ActivePath
+		}
+	}
+	s.adminRouteState.Store(next)
+}
 
 func (s *Server) registerRoutes() {
 	if s.db == nil || s.renderer == nil {
@@ -389,14 +624,29 @@ func (s *Server) registerRoutes() {
 	}
 
 	s.setupH = handler.NewSetupHandler(s.renderer, s.setupSvc, s.mediaSvc, s.csrfMgr, s.turnstileSvc)
+	s.setupH.SetDefaultDBPath(s.cfg.DBPath)
+	s.setupH.SetOnComplete(func(_ context.Context, input cms.SetupInput) {
+		nextPath := s.ActiveAdminPath()
+		if !s.adminPathEnvLocked && strings.TrimSpace(input.AdminPath) != "" {
+			if validated, err := config.ValidateAdminPath(input.AdminPath); err == nil {
+				nextPath = validated
+			}
+		}
+		nextConceal := s.cfg.AdminConceal
+		if !s.concealEnvLocked {
+			nextConceal = input.AdminConceal
+		}
+		s.UpdateAdminRoute(nextPath, nextConceal)
+	})
 
-	adminPath := config.NormalizeAdminPath(s.cfg.AdminPath)
+	adminPath := s.ActiveAdminPath()
 	s.redirectSvc.SetAdminPath(adminPath)
 	s.tracker.SetAdminPath(adminPath)
 
 	s.seoH = handler.NewSEOHandler(s.cfg, s.settingsRepo, s.postSvc)
 	s.seoH.SetExtras(s.constructSvc, s.mediaSvc)
 	s.seoH.SetAdminPath(adminPath)
+	s.seoH.SetAdminConceal(s.activeAdminConceal())
 
 	publicH := handler.NewPublicHandler(s.renderer, s.settingsRepo, s.postSvc, s.constructSvc, s.mediaSvc, s.collector, s.turnstileSvc)
 	publicH.SetSEO(s.ogGen, s.notFoundTrack, s.seoH)
@@ -422,6 +672,7 @@ func (s *Server) registerRoutes() {
 
 	if s.renderer != nil {
 		s.renderer.SetAuthorizer(s.rbacSvc)
+		s.renderer.SetAdminConcealChecker(s.activeAdminConceal)
 		if s.moderationSvc != nil {
 			s.renderer.SetModerationPendingCounter(s.moderationSvc.CountPending)
 		}
@@ -451,10 +702,61 @@ func (s *Server) registerRoutes() {
 		s.turnstileSvc,
 	)
 	adminH.SetAdminPath(adminPath)
+	adminH.SetMountPath(s.mountAdminPath)
 	adminH.SetAuthorizer(s.rbacSvc)
 	adminH.SetAuditRepo(s.auditRepo)
 	adminH.SetBaseURL(s.cfg.BaseURL)
+	adminH.SetTOTPService(s.totpSvc, s.cfg.SecureCookies)
+	adminH.SetOAuthService(s.oauthSvc)
 	s.adminH = adminH
+
+	s.securityAdmH = handler.NewSecurityAdminHandler(
+		s.renderer,
+		s.settingsRepo,
+		s.secAuthRepo,
+		s.sessionRepo,
+		s.auditRepo,
+		s.vault,
+		s.totpSvc,
+		s.oauthSvc,
+		handler.SecurityAdminConfig{
+			AdminPathEnvLocked:    s.adminPathEnvLocked,
+			AdminConcealEnvLocked: s.concealEnvLocked,
+			IPAllowlistEnvLocked:  s.ipAllowEnvLocked,
+			BaseURL:               s.cfg.BaseURL,
+			ClientIPFn:            s.cfMgr.ClientIP,
+			OnAdminRouteChange:    s.UpdateAdminRoute,
+			OnIPAllowlistChange:   s.UpdateIPAllowlist,
+		},
+	)
+	s.securityAdmH.SetAdminPath(adminPath)
+
+	s.backupAdmH = handler.NewBackupAdminHandler(
+		s.renderer,
+		s.settingsRepo,
+		s.backupMgr,
+		s.auditRepo,
+		s.cfg.BackupDir,
+	)
+	s.backupAdmH.SetAdminPath(adminPath)
+
+	s.oauthH = handler.NewOAuthHandler(
+		s.oauthSvc,
+		s.authMgr,
+		s.userRepo,
+		s.settingsRepo,
+		s.adminH,
+		s.cfg.BaseURL,
+		s.cfg.SecureCookies,
+	)
+	s.oauthH.SetAdminPath(adminPath)
+	s.oauthH.SetAdminConceal(s.activeAdminConceal())
+	s.oauthH.SetAccessControl(func() *security.IPAllowlist {
+		if st := s.adminRouteState.Load(); st != nil {
+			return st.IPAllowlist
+		}
+		return nil
+	}, s.cfMgr.ClientIP)
 
 	s.rbacAdminH = handler.NewRBACAdminHandler(s.renderer, s.settingsRepo, s.rbacSvc)
 	s.rbacAdminH.SetAdminPath(adminPath)
@@ -572,6 +874,67 @@ func (s *Server) registerRoutes() {
 	s.seoAdminH.SetAdminPath(adminPath)
 }
 
+func (s *Server) mountPhase11Routes() {
+	if s.db == nil || s.renderer == nil || s.adminH == nil {
+		return
+	}
+	if s.registry != nil {
+		if s.securityAdmH != nil {
+			s.securityAdmH.SetModuleChecker(s.registry.IsEnabled)
+		}
+		if s.backupAdmH != nil {
+			s.backupAdmH.SetModuleChecker(s.registry.IsEnabled)
+		}
+	}
+
+	if s.oauthH != nil {
+		oauthLimiter := auth.NewRateLimiter(1.0, 15)
+		s.mux.Handle("GET /auth/{provider}/login", oauthLimiter.Middleware(http.HandlerFunc(s.oauthH.HandleLogin)))
+		s.mux.Handle("GET /auth/{provider}/callback", oauthLimiter.Middleware(http.HandlerFunc(s.oauthH.HandleCallback)))
+	}
+
+	mp := s.mountAdminPath
+	adm := s.adminH
+
+	if secH := s.securityAdmH; secH != nil {
+		secLimiter := auth.NewRateLimiter(1.0, 15)
+		guard := func(h http.HandlerFunc) http.Handler {
+			return adm.RequireAuth(adm.RequirePermission("core.admin", h))
+		}
+		guardMut := func(h http.HandlerFunc) http.Handler {
+			return secLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("core.admin", h))))
+		}
+		s.mux.Handle("GET "+mp+"/security", guard(secH.HandlePage))
+		s.mux.Handle("POST "+mp+"/security/admin-path", guardMut(secH.HandleAdminPathSave))
+		s.mux.Handle("POST "+mp+"/security/ip-allowlist", guardMut(secH.HandleIPAllowlistSave))
+		s.mux.Handle("POST "+mp+"/security/2fa/begin", guardMut(secH.Handle2FABegin))
+		s.mux.Handle("POST "+mp+"/security/2fa/confirm", guardMut(secH.Handle2FAConfirm))
+		s.mux.Handle("POST "+mp+"/security/2fa/recovery-regen", guardMut(secH.Handle2FARegenRecovery))
+		s.mux.Handle("POST "+mp+"/security/2fa/disable", guardMut(secH.Handle2FADisable))
+		s.mux.Handle("POST "+mp+"/security/2fa/policy", guardMut(secH.Handle2FAPolicy))
+		s.mux.Handle("POST "+mp+"/security/oauth/save", guardMut(secH.HandleOAuthSave))
+		s.mux.Handle("POST "+mp+"/security/oauth/test", guardMut(secH.HandleOAuthTest))
+		s.mux.Handle("POST "+mp+"/security/oauth/unlink", guardMut(secH.HandleOAuthUnlink))
+		s.mux.Handle("GET "+mp+"/security/oauth/link/{provider}", guard(secH.HandleOAuthLinkRedirect))
+	}
+
+	if bakH := s.backupAdmH; bakH != nil {
+		bakLimiter := auth.NewRateLimiter(0.5, 10)
+		guard := func(h http.HandlerFunc) http.Handler {
+			return adm.RequireAuth(adm.RequirePermission("core.backup", h))
+		}
+		guardMut := func(h http.HandlerFunc) http.Handler {
+			return bakLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("core.backup", h))))
+		}
+		s.mux.Handle("GET "+mp+"/backups", guard(bakH.HandlePage))
+		s.mux.Handle("POST "+mp+"/backups/create", guardMut(bakH.HandleCreate))
+		s.mux.Handle("GET "+mp+"/backups/{id}/download", guard(bakH.HandleDownload))
+		s.mux.Handle("POST "+mp+"/backups/{id}/delete", guardMut(bakH.HandleDelete))
+		s.mux.Handle("POST "+mp+"/backups/{id}/restore", guardMut(bakH.HandleRestore))
+		s.mux.Handle("POST "+mp+"/backups/settings", guardMut(bakH.HandleSettingsSave))
+	}
+}
+
 // StartBackgroundWorkers launches headless setup (if configured), analytics batching,
 // telemetry SSE publisher, scheduled post publisher, and construct healthchecks.
 func (s *Server) StartBackgroundWorkers(ctx context.Context) error {
@@ -604,6 +967,39 @@ func (s *Server) StartBackgroundWorkers(ctx context.Context) error {
 			go func() {
 				defer s.bgWG.Done()
 				s.collector.RunPublisher(workerCtx, 5*time.Second)
+			}()
+		}
+		s.workerMu.Unlock()
+	}
+	if s.backupMgr != nil {
+		s.workerMu.Lock()
+		if !s.shuttingDown {
+			s.bgWG.Add(1)
+			go func() {
+				defer s.bgWG.Done()
+				_ = s.backupMgr.RunScheduler(workerCtx)
+			}()
+		}
+		s.workerMu.Unlock()
+	}
+	if s.secAuthRepo != nil {
+		s.workerMu.Lock()
+		if !s.shuttingDown {
+			s.bgWG.Add(1)
+			go func() {
+				defer s.bgWG.Done()
+				ticker := time.NewTicker(5 * time.Minute)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-workerCtx.Done():
+						return
+					case <-ticker.C:
+						now := time.Now().UTC()
+						_, _ = s.secAuthRepo.DeleteExpiredAuthChallenges(workerCtx, now)
+						_, _ = s.secAuthRepo.DeleteExpiredOAuthStates(workerCtx, now)
+					}
+				}
 			}()
 		}
 		s.workerMu.Unlock()

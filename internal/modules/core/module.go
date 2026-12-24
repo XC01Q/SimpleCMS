@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/simplecms/simplecms/internal/auth"
+	"github.com/simplecms/simplecms/internal/cms"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/handler"
 	"github.com/simplecms/simplecms/internal/metrics"
@@ -24,19 +25,24 @@ var migrationsFS embed.FS
 
 // Deps bundles the core dependencies wired into the core module.
 type Deps struct {
-	DB           *sqlite.DB
-	MetricsToken string
-	Collector    *metrics.Collector
-	SetupH       *handler.SetupHandler
-	PublicH      *handler.PublicHandler
-	AdminH       *handler.AdminHandler
-	ModulesH     *handler.ModulesAdminHandler
-	CLIH         *handler.CLIHandler
-	SSEH         *handler.SSEHandler
-	Turnstile    *turnstile.Service
-	SessionRepo  domain.SessionRepository
-	HealthFn     http.HandlerFunc
-	StaticFilter func(next http.Handler) http.Handler
+	DB                *sqlite.DB
+	MetricsToken      string
+	Collector         *metrics.Collector
+	SetupH            *handler.SetupHandler
+	PublicH           *handler.PublicHandler
+	AdminH            *handler.AdminHandler
+	ModulesH          *handler.ModulesAdminHandler
+	SecurityH         *handler.SecurityAdminHandler
+	BackupH           *handler.BackupAdminHandler
+	OAuthH            *handler.OAuthHandler
+	BackupMgr         *cms.BackupManager
+	CLIH              *handler.CLIHandler
+	SSEH              *handler.SSEHandler
+	Turnstile         *turnstile.Service
+	SessionRepo       domain.SessionRepository
+	AuthChallengeRepo domain.SecurityAuthRepository
+	HealthFn          http.HandlerFunc
+	StaticFilter      func(next http.Handler) http.Handler
 }
 
 // Module implements core CMS routing, settings, permissions, maintenance jobs, and static assets.
@@ -117,6 +123,13 @@ func (m *Module) Routes(r module.Router) {
 		}
 		r.HandleFunc("GET /setup", m.deps.SetupH.HandleGet)
 		r.Handle("POST /setup", setupLimiter.Middleware(postSetup))
+		r.Handle("POST /setup/test-db", setupLimiter.Middleware(http.HandlerFunc(m.deps.SetupH.HandleTestDB)))
+	}
+
+	if m.deps.OAuthH != nil {
+		oauthLimiter := auth.NewRateLimiter(1.0, 15)
+		r.Handle("GET /auth/{provider}/login", oauthLimiter.Middleware(http.HandlerFunc(m.deps.OAuthH.HandleLogin)))
+		r.Handle("GET /auth/{provider}/callback", oauthLimiter.Middleware(http.HandlerFunc(m.deps.OAuthH.HandleCallback)))
 	}
 
 	if m.deps.PublicH != nil {
@@ -152,6 +165,8 @@ func (m *Module) AdminRoutes(r module.Router) {
 
 	r.HandleFunc("GET /login", adm.HandleLoginGet)
 	r.Handle("POST /login", loginLimiter.Middleware(postLogin))
+	r.HandleFunc("GET /login/2fa", adm.HandleLogin2FAGet)
+	r.Handle("POST /login/2fa", loginLimiter.Middleware(http.HandlerFunc(adm.HandleLogin2FAPost)))
 	r.Handle("POST /logout", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandleLogout))))
 
 	r.Handle("GET /", adm.RequireAuth(http.HandlerFunc(adm.HandleDashboard)))
@@ -169,6 +184,44 @@ func (m *Module) AdminRoutes(r module.Router) {
 		r.Handle("POST /modules/preset", modLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("module.manage", http.HandlerFunc(modH.HandlePreset))))))
 	}
 
+	if secH := m.deps.SecurityH; secH != nil {
+		secLimiter := auth.NewRateLimiter(1.0, 15)
+		guard := func(h http.HandlerFunc) http.Handler {
+			return adm.RequireAuth(adm.RequirePermission("core.admin", h))
+		}
+		guardMut := func(h http.HandlerFunc) http.Handler {
+			return secLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("core.admin", h))))
+		}
+		r.Handle("GET /security", guard(secH.HandlePage))
+		r.Handle("POST /security/admin-path", guardMut(secH.HandleAdminPathSave))
+		r.Handle("POST /security/ip-allowlist", guardMut(secH.HandleIPAllowlistSave))
+		r.Handle("POST /security/2fa/begin", guardMut(secH.Handle2FABegin))
+		r.Handle("POST /security/2fa/confirm", guardMut(secH.Handle2FAConfirm))
+		r.Handle("POST /security/2fa/recovery-regen", guardMut(secH.Handle2FARegenRecovery))
+		r.Handle("POST /security/2fa/disable", guardMut(secH.Handle2FADisable))
+		r.Handle("POST /security/2fa/policy", guardMut(secH.Handle2FAPolicy))
+		r.Handle("POST /security/oauth/save", guardMut(secH.HandleOAuthSave))
+		r.Handle("POST /security/oauth/test", guardMut(secH.HandleOAuthTest))
+		r.Handle("POST /security/oauth/unlink", guardMut(secH.HandleOAuthUnlink))
+		r.Handle("GET /security/oauth/link/{provider}", guard(secH.HandleOAuthLinkRedirect))
+	}
+
+	if bakH := m.deps.BackupH; bakH != nil {
+		bakLimiter := auth.NewRateLimiter(0.5, 10)
+		guard := func(h http.HandlerFunc) http.Handler {
+			return adm.RequireAuth(adm.RequirePermission("core.backup", h))
+		}
+		guardMut := func(h http.HandlerFunc) http.Handler {
+			return bakLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("core.backup", h))))
+		}
+		r.Handle("GET /backups", guard(bakH.HandlePage))
+		r.Handle("POST /backups/create", guardMut(bakH.HandleCreate))
+		r.Handle("GET /backups/{id}/download", guard(bakH.HandleDownload))
+		r.Handle("POST /backups/{id}/delete", guardMut(bakH.HandleDelete))
+		r.Handle("POST /backups/{id}/restore", guardMut(bakH.HandleRestore))
+		r.Handle("POST /backups/settings", guardMut(bakH.HandleSettingsSave))
+	}
+
 	r.Handle("GET /backup.zip", adm.RequireAuth(adm.RequirePermission("core.backup", http.HandlerFunc(adm.HandleBackupZip))))
 	r.Handle("GET /export-md.zip", adm.RequireAuth(adm.RequirePermission("core.backup", http.HandlerFunc(adm.HandleExportMarkdownZip))))
 	r.Handle("GET /sse/logs", adm.RequireAuth(adm.RequirePermission("core.admin", http.HandlerFunc(adm.HandleSSELogs))))
@@ -181,29 +234,45 @@ func (m *Module) NavItems() []module.NavItem {
 		{ID: "dashboard", ModuleID: "core", Scope: module.NavScopeAdmin, LabelKey: "admin.nav.dashboard", Path: "", Order: 10},
 		{ID: "media", ModuleID: "core", Scope: module.NavScopeAdmin, LabelKey: "admin.nav.media", Path: "/media", Order: 40},
 		{ID: "modules", ModuleID: "core", Scope: module.NavScopeAdmin, LabelKey: "admin.nav.modules", Path: "/modules", Order: 45},
+		{ID: "backups", ModuleID: "core", Scope: module.NavScopeAdmin, LabelKey: "admin.nav.backups", Path: "/backups", Order: 48},
+		{ID: "security", ModuleID: "core", Scope: module.NavScopeAdmin, LabelKey: "admin.nav.security", Path: "/security", Order: 49},
 		{ID: "settings", ModuleID: "core", Scope: module.NavScopeAdmin, LabelKey: "admin.nav.settings", Path: "/settings", Order: 50},
 	}
 }
 
 func (m *Module) Jobs() []module.Job {
-	if m.deps.SessionRepo == nil {
-		return nil
-	}
-	return []module.Job{{
-		Name: "core-session-cleanup",
-		Run: func(ctx context.Context) error {
-			ticker := time.NewTicker(1 * time.Minute)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case <-ticker.C:
-					_, _ = m.deps.SessionRepo.DeleteExpired(ctx)
+	var jobs []module.Job
+	if m.deps.SessionRepo != nil || m.deps.AuthChallengeRepo != nil {
+		jobs = append(jobs, module.Job{
+			Name: "core-session-cleanup",
+			Run: func(ctx context.Context) error {
+				ticker := time.NewTicker(1 * time.Minute)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-ctx.Done():
+						return ctx.Err()
+					case <-ticker.C:
+						if m.deps.SessionRepo != nil {
+							_, _ = m.deps.SessionRepo.DeleteExpired(ctx)
+						}
+						if m.deps.AuthChallengeRepo != nil {
+							now := time.Now().UTC()
+							_, _ = m.deps.AuthChallengeRepo.DeleteExpiredAuthChallenges(ctx, now)
+							_, _ = m.deps.AuthChallengeRepo.DeleteExpiredOAuthStates(ctx, now)
+						}
+					}
 				}
-			}
-		},
-	}}
+			},
+		})
+	}
+	if m.deps.BackupMgr != nil {
+		jobs = append(jobs, module.Job{
+			Name: "core-backup-scheduler",
+			Run:  m.deps.BackupMgr.RunScheduler,
+		})
+	}
+	return jobs
 }
 
 func (m *Module) Health() error {

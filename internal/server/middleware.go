@@ -2,19 +2,24 @@ package server
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"path"
 	"runtime/debug"
 	"strings"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/analytics"
 	"github.com/simplecms/simplecms/internal/auth"
+	"github.com/simplecms/simplecms/internal/cloudflare"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
 	"github.com/simplecms/simplecms/internal/metrics"
+	"github.com/simplecms/simplecms/internal/security"
 )
 
 const (
@@ -186,18 +191,176 @@ func XRobotsMiddleware(settings domain.SettingsRepository) func(http.Handler) ht
 	return XRobotsMiddlewareWithAdminPath(settings, "/_sysadmin")
 }
 
+// AdminRouteState holds the active runtime admin routing and access-control settings.
+type AdminRouteState struct {
+	MountPath   string
+	ActivePath  string
+	Conceal     bool
+	IPAllowlist *security.IPAllowlist
+}
+
+// AdminRouteMiddleware enforces dynamic admin_path rewriting, obsolete prefix 404s,
+// IPAllowlist across all admin routes, and admin_conceal 404s for unauthenticated subpaths.
+// Public pages are left completely untouched.
+func AdminRouteMiddleware(
+	getState func() AdminRouteState,
+	cfMgr *cloudflare.Manager,
+	authMgr *auth.Manager,
+	audit domain.AuditRepository,
+	notFoundFn http.HandlerFunc,
+) func(http.Handler) http.Handler {
+	deny404 := func(w http.ResponseWriter, r *http.Request) {
+		if notFoundFn != nil {
+			notFoundFn(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if getState == nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+			st := getState()
+			activePath := strings.TrimRight(strings.TrimSpace(st.ActivePath), "/")
+			mountPath := strings.TrimRight(strings.TrimSpace(st.MountPath), "/")
+			if activePath == "" {
+				activePath = "/_sysadmin"
+			}
+			if mountPath == "" {
+				mountPath = activePath
+			}
+
+			rawPath := r.URL.Path
+			cleanPath := path.Clean(rawPath)
+			if cleanPath == "." {
+				cleanPath = "/"
+			}
+
+			matchesActive := pathHasPrefix(rawPath, activePath) || pathHasPrefix(cleanPath, activePath)
+			if matchesActive {
+				// 1. Enforce IP allowlist across all admin routes (login, 2FA, pages, APIs, SSE, backups, security).
+				if st.IPAllowlist != nil && st.IPAllowlist.Enabled() {
+					clientIP := auth.ClientIP(r)
+					if cfMgr != nil {
+						clientIP = cfMgr.ClientIP(r)
+					}
+					if !st.IPAllowlist.Allow(clientIP) {
+						if audit != nil {
+							daySalt := time.Now().UTC().Format("2006-01-02")
+							sum := sha256.Sum256([]byte(daySalt + ":" + clientIP))
+							ipHash := hex.EncodeToString(sum[:8])
+							_ = audit.Record(r.Context(), &domain.AuditEntry{
+								Actor:  "anonymous",
+								Action: "admin.ip_denied",
+								Target: rawPath,
+								Status: "denied",
+								Detail: "ip_hash=" + ipHash,
+							})
+						}
+						if st.Conceal {
+							deny404(w, r)
+							return
+						}
+						http.Error(w, "Forbidden", http.StatusForbidden)
+						return
+					}
+				}
+
+				// 2. Enforce admin_conceal on unauthenticated admin subpaths (except login, login/2fa, logout).
+				sub := adminSubpath(cleanPath, activePath)
+				if st.Conceal && sub != "/login" && sub != "/login/2fa" && sub != "/logout" {
+					authed := false
+					if authMgr != nil && authMgr.HasSessionCookie(r) {
+						if _, _, err := authMgr.Authenticate(r); err == nil {
+							authed = true
+						}
+					}
+					if !authed {
+						deny404(w, r)
+						return
+					}
+				}
+
+				// 3. Rewrite dynamic activePath -> canonical mountPath registered on ServeMux.
+				if activePath != mountPath {
+					// Reject non-canonical subpaths (//, /./, /../) so ServeMux never emits a 301 disclosing mountPath.
+					if rawPath != cleanPath && rawPath != activePath+"/" {
+						deny404(w, r)
+						return
+					}
+					tail := ""
+					if cleanPath != activePath {
+						tail = adminSubpath(cleanPath, activePath)
+						if tail == "/" {
+							tail = ""
+						}
+					}
+					r2 := r.Clone(r.Context())
+					u2 := *r.URL
+					u2.Path = mountPath + tail
+					u2.RawPath = ""
+					r2.URL = &u2
+					next.ServeHTTP(w, r2)
+					return
+				}
+
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			// Obsolete mountPath or default /_sysadmin returns genuine 404 once admin_path has moved.
+			if (activePath != mountPath && (pathHasPrefix(rawPath, mountPath) || pathHasPrefix(cleanPath, mountPath))) ||
+				(activePath != "/_sysadmin" && (pathHasPrefix(rawPath, "/_sysadmin") || pathHasPrefix(cleanPath, "/_sysadmin"))) {
+				deny404(w, r)
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func pathHasPrefix(p, prefix string) bool {
+	return p == prefix || strings.HasPrefix(p, prefix+"/")
+}
+
+func adminSubpath(p, prefix string) string {
+	if p == prefix {
+		return "/"
+	}
+	sub := strings.TrimPrefix(p, prefix)
+	if sub == "" {
+		return "/"
+	}
+	return sub
+}
+
 // XRobotsMiddlewareWithAdminPath sets X-Robots-Tag using a custom admin path prefix.
 func XRobotsMiddlewareWithAdminPath(settings domain.SettingsRepository, adminPath string) func(http.Handler) http.Handler {
 	adminPath = strings.TrimRight(strings.TrimSpace(adminPath), "/")
 	if adminPath == "" {
 		adminPath = "/_sysadmin"
 	}
+	return XRobotsMiddlewareWithAdminPathFunc(settings, func() string { return adminPath })
+}
+
+// XRobotsMiddlewareWithAdminPathFunc sets X-Robots-Tag tracking dynamic runtime admin_path changes.
+func XRobotsMiddlewareWithAdminPathFunc(settings domain.SettingsRepository, adminPathFn func() string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			adminPath := "/_sysadmin"
+			if adminPathFn != nil {
+				if p := strings.TrimRight(strings.TrimSpace(adminPathFn()), "/"); p != "" {
+					adminPath = p
+				}
+			}
 			p := r.URL.Path
-			isServicePath := strings.HasPrefix(p, adminPath) ||
+			isServicePath := pathHasPrefix(p, adminPath) ||
 				strings.HasPrefix(p, "/setup") ||
 				strings.HasPrefix(p, "/api/") ||
+				strings.HasPrefix(p, "/auth/") ||
 				p == "/metrics" ||
 				p == "/me" || strings.HasPrefix(p, "/me/") ||
 				p == "/login" || p == "/register" || p == "/recover"

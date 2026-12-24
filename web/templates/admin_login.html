@@ -1,5 +1,5 @@
 {{define "content"}}
-<section class="window" style="max-width:480px; margin:2rem auto;">
+<section class="window login-window">
   <div class="window-header">
     <h1 class="window-title mono">{{T .Lang "admin.login.title"}}</h1>
     <div class="window-controls" aria-hidden="true">
@@ -30,6 +30,15 @@
         <button type="submit" class="btn mono" style="width:100%;">{{T .Lang "admin.login.submit"}}</button>
       </div>
     </form>
+
+    {{if .OAuthProviders}}
+    <div class="oauth-divider mono">{{T .Lang "admin.login.oauth_divider"}}</div>
+    <div class="oauth-providers">
+      {{range .OAuthProviders}}
+      <a class="btn btn-secondary mono oauth-btn" href="/auth/{{.ID}}/login">{{T $.Lang "admin.login.oauth_continue" "provider" .DisplayName}}</a>
+      {{end}}
+    </div>
+    {{end}}
   </div>
 </section>
 {{end}}

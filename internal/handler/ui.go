@@ -22,6 +22,7 @@ import (
 	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
 	"github.com/simplecms/simplecms/internal/module"
+	"github.com/simplecms/simplecms/internal/oauth"
 	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/web"
 )
@@ -34,16 +35,17 @@ type slotEntry struct {
 
 // TemplateRenderer parses and renders embedded Go html/template pages and partials.
 type TemplateRenderer struct {
-	mu                sync.RWMutex
-	base              *template.Template
-	funcs             template.FuncMap
-	pages             map[string]*template.Template
-	partials          *template.Template
-	assetVer          string
+	mu                 sync.RWMutex
+	base               *template.Template
+	funcs              template.FuncMap
+	pages              map[string]*template.Template
+	partials           *template.Template
+	assetVer           string
 	authz              domain.Authorizer
 	modCheck           func(string) bool
 	modPendingCounter  func(context.Context) int
 	unreadNotifCounter func(context.Context, int64) int
+	adminConcealFn     func() bool
 	slots              map[string][]slotEntry
 }
 
@@ -83,9 +85,9 @@ func NewTemplateRenderer() (*TemplateRenderer, error) {
 		"supportedLanguages": func() []i18n.LangOption { return i18n.SupportedLanguages },
 		"langPath":           LangPath,
 		"sparklineSVG":       buildSparklineSVG,
-		"topologySVG":       buildTopologySVG,
-		"analyticsChartSVG": buildAnalyticsChartSVG,
-		"formatBytes":       formatBytes,
+		"topologySVG":        buildTopologySVG,
+		"analyticsChartSVG":  buildAnalyticsChartSVG,
+		"formatBytes":        formatBytes,
 		"formatDateInput": func(t *time.Time) string {
 			if t == nil || t.IsZero() {
 				return ""
@@ -99,6 +101,7 @@ func NewTemplateRenderer() (*TemplateRenderer, error) {
 		"slot":             tr.renderSlot,
 		"modPendingCount":  tr.evalModPendingCount,
 		"unreadNotifCount": tr.evalUnreadNotifCount,
+		"adminConcealed":   tr.evalAdminConcealed,
 	}
 
 	base, err := template.New("base").Funcs(funcs).ParseFS(web.FS,
@@ -180,6 +183,29 @@ func (tr *TemplateRenderer) SetUnreadNotifCounter(fn func(context.Context, int64
 	tr.mu.Lock()
 	tr.unreadNotifCounter = fn
 	tr.mu.Unlock()
+}
+
+// SetAdminConcealChecker attaches a runtime predicate reporting whether admin_conceal is active.
+func (tr *TemplateRenderer) SetAdminConcealChecker(fn func() bool) {
+	if tr == nil {
+		return
+	}
+	tr.mu.Lock()
+	tr.adminConcealFn = fn
+	tr.mu.Unlock()
+}
+
+func (tr *TemplateRenderer) evalAdminConcealed() bool {
+	if tr == nil {
+		return false
+	}
+	tr.mu.RLock()
+	fn := tr.adminConcealFn
+	tr.mu.RUnlock()
+	if fn == nil {
+		return false
+	}
+	return fn()
 }
 
 func (tr *TemplateRenderer) evalUnreadNotifCount(u *domain.User) int {
@@ -373,41 +399,42 @@ func (tr *TemplateRenderer) RenderPartial(w http.ResponseWriter, status int, blo
 
 // SiteContext holds site-wide configuration loaded dynamically from settings.
 type SiteContext struct {
-	SiteName           string
-	SiteDomain         string
-	SiteSubtitle       string
-	SiteLang           string
-	AdminLang          string
-	Lang               string
-	LangUpper          string
-	LangNative         string
-	LangPrefix         string
-	LangSwitchNext     string
-	SupportedLanguages []i18n.LangOption
-	JSi18nJSON         template.JS
-	DefaultTheme       string
-	DefaultAnimations  string
-	DefaultBackground  string
-	DefaultBgScene     string
-	AllowedBgScenes    string
-	BgRotateInterval   string
-	BgEventEffects     string
-	BgEnabledFXModules string
-	BackgroundScenes   []string
-	UserBgMode         string
-	UserBgScene        string
-	UserBgPreset       string
-	UserBgSeed         string
-	OwnerName          string
-	OwnerRole          string
-	OwnerBio           string
-	AvatarURL          string
-	BannerURL          string
-	FeatureDatalogs    bool
-	FeatureConstructs  bool
-	FeatureCLI         bool
-	FeatureTelemetry   bool
-	FeatureAnalytics   bool
+	SiteName            string
+	SiteDomain          string
+	SiteSubtitle        string
+	SiteLang            string
+	AdminLang           string
+	Lang                string
+	LangUpper           string
+	LangNative          string
+	LangPrefix          string
+	LangSwitchNext      string
+	SupportedLanguages  []i18n.LangOption
+	JSi18nJSON          template.JS
+	DefaultTheme        string
+	Themes              []cms.ThemeMeta
+	DefaultAnimations   string
+	DefaultBackground   string
+	DefaultBgScene      string
+	AllowedBgScenes     string
+	BgRotateInterval    string
+	BgEventEffects      string
+	BgEnabledFXModules  string
+	BackgroundScenes    []string
+	UserBgMode          string
+	UserBgScene         string
+	UserBgPreset        string
+	UserBgSeed          string
+	OwnerName           string
+	OwnerRole           string
+	OwnerBio            string
+	AvatarURL           string
+	BannerURL           string
+	FeatureDatalogs     bool
+	FeatureConstructs   bool
+	FeatureCLI          bool
+	FeatureTelemetry    bool
+	FeatureAnalytics    bool
 	FeatureHealthchecks bool
 	ModDatalogs         bool
 	ModConstructs       bool
@@ -422,11 +449,14 @@ type SiteContext struct {
 	ModComments         bool
 	ModReactions        bool
 	ModNotifications    bool
+	ModBackups          bool
 	ShowVerifiedBadge   bool
 	CurrentUser         *domain.User
 	CurrentUserRoles    []string
 	UserCSRFToken       string
 	AdminPath           string
+	AdminConceal        bool
+	HideAdminNav        bool
 
 	TurnstileAnyEnabled bool
 	TurnstileEnabled    bool
@@ -544,15 +574,16 @@ func LoadSiteContextForRequest(
 		LangSwitchNext:     switchNext,
 		SupportedLanguages: i18n.SupportedLanguages,
 		// #nosec G203 -- inert application/json block with </ escaped
-		JSi18nJSON:         template.JS(rawJS),
-		DefaultTheme:       fallbackStr(all["default_theme"], "gnome-dark"),
-		OwnerName:          fallbackStr(all["owner_name"], "Operator"),
-		OwnerRole:          all["owner_role"],
-		OwnerBio:           all["owner_bio"],
-		FeatureDatalogs:    all["feature_datalogs"] != "false",
-		FeatureConstructs:  all["feature_constructs"] != "false",
-		FeatureCLI:         all["feature_cli"] != "false",
-		FeatureTelemetry:   all["feature_telemetry"] != "false",
+		JSi18nJSON:          template.JS(rawJS),
+		DefaultTheme:        fallbackStr(all["default_theme"], "gnome-dark"),
+		Themes:              cms.Themes(),
+		OwnerName:           fallbackStr(all["owner_name"], "Operator"),
+		OwnerRole:           all["owner_role"],
+		OwnerBio:            all["owner_bio"],
+		FeatureDatalogs:     all["feature_datalogs"] != "false",
+		FeatureConstructs:   all["feature_constructs"] != "false",
+		FeatureCLI:          all["feature_cli"] != "false",
+		FeatureTelemetry:    all["feature_telemetry"] != "false",
 		FeatureAnalytics:    all["feature_analytics"] != "false",
 		FeatureHealthchecks: all["feature_healthchecks"] != "false",
 		ModDatalogs:         all["feature_datalogs"] != "false",
@@ -562,8 +593,11 @@ func LoadSiteContextForRequest(
 		ModCloudflare:       true,
 		ModI18n:             true,
 		ModBackground:       true,
+		ModBackups:          true,
 		ShowVerifiedBadge:   all["mod_show_verified_badge"] != "false",
 		AdminPath:           "/_sysadmin",
+		AdminConceal:        strings.EqualFold(strings.TrimSpace(all["admin_conceal"]), "true"),
+		HideAdminNav:        !isAdmin && strings.EqualFold(strings.TrimSpace(all["admin_conceal"]), "true"),
 	}
 	if !cms.IsValidTheme(sc.DefaultTheme) {
 		sc.DefaultTheme = "gnome-dark"
@@ -649,6 +683,7 @@ func ApplyModuleChecker(sc *SiteContext, check func(string) bool) {
 	sc.ModComments = check("comments")
 	sc.ModReactions = check("reactions")
 	sc.ModNotifications = check("notifications")
+	sc.ModBackups = true
 	sc.ShowVerifiedBadge = sc.ShowVerifiedBadge && sc.ModModeration
 	if !sc.ModBackground {
 		sc.DefaultBackground = "off"
@@ -684,26 +719,26 @@ type ConstructCard struct {
 
 // HeadSEO holds optional SEO, OpenGraph, Twitter, verification, and JSON-LD head tags.
 type HeadSEO struct {
-	FullTitle        string
-	RobotsMeta       string
-	ThemeColor       string
-	ShowGenerator    bool
-	TwitterHandle    string
-	TwitterCard      string
-	OGImageURL       string
-	OGImageWidth     int
-	OGImageHeight    int
+	FullTitle          string
+	RobotsMeta         string
+	ThemeColor         string
+	ShowGenerator      bool
+	TwitterHandle      string
+	TwitterCard        string
+	OGImageURL         string
+	OGImageWidth       int
+	OGImageHeight      int
 	OGImageAlt         string
 	OGLocale           string
 	OGLocaleAlternates []string
 	ArticlePublished   string
-	ArticleModified  string
-	ArticleTags      []string
-	VerifyGoogle     string
-	VerifyBing       string
-	VerifyYandex     string
-	HreflangItems    []seo.HreflangItem
-	JSONLDScripts    []template.JS
+	ArticleModified    string
+	ArticleTags        []string
+	VerifyGoogle       string
+	VerifyBing         string
+	VerifyYandex       string
+	HreflangItems      []seo.HreflangItem
+	JSONLDScripts      []template.JS
 }
 
 // PageViewData is the unified template view model for public pages.
@@ -773,14 +808,19 @@ type AdminViewData struct {
 	Analytics     *domain.AnalyticsSummary
 	SearchTraffic *domain.SearchTrafficSummary
 
-	Posts         []domain.Post
-	EditPost      *domain.Post
-	Revisions     []domain.PostRevision
-	Constructs    []domain.Construct
-	EditConstruct *domain.Construct
-	MediaList     []domain.Media
-	Settings      map[string]string
-	AllowedThemes []string
+	Posts          []domain.Post
+	EditPost       *domain.Post
+	Revisions      []domain.PostRevision
+	Constructs     []domain.Construct
+	EditConstruct  *domain.Construct
+	MediaList      []domain.Media
+	Settings       map[string]string
+	AllowedThemes  []string
+	Themes         []cms.ThemeMeta
+	OAuthProviders []oauth.ProviderView
+	Security       *SecurityCenterViewData
+	Backups        *BackupAdminViewData
+	TwoFactor      *TwoFactorChallengeViewData
 
 	// Module Control & Presets UI
 	ActivePreset        string

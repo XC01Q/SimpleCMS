@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/cms"
@@ -25,8 +26,9 @@ type SEOHandler struct {
 	settings   domain.SettingsRepository
 	posts      *cms.PostService
 	constructs *cms.ConstructService
-	media      *cms.MediaService
-	adminPath  string
+	media        *cms.MediaService
+	adminPath    string
+	adminConceal atomic.Bool
 }
 
 // NewSEOHandler creates an SEOHandler.
@@ -51,6 +53,18 @@ func (h *SEOHandler) SetAdminPath(p string) {
 		p = "/_sysadmin"
 	}
 	h.adminPath = p
+}
+
+// SetAdminConceal configures whether admin_path is concealed from /robots.txt.
+func (h *SEOHandler) SetAdminConceal(conceal bool) {
+	h.adminConceal.Store(conceal)
+}
+
+func (h *SEOHandler) isAdminConcealed(all map[string]string) bool {
+	if h.adminConceal.Load() {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(all["admin_conceal"]), "true")
 }
 
 func (h *SEOHandler) adminBase() string {
@@ -532,7 +546,9 @@ func (h *SEOHandler) BuildRobotsBody(r *http.Request) (string, bool) {
 	var b strings.Builder
 	b.WriteString("User-agent: *\n")
 	b.WriteString("Allow: /\n")
-	b.WriteString("Disallow: " + h.adminBase() + "\n")
+	if !h.isAdminConcealed(all) {
+		b.WriteString("Disallow: " + h.adminBase() + "\n")
+	}
 	b.WriteString("Disallow: /setup\n")
 	b.WriteString("Disallow: /api/\n")
 	b.WriteString("Disallow: /metrics\n")

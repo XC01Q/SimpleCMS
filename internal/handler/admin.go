@@ -2,6 +2,10 @@ package handler
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +13,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/simplecms/simplecms/internal/accounts"
@@ -20,11 +25,24 @@ import (
 	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/metrics"
 	"github.com/simplecms/simplecms/internal/module"
+	"github.com/simplecms/simplecms/internal/oauth"
 	"github.com/simplecms/simplecms/internal/rbac"
 	"github.com/simplecms/simplecms/internal/security"
 	"github.com/simplecms/simplecms/internal/seo"
 	"github.com/simplecms/simplecms/internal/turnstile"
 )
+
+const (
+	// TwoFactorChallengeCookieName stores the signed short-lived 2FA challenge ID.
+	TwoFactorChallengeCookieName = "simplecms_2fa_challenge"
+	twoFactorChallengeMaxAge     = 300
+	challengeSecretSettingKey    = "challenge_secret"
+)
+
+// TwoFactorChallengeViewData carries safe display context for admin_login_2fa.html.
+type TwoFactorChallengeViewData struct {
+	Provider string
+}
 
 type ctxKey int
 
@@ -35,30 +53,72 @@ const (
 
 // AdminHandler serves the /_sysadmin Control Center, CRUD editors, backups, and SSE logs.
 type AdminHandler struct {
-	renderer   *TemplateRenderer
-	settings   domain.SettingsRepository
-	users      domain.UserRepository
-	authMgr    *auth.Manager
-	csrfMgr    *auth.CSRFManager
-	posts      *cms.PostService
-	constructs *cms.ConstructService
-	media      *cms.MediaService
-	backup     *cms.BackupService
-	analytics  domain.AnalyticsRepository
-	tracker    *analytics.Tracker
-	collector  *metrics.Collector
-	bus        *eventbus.Bus
-	turnstile  *turnstile.Service
-	indexNow   *seo.IndexNowService
-	cfPurgeFn  func(ctx context.Context, urls []string)
-	registry     *module.Registry
-	authorizer   domain.Authorizer
-	audit        domain.AuditRepository
-	loginLimiter *accounts.AccountLimiter
-	sseLimit     *security.SSELimiter
-	baseURL      string
-	modCheck     func(string) bool
-	adminPath    string
+	renderer          *TemplateRenderer
+	settings          domain.SettingsRepository
+	users             domain.UserRepository
+	authMgr           *auth.Manager
+	csrfMgr           *auth.CSRFManager
+	posts             *cms.PostService
+	constructs        *cms.ConstructService
+	media             *cms.MediaService
+	backup            *cms.BackupService
+	analytics         domain.AnalyticsRepository
+	tracker           *analytics.Tracker
+	collector         *metrics.Collector
+	bus               *eventbus.Bus
+	turnstile         *turnstile.Service
+	indexNow          *seo.IndexNowService
+	cfPurgeFn         func(ctx context.Context, urls []string)
+	registry          *module.Registry
+	authorizer        domain.Authorizer
+	audit             domain.AuditRepository
+	loginLimiter      *accounts.AccountLimiter
+	sseLimit          *security.SSELimiter
+	baseURL           string
+	modCheck          func(string) bool
+	adminPath         string
+	mountPath         string
+	totpSvc           *auth.TOTPService
+	oauthSvc          *oauth.Service
+	secureCookies     bool
+	challengeSecretMu sync.RWMutex
+	challengeSecret   []byte
+}
+
+// SetMountPath records the canonical internal ServeMux prefix for admin routes
+// when runtime admin_path is dynamically rewritten by AdminRouteMiddleware.
+func (h *AdminHandler) SetMountPath(p string) {
+	p = strings.TrimRight(strings.TrimSpace(p), "/")
+	if p == "" {
+		p = "/_sysadmin"
+	}
+	h.mountPath = p
+}
+
+func (h *AdminHandler) adminSubpath(reqPath string) (string, bool) {
+	for _, prefix := range []string{h.adminBase(), h.mountPath} {
+		if prefix == "" {
+			continue
+		}
+		if reqPath == prefix {
+			return "/", true
+		}
+		if strings.HasPrefix(reqPath, prefix+"/") {
+			return strings.TrimPrefix(reqPath, prefix), true
+		}
+	}
+	return "", false
+}
+
+// SetTOTPService attaches the TOTP 2FA service and cookie Secure flag for 2FA challenges.
+func (h *AdminHandler) SetTOTPService(svc *auth.TOTPService, secureCookies bool) {
+	h.totpSvc = svc
+	h.secureCookies = secureCookies
+}
+
+// SetOAuthService attaches the OAuth/OIDC service so login pages can show enabled providers.
+func (h *AdminHandler) SetOAuthService(svc *oauth.Service) {
+	h.oauthSvc = svc
 }
 
 var dummyPasswordHash string
@@ -103,18 +163,18 @@ func NewAdminHandler(
 	ts *turnstile.Service,
 ) *AdminHandler {
 	return &AdminHandler{
-		renderer:   renderer,
-		settings:   settings,
-		users:      users,
-		authMgr:    authMgr,
-		csrfMgr:    csrfMgr,
-		posts:      posts,
-		constructs: constructs,
-		media:      media,
-		backup:     backup,
-		analytics:  analyticsRepo,
-		tracker:    tracker,
-		collector:  collector,
+		renderer:     renderer,
+		settings:     settings,
+		users:        users,
+		authMgr:      authMgr,
+		csrfMgr:      csrfMgr,
+		posts:        posts,
+		constructs:   constructs,
+		media:        media,
+		backup:       backup,
+		analytics:    analyticsRepo,
+		tracker:      tracker,
+		collector:    collector,
 		bus:          bus,
 		turnstile:    ts,
 		loginLimiter: accounts.NewAccountLimiter(1*time.Second, 60*time.Second, 5),
@@ -137,7 +197,7 @@ func (h *AdminHandler) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sess, user, err := h.authMgr.Authenticate(r)
 		if err != nil {
-			if strings.HasPrefix(r.URL.Path, h.adminBase()+"/sse/") {
+			if sub, ok := h.adminSubpath(r.URL.Path); ok && strings.HasPrefix(sub, "/sse/") {
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return
 			}
@@ -146,8 +206,36 @@ func (h *AdminHandler) RequireAuth(next http.Handler) http.Handler {
 		}
 		ctx := context.WithValue(r.Context(), ctxSessionKey, sess)
 		ctx = context.WithValue(ctx, ctxUserKey, user)
+		if h.totpSvc != nil && h.totpSvc.IsAdmin2FARequired(r.Context()) && !h.totpSvc.IsUser2FAEnabled(r.Context(), user.ID) {
+			if !h.isAllowedDuring2FAEnrollment(r.URL.Path) {
+				if sub, ok := h.adminSubpath(r.URL.Path); ok && strings.HasPrefix(sub, "/sse/") {
+					http.Error(w, "Two-factor authentication enrollment required", http.StatusForbidden)
+					return
+				}
+				http.Redirect(w, r, h.adminBase()+"/security?enroll_required=1", http.StatusSeeOther)
+				return
+			}
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+func (h *AdminHandler) isAllowedDuring2FAEnrollment(reqPath string) bool {
+	if strings.HasPrefix(reqPath, "/static/") {
+		return true
+	}
+	sub, ok := h.adminSubpath(reqPath)
+	if !ok {
+		return false
+	}
+	switch sub {
+	case "/security",
+		"/security/2fa/begin",
+		"/security/2fa/confirm",
+		"/logout":
+		return true
+	}
+	return false
 }
 
 // SetAuthorizer installs the RBAC authorizer used by admin permission guards.
@@ -203,6 +291,7 @@ func (h *AdminHandler) baseData(r *http.Request, adminNav, pageTitle string) Adm
 		CSRFToken:     csrfTok,
 		Username:      username,
 		AllowedThemes: cms.AllowedThemes,
+		Themes:        cms.Themes(),
 	}
 }
 
@@ -247,12 +336,27 @@ func (h *AdminHandler) HandleLoginGet(w http.ResponseWriter, r *http.Request) {
 		sc.TurnstileSiteKey = tsCfg.SiteKey
 		sc.TurnstileWidgetMode = tsCfg.WidgetMode
 	}
+	var oauthProviders []oauth.ProviderView
+	if h.oauthSvc != nil {
+		oauthProviders, _ = h.oauthSvc.ListEnabledProviders(r.Context())
+	}
+	var errMsg string
+	switch r.URL.Query().Get("err") {
+	case "2fa_expired":
+		errMsg = i18n.T(sc.Lang, "auth.2fa.err_expired")
+	case "oauth_failed":
+		errMsg = i18n.T(sc.Lang, "auth.oauth.err_failed")
+	case "oauth_unlinked":
+		errMsg = i18n.T(sc.Lang, "auth.oauth.err_unlinked")
+	}
 	h.renderer.RenderPage(w, http.StatusOK, "admin_login.html", AdminViewData{
-		SiteContext: sc,
-		HeadSEO:     HeadSEO{RobotsMeta: "noindex, nofollow"},
-		PageTitle:   "Admin Login",
-		ActiveNav:   "admin",
-		CSRFToken:   tok,
+		SiteContext:    sc,
+		HeadSEO:        HeadSEO{RobotsMeta: "noindex, nofollow"},
+		PageTitle:      "Admin Login",
+		ActiveNav:      "admin",
+		CSRFToken:      tok,
+		Error:          errMsg,
+		OAuthProviders: oauthProviders,
 	})
 }
 
@@ -300,38 +404,69 @@ func (h *AdminHandler) HandleLoginPost(w http.ResponseWriter, r *http.Request) {
 		h.renderLoginError(w, r, "Invalid username or password")
 		return
 	}
-	if h.authorizer != nil {
-		panelPerms := []string{
-			"core.admin",
-			rbac.PermModerationReview,
-			rbac.PermCommentModerate,
-			rbac.PermRoleManage,
-			rbac.PermUserManage,
-			rbac.PermModuleManage,
-			"datalogs.read",
-			"constructs.read",
-			"seo.read",
-			"cloudflare.read",
-			"core.media",
-			"core.settings",
+	if h.authorizer != nil && !h.canAccessAdminPanel(r.Context(), user) {
+		if h.loginLimiter != nil {
+			h.loginLimiter.RecordFailure(r, username)
 		}
-		canPanel := false
-		for _, perm := range panelPerms {
-			if h.authorizer.Can(r.Context(), user, perm, nil) {
-				canPanel = true
-				break
-			}
-		}
-		if !canPanel {
-			if h.loginLimiter != nil {
-				h.loginLimiter.RecordFailure(r, username)
-			}
-			h.renderLoginError(w, r, "Invalid username or password")
-			return
-		}
+		h.renderLoginError(w, r, "Invalid username or password")
+		return
 	}
 	if h.loginLimiter != nil {
 		h.loginLimiter.RecordSuccess(username)
+	}
+
+	h.CompleteAuthenticatedLogin(w, r, user, "")
+}
+
+// CanAccessAdminPanel reports whether user holds at least one admin panel permission.
+func (h *AdminHandler) CanAccessAdminPanel(ctx context.Context, user *domain.User) bool {
+	return h.canAccessAdminPanel(ctx, user)
+}
+
+func (h *AdminHandler) canAccessAdminPanel(ctx context.Context, user *domain.User) bool {
+	if h.authorizer == nil {
+		return true
+	}
+	panelPerms := []string{
+		"core.admin",
+		rbac.PermModerationReview,
+		rbac.PermCommentModerate,
+		rbac.PermRoleManage,
+		rbac.PermUserManage,
+		rbac.PermModuleManage,
+		"datalogs.read",
+		"constructs.read",
+		"seo.read",
+		"cloudflare.read",
+		"core.media",
+		"core.settings",
+		"core.backup",
+	}
+	for _, perm := range panelPerms {
+		if h.authorizer.Can(ctx, user, perm, nil) {
+			return true
+		}
+	}
+	return false
+}
+
+// CompleteAuthenticatedLogin enforces local TOTP 2FA challenge (if enabled) before
+// issuing a full session, and enforces require_admin_2fa enrollment redirects.
+func (h *AdminHandler) CompleteAuthenticatedLogin(w http.ResponseWriter, r *http.Request, user *domain.User, provider string) {
+	if h.totpSvc != nil && h.totpSvc.IsUser2FAEnabled(r.Context(), user.ID) {
+		ch, err := h.totpSvc.CreateChallenge(r.Context(), user.ID, "admin_login", provider)
+		if err != nil {
+			http.Error(w, "Failed to initiate two-factor challenge", http.StatusInternalServerError)
+			return
+		}
+		if err := h.setChallengeCookie(r.Context(), w, ch.ID); err != nil {
+			http.Error(w, "Failed to initiate two-factor challenge", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		// #nosec G710 -- fixed internal admin route prefix
+		http.Redirect(w, r, h.adminBase()+"/login/2fa", http.StatusSeeOther)
+		return
 	}
 
 	if _, err := h.authMgr.CreateSession(r.Context(), w, user.ID); err != nil {
@@ -339,35 +474,292 @@ func (h *AdminHandler) HandleLoginPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.audit != nil {
+		detail := "password"
+		if provider != "" {
+			detail = "oauth:" + provider
+		}
+		_ = h.audit.Record(r.Context(), &domain.AuditEntry{
+			Actor:  user.Username,
+			Action: "admin.login",
+			Target: fmt.Sprintf("user:%d", user.ID),
+			Status: "ok",
+			Detail: detail,
+		})
+	}
+
+	if h.totpSvc != nil && h.totpSvc.IsAdmin2FARequired(r.Context()) && !h.totpSvc.IsUser2FAEnabled(r.Context(), user.ID) {
+		// #nosec G710 -- fixed internal admin route prefix
+		http.Redirect(w, r, h.adminBase()+"/security?enroll_required=1", http.StatusSeeOther)
+		return
+	}
+
+	dest := h.DefaultAdminDest(r.Context(), user)
+	// #nosec G710 -- fixed internal admin route prefix
+	http.Redirect(w, r, dest, http.StatusSeeOther)
+}
+
+// DefaultAdminDest returns the landing admin route for user based on RBAC permissions.
+func (h *AdminHandler) DefaultAdminDest(ctx context.Context, user *domain.User) string {
 	dest := h.adminBase()
-	if h.authorizer != nil && !h.authorizer.Can(r.Context(), user, "core.admin", nil) {
+	if h.authorizer != nil && !h.authorizer.Can(ctx, user, "core.admin", nil) {
 		switch {
-		case h.authorizer.Can(r.Context(), user, rbac.PermModerationReview, nil):
+		case h.authorizer.Can(ctx, user, rbac.PermModerationReview, nil):
 			dest = h.adminBase() + "/moderation"
-		case h.authorizer.Can(r.Context(), user, rbac.PermCommentModerate, nil):
+		case h.authorizer.Can(ctx, user, rbac.PermCommentModerate, nil):
 			dest = h.adminBase() + "/comments"
-		case h.authorizer.Can(r.Context(), user, "datalogs.read", nil):
+		case h.authorizer.Can(ctx, user, "datalogs.read", nil):
 			dest = h.adminBase() + "/posts"
-		case h.authorizer.Can(r.Context(), user, "constructs.read", nil):
+		case h.authorizer.Can(ctx, user, "constructs.read", nil):
 			dest = h.adminBase() + "/constructs"
-		case h.authorizer.Can(r.Context(), user, "core.media", nil):
+		case h.authorizer.Can(ctx, user, "core.media", nil):
 			dest = h.adminBase() + "/media"
-		case h.authorizer.Can(r.Context(), user, rbac.PermModuleManage, nil):
+		case h.authorizer.Can(ctx, user, "core.backup", nil):
+			dest = h.adminBase() + "/backups"
+		case h.authorizer.Can(ctx, user, rbac.PermModuleManage, nil):
 			dest = h.adminBase() + "/modules"
-		case h.authorizer.Can(r.Context(), user, "core.settings", nil):
+		case h.authorizer.Can(ctx, user, "core.settings", nil):
 			dest = h.adminBase() + "/settings"
-		case h.authorizer.Can(r.Context(), user, rbac.PermRoleManage, nil):
+		case h.authorizer.Can(ctx, user, rbac.PermRoleManage, nil):
 			dest = h.adminBase() + "/roles"
-		case h.authorizer.Can(r.Context(), user, rbac.PermUserManage, nil):
+		case h.authorizer.Can(ctx, user, rbac.PermUserManage, nil):
 			dest = h.adminBase() + "/users"
-		case h.authorizer.Can(r.Context(), user, "seo.read", nil):
+		case h.authorizer.Can(ctx, user, "seo.read", nil):
 			dest = h.adminBase() + "/seo"
-		case h.authorizer.Can(r.Context(), user, "cloudflare.read", nil):
+		case h.authorizer.Can(ctx, user, "cloudflare.read", nil):
 			dest = h.adminBase() + "/cloudflare"
 		}
 	}
+	return dest
+}
+
+// HandleLogin2FAGet renders the TOTP / recovery code verification challenge step.
+func (h *AdminHandler) HandleLogin2FAGet(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if _, _, err := h.authMgr.Authenticate(r); err == nil {
+		http.Redirect(w, r, h.adminBase(), http.StatusFound)
+		return
+	}
+	if _, err := h.readChallengeCookie(r); err != nil {
+		http.Redirect(w, r, h.adminBase()+"/login?err=2fa_expired", http.StatusSeeOther)
+		return
+	}
+
+	tok, err := h.csrfMgr.GenerateToken()
+	if err != nil {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+	if err := h.csrfMgr.SetFormCookie(r.Context(), w, tok); err != nil {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, "", true)
+	sc.AdminPath = h.adminBase()
+	ApplyModuleChecker(&sc, h.modCheck)
+	h.renderer.RenderPage(w, http.StatusOK, "admin_login_2fa.html", AdminViewData{
+		SiteContext: sc,
+		HeadSEO:     HeadSEO{RobotsMeta: "noindex, nofollow"},
+		PageTitle:   "Two-Factor Verification",
+		ActiveNav:   "admin",
+		CSRFToken:   tok,
+		TwoFactor:   &TwoFactorChallengeViewData{},
+	})
+}
+
+// HandleLogin2FAPost validates CSRF + TOTP/recovery code against the signed pending challenge cookie.
+func (h *AdminHandler) HandleLogin2FAPost(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if err := h.csrfMgr.VerifyFormToken(r); err != nil {
+		http.Error(w, "Invalid CSRF token", http.StatusForbidden)
+		return
+	}
+	if h.totpSvc == nil {
+		http.Redirect(w, r, h.adminBase()+"/login", http.StatusSeeOther)
+		return
+	}
+	challengeID, err := h.readChallengeCookie(r)
+	if err != nil {
+		h.clearChallengeCookie(w)
+		http.Redirect(w, r, h.adminBase()+"/login?err=2fa_expired", http.StatusSeeOther)
+		return
+	}
+	if h.loginLimiter != nil {
+		if ok, retryAfter := h.loginLimiter.Check(r, "2fa:"+challengeID[:min(12, len(challengeID))]); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(retryAfter.Seconds()))))
+			h.render2FAError(w, r, "Too many failed attempts. Please wait before trying again.")
+			return
+		}
+	}
+
+	code := strings.TrimSpace(r.FormValue("code"))
+	ch, err := h.totpSvc.VerifyChallenge(r.Context(), challengeID, code)
+	if err != nil {
+		if errors.Is(err, auth.ErrChallengeExpired) || errors.Is(err, auth.ErrChallengeLocked) {
+			h.clearChallengeCookie(w)
+			http.Redirect(w, r, h.adminBase()+"/login?err=2fa_expired", http.StatusSeeOther)
+			return
+		}
+		if h.loginLimiter != nil {
+			h.loginLimiter.RecordFailure(r, "2fa:"+challengeID[:min(12, len(challengeID))])
+		}
+		h.render2FAError(w, r, "Invalid verification code")
+		return
+	}
+
+	user, err := h.users.GetByID(r.Context(), ch.UserID)
+	if err != nil || user == nil || (user.Status != "" && user.Status != domain.UserStatusActive) {
+		h.clearChallengeCookie(w)
+		http.Redirect(w, r, h.adminBase()+"/login?err=2fa_expired", http.StatusSeeOther)
+		return
+	}
+	if h.authorizer != nil && !h.canAccessAdminPanel(r.Context(), user) {
+		h.clearChallengeCookie(w)
+		http.Redirect(w, r, h.adminBase()+"/login?err=2fa_expired", http.StatusSeeOther)
+		return
+	}
+
+	if h.loginLimiter != nil {
+		h.loginLimiter.RecordSuccess("2fa:" + challengeID[:min(12, len(challengeID))])
+	}
+	h.clearChallengeCookie(w)
+
+	if _, err := h.authMgr.CreateSession(r.Context(), w, user.ID); err != nil {
+		http.Error(w, "Failed to create session", http.StatusInternalServerError)
+		return
+	}
+	if h.audit != nil {
+		detail := "totp"
+		if ch.Provider != "" {
+			detail = "oauth:" + ch.Provider + "+totp"
+		}
+		_ = h.audit.Record(r.Context(), &domain.AuditEntry{
+			Actor:  user.Username,
+			Action: "admin.login_2fa",
+			Target: fmt.Sprintf("user:%d", user.ID),
+			Status: "ok",
+			Detail: detail,
+		})
+	}
+
+	dest := h.DefaultAdminDest(r.Context(), user)
 	// #nosec G710 -- fixed internal admin route prefix
 	http.Redirect(w, r, dest, http.StatusSeeOther)
+}
+
+func (h *AdminHandler) render2FAError(w http.ResponseWriter, r *http.Request, msg string) {
+	tok, _ := h.csrfMgr.GenerateToken()
+	_ = h.csrfMgr.SetFormCookie(r.Context(), w, tok)
+	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, "", true)
+	sc.AdminPath = h.adminBase()
+	ApplyModuleChecker(&sc, h.modCheck)
+	h.renderer.RenderPage(w, http.StatusUnauthorized, "admin_login_2fa.html", AdminViewData{
+		SiteContext: sc,
+		HeadSEO:     HeadSEO{RobotsMeta: "noindex, nofollow"},
+		PageTitle:   "Two-Factor Verification",
+		ActiveNav:   "admin",
+		CSRFToken:   tok,
+		Error:       msg,
+		TwoFactor:   &TwoFactorChallengeViewData{},
+	})
+}
+
+func (h *AdminHandler) getChallengeSecret(ctx context.Context) ([]byte, error) {
+	h.challengeSecretMu.RLock()
+	if len(h.challengeSecret) >= 32 {
+		s := h.challengeSecret
+		h.challengeSecretMu.RUnlock()
+		return s, nil
+	}
+	h.challengeSecretMu.RUnlock()
+
+	h.challengeSecretMu.Lock()
+	defer h.challengeSecretMu.Unlock()
+	if len(h.challengeSecret) >= 32 {
+		return h.challengeSecret, nil
+	}
+	if h.settings != nil {
+		raw, err := h.settings.Get(ctx, challengeSecretSettingKey)
+		if err == nil && len(raw) >= 64 {
+			if decoded, decErr := hex.DecodeString(raw); decErr == nil && len(decoded) >= 32 {
+				h.challengeSecret = decoded
+				return h.challengeSecret, nil
+			}
+		} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return nil, err
+		}
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return nil, fmt.Errorf("generate challenge secret: %w", err)
+	}
+	if h.settings != nil {
+		if err := h.settings.Set(ctx, challengeSecretSettingKey, hex.EncodeToString(buf)); err != nil {
+			return nil, fmt.Errorf("persist challenge secret: %w", err)
+		}
+	}
+	h.challengeSecret = buf
+	return h.challengeSecret, nil
+}
+
+func (h *AdminHandler) setChallengeCookie(ctx context.Context, w http.ResponseWriter, challengeID string) error {
+	secret, err := h.getChallengeSecret(ctx)
+	if err != nil {
+		return err
+	}
+	mac := hmac.New(sha256.New, secret)
+	_, _ = mac.Write([]byte(challengeID))
+	sig := hex.EncodeToString(mac.Sum(nil))
+	// #nosec G124 -- Secure flag is configurable via SIMPLECMS_SECURE_COOKIES
+	http.SetCookie(w, &http.Cookie{
+		Name:     TwoFactorChallengeCookieName,
+		Value:    challengeID + "." + sig,
+		Path:     "/",
+		MaxAge:   twoFactorChallengeMaxAge,
+		Expires:  time.Now().UTC().Add(twoFactorChallengeMaxAge * time.Second),
+		HttpOnly: true,
+		Secure:   h.secureCookies,
+		SameSite: http.SameSiteStrictMode,
+	})
+	return nil
+}
+
+func (h *AdminHandler) readChallengeCookie(r *http.Request) (string, error) {
+	c, err := r.Cookie(TwoFactorChallengeCookieName)
+	if err != nil || c.Value == "" {
+		return "", domain.ErrUnauthorized
+	}
+	parts := strings.SplitN(c.Value, ".", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "", domain.ErrUnauthorized
+	}
+	secret, err := h.getChallengeSecret(r.Context())
+	if err != nil {
+		return "", err
+	}
+	mac := hmac.New(sha256.New, secret)
+	_, _ = mac.Write([]byte(parts[0]))
+	exp := mac.Sum(nil)
+	got, err := hex.DecodeString(parts[1])
+	if err != nil || !hmac.Equal(got, exp) {
+		return "", domain.ErrUnauthorized
+	}
+	return parts[0], nil
+}
+
+func (h *AdminHandler) clearChallengeCookie(w http.ResponseWriter) {
+	// #nosec G124 -- Secure flag is configurable via SIMPLECMS_SECURE_COOKIES
+	http.SetCookie(w, &http.Cookie{
+		Name:     TwoFactorChallengeCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		Expires:  time.Unix(0, 0).UTC(),
+		HttpOnly: true,
+		Secure:   h.secureCookies,
+		SameSite: http.SameSiteStrictMode,
+	})
 }
 
 func (h *AdminHandler) renderLoginError(w http.ResponseWriter, r *http.Request, msg string) {
@@ -383,13 +775,18 @@ func (h *AdminHandler) renderLoginError(w http.ResponseWriter, r *http.Request, 
 		sc.TurnstileSiteKey = tsCfg.SiteKey
 		sc.TurnstileWidgetMode = tsCfg.WidgetMode
 	}
+	var oauthProviders []oauth.ProviderView
+	if h.oauthSvc != nil {
+		oauthProviders, _ = h.oauthSvc.ListEnabledProviders(r.Context())
+	}
 	h.renderer.RenderPage(w, http.StatusUnauthorized, "admin_login.html", AdminViewData{
-		SiteContext: sc,
-		HeadSEO:     HeadSEO{RobotsMeta: "noindex, nofollow"},
-		PageTitle:   "Admin Login",
-		ActiveNav:   "admin",
-		CSRFToken:   tok,
-		Error:       msg,
+		SiteContext:    sc,
+		HeadSEO:        HeadSEO{RobotsMeta: "noindex, nofollow"},
+		PageTitle:      "Admin Login",
+		ActiveNav:      "admin",
+		CSRFToken:      tok,
+		Error:          msg,
+		OAuthProviders: oauthProviders,
 	})
 }
 
@@ -496,16 +893,16 @@ func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 	noIndexVal := r.FormValue("noindex") == "true" || r.FormValue("noindex") == "on"
 
 	post := &domain.Post{
-		Slug:           r.FormValue("slug"),
-		Title:          r.FormValue("title"),
-		Summary:        r.FormValue("summary"),
-		BodyMD:         r.FormValue("body_md"),
-		Status:         domain.PostStatus(r.FormValue("status")),
-		Tags:           tags,
-		PublishedAt:    pubAt,
-		SEOTitle:       strings.TrimSpace(r.FormValue("seo_title")),
-		SEODescription: strings.TrimSpace(r.FormValue("seo_description")),
-		CanonicalURL:   canonicalURL,
+		Slug:             r.FormValue("slug"),
+		Title:            r.FormValue("title"),
+		Summary:          r.FormValue("summary"),
+		BodyMD:           r.FormValue("body_md"),
+		Status:           domain.PostStatus(r.FormValue("status")),
+		Tags:             tags,
+		PublishedAt:      pubAt,
+		SEOTitle:         strings.TrimSpace(r.FormValue("seo_title")),
+		SEODescription:   strings.TrimSpace(r.FormValue("seo_description")),
+		CanonicalURL:     canonicalURL,
 		OGImageID:        strings.TrimSpace(r.FormValue("og_image_id")),
 		NoIndex:          noIndexVal,
 		Lang:             i18n.NormalizeLang(fallbackStr(r.FormValue("lang"), allSettings["site_lang"])),
@@ -1059,4 +1456,3 @@ func (h *AdminHandler) HandleSSELogs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
-

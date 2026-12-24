@@ -1,0 +1,152 @@
+{{define "content"}}
+<section class="window">
+  <div class="window-header">
+    <h1 class="window-title mono">{{T .Lang "admin.backups.title"}}</h1>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+
+  {{template "admin_nav" .}}
+
+  <div class="window-body security-stack">
+    {{if .Error}}<div class="alert mono" role="alert">{{.Error}}</div>{{end}}
+    {{if .Success}}<div class="alert success mono" role="status">{{.Success}}</div>{{end}}
+
+    {{if .Backups}}
+    <!-- Summary Cards -->
+    <div class="stat-grid mono" style="margin-bottom:0;">
+      <div class="stat-card {{if eq .Backups.LastStatus "ok"}}ok{{else if eq .Backups.LastStatus "failed"}}err{{end}}">
+        <div class="stat-label">{{T .Lang "admin.backups.stat_last_status"}}</div>
+        <div class="stat-value sm">{{if .Backups.LastStatus}}{{.Backups.LastStatus}}{{else}}{{T .Lang "admin.backups.status_none"}}{{end}}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">{{T .Lang "admin.backups.stat_last_time"}}</div>
+        <div class="stat-value sm">{{if .Backups.LastAt}}{{.Backups.LastAt}}{{else}}-{{end}}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">{{T .Lang "admin.backups.stat_total"}}</div>
+        <div class="stat-value sm">{{len .Backups.Records}}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">{{T .Lang "admin.backups.stat_schedule"}}</div>
+        <div class="stat-value sm">{{$sh := printf "%v" .Backups.ScheduleHours}}{{if eq $sh "24"}}{{T .Lang "admin.backups.sched_daily_short"}}{{else if eq $sh "168"}}{{T .Lang "admin.backups.sched_weekly_short"}}{{else}}{{T .Lang "admin.backups.sched_off_short"}}{{end}}</div>
+      </div>
+    </div>
+
+    {{if .Backups.LastError}}
+    <div class="alert mono">{{.Backups.LastError}}</div>
+    {{end}}
+
+    <!-- Create Backup & Scope -->
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "admin.backups.create_heading"}}</div>
+      <div class="subpanel-body" style="display:flex; flex-direction:column; gap:0.75rem;">
+        <div class="kv-list mono">
+          <span class="kv-key">{{T .Lang "admin.backups.engine_label"}}</span><span class="kv-val">{{if .Backups.DBEngine}}{{.Backups.DBEngine}}{{else}}sqlite{{end}}</span>
+          <span class="kv-key">{{T .Lang "admin.backups.dir_label"}}</span><span class="kv-val">{{.Backups.BackupDirDisplay}}</span>
+        </div>
+        <p class="hint-text" style="margin:0;">{{T .Lang "admin.backups.scope_note"}}</p>
+        <form method="POST" action="{{.AdminPath}}/backups/create" style="margin:0;">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <button type="submit" class="btn btn-success mono">{{T .Lang "admin.backups.create_btn"}}</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Stored Backups Table -->
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "admin.backups.list_heading"}}</div>
+      <div class="subpanel-body">
+        {{if .Backups.Records}}
+        <div class="table-wrap">
+          <table class="data-table mono">
+            <thead>
+              <tr>
+                <th>{{T .Lang "admin.backups.th_time"}}</th>
+                <th>{{T .Lang "admin.backups.th_engine"}}</th>
+                <th>{{T .Lang "admin.backups.th_size"}}</th>
+                <th>{{T .Lang "admin.backups.th_sha256"}}</th>
+                <th>{{T .Lang "admin.backups.th_status"}}</th>
+                <th>{{T .Lang "admin.col.actions"}}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .Backups.Records}}
+              <tr>
+                <td>{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
+                <td>{{.Engine}}</td>
+                <td>{{.SizeBytes}} {{T $.Lang "time.unit_b"}}</td>
+                <td title="{{.SHA256}}">{{if ge (len .SHA256) 12}}{{slice .SHA256 0 12}}{{else if .SHA256}}{{.SHA256}}{{else}}-{{end}}</td>
+                <td>
+                  <span class="backup-badge {{if eq .Status "ok"}}ok{{else if eq .Status "failed"}}failed{{else}}pending{{end}}">{{.Status}}</span>
+                  {{if .ErrorMsg}}<div class="hint-text">{{.ErrorMsg}}</div>{{end}}
+                </td>
+                <td>
+                  <div class="backup-actions">
+                    {{if eq .Status "ok"}}
+                    <a class="btn btn-secondary btn-xs mono" href="{{$.AdminPath}}/backups/{{.ID}}/download">{{T $.Lang "admin.backups.download_btn"}}</a>
+                    <details class="restore-details">
+                      <summary class="btn btn-secondary btn-xs mono">{{T $.Lang "admin.backups.restore_btn"}}</summary>
+                      <form method="POST" action="{{$.AdminPath}}/backups/{{.ID}}/restore" class="restore-panel">
+                        <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                        <label class="check-row" style="font-size:0.74rem;">
+                          <input type="checkbox" name="confirm_restore" value="true" required>
+                          <span>{{T $.Lang "admin.backups.restore_confirm_check"}}</span>
+                        </label>
+                        <div class="field">
+                          <label for="rp_{{.ID}}">{{T $.Lang "admin.security.confirm_password"}}</label>
+                          <input type="password" id="rp_{{.ID}}" name="confirm_password" autocomplete="current-password" required>
+                        </div>
+                        <button type="submit" class="btn btn-danger btn-xs mono">{{T $.Lang "admin.backups.restore_execute_btn"}}</button>
+                      </form>
+                    </details>
+                    {{end}}
+                    <form method="POST" action="{{$.AdminPath}}/backups/{{.ID}}/delete" class="inline-form">
+                      <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+                      <button type="submit" class="btn btn-danger btn-xs mono">{{T $.Lang "admin.backups.delete_btn"}}</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{else}}
+        <div class="empty-state mono">{{T .Lang "admin.backups.empty"}}</div>
+        {{end}}
+      </div>
+    </div>
+
+    <!-- Schedule & Retention Settings -->
+    <div class="subpanel">
+      <div class="subpanel-header mono">{{T .Lang "admin.backups.settings_heading"}}</div>
+      <div class="subpanel-body">
+        <form method="POST" action="{{.AdminPath}}/backups/settings" class="form-grid">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <div class="field">
+            <label for="bk_schedule">{{T .Lang "admin.backups.schedule_label"}}</label>
+            {{$curSched := printf "%v" .Backups.ScheduleHours}}
+            <select id="bk_schedule" name="backup_schedule_hours">
+              <option value="0" {{if or (eq $curSched "") (eq $curSched "0")}}selected{{end}}>{{T .Lang "admin.backups.sched_off"}}</option>
+              <option value="24" {{if eq $curSched "24"}}selected{{end}}>{{T .Lang "admin.backups.sched_daily"}}</option>
+              <option value="168" {{if eq $curSched "168"}}selected{{end}}>{{T .Lang "admin.backups.sched_weekly"}}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="bk_retention">{{T .Lang "admin.backups.retention_label"}}</label>
+            <input type="number" id="bk_retention" name="backup_retention_count" min="0" max="365" value="{{if .Backups.RetentionCount}}{{.Backups.RetentionCount}}{{else}}7{{end}}" required>
+          </div>
+          <div class="field full">
+            <button type="submit" class="btn btn-secondary mono" style="width:fit-content;">{{T .Lang "admin.backups.save_settings_btn"}}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{end}}

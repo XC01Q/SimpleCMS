@@ -118,7 +118,7 @@
         <a class="nav-pill {{if eq .ActiveNav "account"}}active{{end}}" href="/login">{{T .Lang "nav.login"}}</a>
         {{end}}
         {{end}}
-        {{if ne .ActiveNav "account"}}
+        {{if and (ne .ActiveNav "account") (not .HideAdminNav) (or (eq .ActiveNav "admin") (not adminConcealed))}}
         <a class="nav-pill {{if eq .ActiveNav "admin"}}active{{end}}" href="{{.AdminPath}}">{{T .Lang "nav.admin"}}</a>
         {{end}}
       </nav>

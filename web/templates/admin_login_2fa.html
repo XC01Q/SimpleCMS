@@ -1,0 +1,37 @@
+{{define "content"}}
+<section class="window login-window">
+  <div class="window-header">
+    <h1 class="window-title mono">{{T .Lang "admin.login.2fa_title"}}</h1>
+    <div class="window-controls" aria-hidden="true">
+      <span class="win-btn min"></span>
+      <span class="win-btn max"></span>
+      <span class="win-btn close"></span>
+    </div>
+  </div>
+  <div class="window-body">
+    <p class="kv-key" style="margin-top:0;">{{T .Lang "admin.login.2fa_intro"}}</p>
+    {{if and .TwoFactor .TwoFactor.Provider}}
+    <p class="hint-text mono" style="margin-bottom:0.75rem;">{{T .Lang "admin.login.2fa_provider" "provider" .TwoFactor.Provider}}</p>
+    {{end}}
+
+    {{if .Error}}
+    <div class="alert mono">{{.Error}}</div>
+    {{end}}
+
+    <form method="POST" action="{{.AdminPath}}/login/2fa" class="form-grid" style="grid-template-columns:1fr;">
+      <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+      <div class="field">
+        <label for="totp_code" class="mono">{{T .Lang "admin.login.2fa_code_label"}}</label>
+        <input type="text" id="totp_code" name="code" class="mono" inputmode="text" autocomplete="one-time-code" placeholder="{{T .Lang "admin.login.2fa_code_ph"}}" autofocus required>
+        <span class="hint-text">{{T .Lang "admin.login.2fa_recovery_hint"}}</span>
+      </div>
+      <div>
+        <button type="submit" class="btn mono" style="width:100%;">{{T .Lang "admin.login.2fa_submit"}}</button>
+      </div>
+      <div style="text-align:center;">
+        <a class="kv-key mono" href="{{.AdminPath}}/login">{{T .Lang "admin.login.2fa_back"}}</a>
+      </div>
+    </form>
+  </div>
+</section>
+{{end}}

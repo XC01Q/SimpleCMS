@@ -15,6 +15,8 @@
     <span class="admin-nav-group">
       {{if can .CurrentUser "module.manage"}}<a class="nav-pill {{if eq .AdminNav "modules"}}active{{end}}" href="{{.AdminPath}}/modules">{{T .Lang "admin.nav.modules"}}</a>{{end}}
       {{if can .CurrentUser "core.settings"}}<a class="nav-pill {{if eq .AdminNav "settings"}}active{{end}}" href="{{.AdminPath}}/settings">{{T .Lang "admin.nav.settings"}}</a>{{end}}
+      {{if can .CurrentUser "core.backup"}}<a class="nav-pill {{if eq .AdminNav "backups"}}active{{end}}" href="{{.AdminPath}}/backups">{{T .Lang "admin.nav.backups"}}</a>{{end}}
+      {{if can .CurrentUser "core.admin"}}<a class="nav-pill {{if eq .AdminNav "security"}}active{{end}}" href="{{.AdminPath}}/security">{{T .Lang "admin.nav.security"}}</a>{{end}}
       {{if and .ModRBAC (can .CurrentUser "role.manage")}}<a class="nav-pill {{if eq .AdminNav "roles"}}active{{end}}" href="{{.AdminPath}}/roles">{{T .Lang "admin.nav.roles"}}</a>{{end}}
       {{if and .ModAccounts (can .CurrentUser "user.manage")}}<a class="nav-pill {{if eq .AdminNav "users"}}active{{end}}" href="{{.AdminPath}}/users">{{T .Lang "admin.nav.users"}}</a>{{end}}
       {{if and .ModSEO (can .CurrentUser "seo.read")}}<a class="nav-pill {{if eq .AdminNav "seo"}}active{{end}}" href="{{.AdminPath}}/seo">{{T .Lang "admin.nav.seo"}}</a>{{end}}

@@ -59,13 +59,150 @@
       });
     }
 
-    // Live theme preview in /setup wizard
+    // Live theme preview in /setup wizard (legacy select)
     var setupTheme = document.getElementById("setup-default-theme");
     if (setupTheme) {
       setupTheme.addEventListener("change", function () {
         applyTheme(setupTheme.value, false);
       });
     }
+
+    // Visual theme swatch cards (setup & admin settings)
+    var themeGrids = document.querySelectorAll(".theme-grid");
+    themeGrids.forEach(function (grid) {
+      var radios = grid.querySelectorAll('input[type="radio"][name="default_theme"]');
+      var syncCards = function (val) {
+        var cards = grid.querySelectorAll(".theme-card");
+        cards.forEach(function (card) {
+          var isMatch = card.getAttribute("data-theme-card") === val;
+          card.classList.toggle("active", isMatch);
+        });
+      };
+      radios.forEach(function (radio) {
+        radio.addEventListener("change", function () {
+          if (radio.checked) {
+            syncCards(radio.value);
+            applyTheme(radio.value, false);
+          }
+        });
+      });
+    });
+
+    // Conditional database engine fields in /setup Advanced Settings
+    var dbEngineSel = document.getElementById("db_engine");
+    if (dbEngineSel) {
+      var dbPortInput = document.getElementById("db_port");
+      var updateDBFields = function () {
+        var eng = (dbEngineSel.value || "sqlite").toLowerCase();
+        var isNet = eng === "postgres" || eng === "mysql";
+        document.querySelectorAll("[data-db-group]").forEach(function (el) {
+          var grp = el.getAttribute("data-db-group");
+          var show = (grp === "sqlite" && !isNet) || (grp === "network" && isNet);
+          el.classList.toggle("hidden", !show);
+          el.querySelectorAll("input, select, textarea").forEach(function (inp) {
+            inp.disabled = !show;
+          });
+        });
+        if (dbPortInput && !dbPortInput.value) {
+          dbPortInput.placeholder = eng === "mysql" ? "3306" : "5432";
+        }
+      };
+      updateDBFields();
+      dbEngineSel.addEventListener("change", updateDBFields);
+    }
+
+    // CSRF-aware POST /setup/test-db probe
+    var testDBBtn = document.getElementById("btn-test-db");
+    var testDBRes = document.getElementById("test-db-result");
+    if (testDBBtn && testDBRes) {
+      testDBBtn.addEventListener("click", function () {
+        var form = testDBBtn.closest("form");
+        if (!form) return;
+        var val = function (name) {
+          var el = form.querySelector('[name="' + name + '"]');
+          return el ? el.value : "";
+        };
+        var csrf = val("_csrf");
+        var payload = {
+          db_engine: val("db_engine") || "sqlite",
+          db_path: val("db_path"),
+          db_host: val("db_host"),
+          db_port: parseInt(val("db_port") || "0", 10) || 0,
+          db_name: val("db_name"),
+          db_user: val("db_user"),
+          db_password: val("db_password"),
+          db_tls: val("db_tls") || "prefer"
+        };
+        testDBBtn.disabled = true;
+        testDBRes.className = "db-test-status mono";
+        testDBRes.textContent = testDBBtn.getAttribute("data-label-testing") || "...";
+
+        fetch(testDBBtn.getAttribute("data-endpoint") || "/setup/test-db", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrf
+          },
+          body: JSON.stringify(payload)
+        })
+          .then(function (res) {
+            return res.json();
+          })
+          .then(function (data) {
+            if (data && data.ok) {
+              testDBRes.className = "db-test-status mono ok";
+              testDBRes.textContent = testDBBtn.getAttribute("data-label-ok") || "OK";
+            } else {
+              testDBRes.className = "db-test-status mono err";
+              var prefix = testDBBtn.getAttribute("data-label-err") || "Error: ";
+              testDBRes.textContent = prefix + ((data && data.error) ? data.error : "failed");
+            }
+          })
+          .catch(function () {
+            testDBRes.className = "db-test-status mono err";
+            testDBRes.textContent = i18nData["js.conn_error"] || "error: connection interrupted";
+          })
+          .finally(function () {
+            testDBBtn.disabled = false;
+          });
+      });
+    }
+
+    // Copy one-time recovery codes button (CSP-safe)
+    document.querySelectorAll("[data-copy-target]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var targetId = btn.getAttribute("data-copy-target");
+        var el = targetId ? document.getElementById(targetId) : null;
+        if (!el) return;
+        var items = el.querySelectorAll("[data-code]");
+        var lines = [];
+        if (items.length > 0) {
+          items.forEach(function (it) { lines.push(it.textContent.trim()); });
+        } else {
+          lines.push(el.textContent.trim());
+        }
+        var text = lines.join("\n");
+        var origLabel = btn.textContent;
+        var copiedLabel = btn.getAttribute("data-copied-label") || "Copied";
+        var markCopied = function () {
+          btn.textContent = copiedLabel;
+          setTimeout(function () { btn.textContent = origLabel; }, 1800);
+        };
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          navigator.clipboard.writeText(text).then(markCopied).catch(function () {});
+        } else {
+          var ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.left = "-9999px";
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand("copy"); markCopied(); } catch (e) {}
+          document.body.removeChild(ta);
+        }
+      });
+    });
 
     // Interactive CLI terminal
     var cliForm = document.getElementById("cli-form");

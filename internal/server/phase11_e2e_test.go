@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"html"
 	"io"
 	"log/slog"
 	"math/big"
@@ -296,7 +297,7 @@ func TestPhase11_SetupWizardThemeAndConcealment(t *testing.T) {
 		t.Fatalf("expected {ok:true} for sqlite probe, got: %s", probeJSON)
 	}
 
-	// 3b. SEC-P11-05: POST /setup/test-db rejects file: URIs and paths outside defaultDBPath directory.
+	// 3b. POST /setup/test-db rejects file: URIs and paths outside defaultDBPath directory.
 	// Use distinct RemoteAddr values so the setup rate limiter burst isn't exhausted before step 7.
 	outsideDB := filepath.Join(t.TempDir(), "outside.db")
 	for idx, badPath := range []string{"file:/etc/passwd", "file::memory:?cache=shared", outsideDB} {
@@ -316,7 +317,7 @@ func TestPhase11_SetupWizardThemeAndConcealment(t *testing.T) {
 		badJSON := rec.Body.String()
 		var badOut map[string]any
 		if rec.Code != http.StatusOK || json.Unmarshal([]byte(badJSON), &badOut) != nil || badOut["ok"] != false {
-			t.Fatalf("SEC-P11-05: expected {ok:false} for sqlite path %q, got status=%d body=%s", badPath, rec.Code, badJSON)
+			t.Fatalf("expected {ok:false} for sqlite path %q, got status=%d body=%s", badPath, rec.Code, badJSON)
 		}
 	}
 
@@ -401,7 +402,7 @@ func TestPhase11_SetupWizardThemeAndConcealment(t *testing.T) {
 		t.Fatalf("POST /setup/test-db after install: expected 404, got %d", testDBAfter.StatusCode)
 	}
 
-	// 9. Public / returns 200 with chosen theme blueprint-cyan and hides concealed admin link (SEC-P11-01).
+	// 9. Public / returns 200 with chosen theme blueprint-cyan and hides concealed admin link.
 	homeRes, homeHTML := env.get("/", nil)
 	if homeRes.StatusCode != http.StatusOK {
 		t.Fatalf("GET /: expected 200, got %d", homeRes.StatusCode)
@@ -410,7 +411,7 @@ func TestPhase11_SetupWizardThemeAndConcealment(t *testing.T) {
 		t.Fatalf("expected chosen theme blueprint-cyan on /")
 	}
 	if strings.Contains(homeHTML, "/ops-gate") {
-		t.Fatalf("SEC-P11-01: public / HTML leaked concealed admin_path /ops-gate")
+		t.Fatalf("public / HTML leaked concealed admin_path /ops-gate")
 	}
 
 	// 10. Concealment & moved admin route.
@@ -426,12 +427,12 @@ func TestPhase11_SetupWizardThemeAndConcealment(t *testing.T) {
 	if res, _ := env.get("/ops-gate/settings", nil); res.StatusCode != http.StatusNotFound {
 		t.Fatalf("concealed unauth GET /ops-gate/settings: expected 404 (not 302), got %d (loc=%s)", res.StatusCode, res.Header.Get("Location"))
 	}
-	// Non-canonical subpath must return 404, never 301 redirecting to mountPath (SEC-P11-01).
+	// Non-canonical subpath must return 404, never 301 redirecting to mountPath.
 	nonCanonRec := httptest.NewRecorder()
 	nonCanonReq := httptest.NewRequest(http.MethodGet, "/ops-gate//settings", nil)
 	env.srv.Handler().ServeHTTP(nonCanonRec, nonCanonReq)
 	if nonCanonRec.Code != http.StatusNotFound {
-		t.Fatalf("SEC-P11-01: GET /ops-gate//settings expected 404 (not 301), got %d (loc=%s)", nonCanonRec.Code, nonCanonRec.Header().Get("Location"))
+		t.Fatalf("GET /ops-gate//settings expected 404 (not 301), got %d (loc=%s)", nonCanonRec.Code, nonCanonRec.Header().Get("Location"))
 	}
 
 	// robots.txt must NOT leak concealed custom admin_path.
@@ -672,7 +673,7 @@ func TestPhase11_IPAllowlistAndProxySpoofing(t *testing.T) {
 		return rec
 	}
 
-	// SEC-P11-13: missing or wrong confirm_password must return 422.
+	// Missing or wrong confirm_password must return 422.
 	for _, tc := range []struct {
 		name string
 		pw   string
@@ -687,7 +688,7 @@ func TestPhase11_IPAllowlistAndProxySpoofing(t *testing.T) {
 			"confirm_password":     {tc.pw},
 		})
 		if rec.Code != http.StatusUnprocessableEntity {
-			t.Fatalf("SEC-P11-13 (%s confirm_password): expected 422, got %d", tc.name, rec.Code)
+			t.Fatalf("ip allowlist (%s confirm_password): expected 422, got %d", tc.name, rec.Code)
 		}
 	}
 
@@ -732,9 +733,9 @@ func TestPhase11_IPAllowlistAndProxySpoofing(t *testing.T) {
 				t.Fatalf("denied/spoofed %s on %s: expected 403, got %d", addr, p, rec.Code)
 			}
 		}
-		// SEC-P11-02: IP-blocked /auth/{provider}/login must return 403/404, never 302.
+		// IP-blocked /auth/{provider}/login must return 403/404, never 302.
 		if rec := serveWithAddr(http.MethodGet, "/auth/oidc/login", addr, spoofHeaders, nil); rec.Code != http.StatusForbidden && rec.Code != http.StatusNotFound {
-			t.Fatalf("SEC-P11-02: denied/spoofed %s on /auth/oidc/login: expected 403/404, got %d (loc=%s)", addr, rec.Code, rec.Header().Get("Location"))
+			t.Fatalf("denied/spoofed %s on /auth/oidc/login: expected 403/404, got %d (loc=%s)", addr, rec.Code, rec.Header().Get("Location"))
 		}
 	}
 
@@ -1219,25 +1220,47 @@ func TestPhase11_OAuthOIDCEndToEnd(t *testing.T) {
 		t.Fatalf("POST link with wrong confirm_password: expected 422, got %d", badPWLink.StatusCode)
 	}
 
-	linkStart, _ := env.postForm("/ops-gate/security/oauth/link/oidc", url.Values{
+	linkStart, linkStartBody := env.postForm("/ops-gate/security/oauth/link/oidc", url.Values{
 		"_csrf":            {secCSRF},
 		"confirm_password": {p11AdminPass},
 	}, sessCookies)
-	if linkStart.StatusCode != http.StatusFound {
-		t.Fatalf("POST link start: expected 302, got %d", linkStart.StatusCode)
+	if linkStart.StatusCode != http.StatusOK {
+		t.Fatalf("POST link start: expected 200 CSP-safe trampoline, got %d", linkStart.StatusCode)
+	}
+	if !strings.Contains(linkStart.Header.Get("Cache-Control"), "no-store") {
+		t.Fatalf("POST link start missing Cache-Control: no-store")
+	}
+	if !strings.Contains(linkStartBody, `http-equiv="refresh"`) {
+		t.Fatalf("POST link start missing meta-refresh trampoline: %s", linkStartBody)
 	}
 	linkStateCookie := findCookieByName(linkStart.Cookies(), handler.OAuthStateCookieName)
 	if linkStateCookie == nil || !linkStateCookie.HttpOnly {
 		t.Fatalf("missing HttpOnly OAuth state cookie on POST link start")
 	}
-	linkAuthURL, _ := url.Parse(linkStart.Header.Get("Location"))
+	hrefRe := regexp.MustCompile(`<a href="([^"]+)"`)
+	hrefMatch := hrefRe.FindStringSubmatch(linkStartBody)
+	if len(hrefMatch) != 2 {
+		t.Fatalf("missing provider continue link in trampoline body: %s", linkStartBody)
+	}
+	rawLinkURL := html.UnescapeString(hrefMatch[1])
+	linkAuthURL, _ := url.Parse(rawLinkURL)
 	idp.mu.Lock()
 	idp.nonce = linkAuthURL.Query().Get("nonce")
 	idp.mu.Unlock()
 	linkCB, _ := env.get("/auth/oidc/callback?code=linkcode&state="+url.QueryEscape(linkAuthURL.Query().Get("state")),
 		append(append([]*http.Cookie{}, sessCookies...), linkStateCookie))
 	if linkCB.StatusCode != http.StatusSeeOther || !strings.Contains(linkCB.Header.Get("Location"), "ok=oauth_linked") {
-		t.Fatalf("link callback failed: status=%d loc=%s", linkCB.StatusCode, linkCB.Header.Get("Location"))
+		t.Fatalf("link callback failed: status=%d loc=%s (trampoline=%s)", linkCB.StatusCode, linkCB.Header.Get("Location"), linkStartBody)
+	}
+	_, linkedPageHTML := env.get("/ops-gate/security?ok=oauth_linked", sessCookies)
+	if !strings.Contains(linkedPageHTML, "External account linked successfully.") || strings.Contains(linkedPageHTML, "admin.security.msg_oauth_linked") {
+		t.Fatalf("expected localized oauth_linked banner instead of raw key")
+	}
+
+	// Cancelled/failed callback while authenticated redirects back to security center with err=oauth_failed.
+	cancelCB, _ := env.get("/auth/oidc/callback?error=access_denied&state=invalid", sessCookies)
+	if cancelCB.StatusCode != http.StatusSeeOther || !strings.Contains(cancelCB.Header.Get("Location"), "/ops-gate/security?err=oauth_failed") {
+		t.Fatalf("cancelled callback while authenticated: expected /ops-gate/security?err=oauth_failed, got %d loc=%s", cancelCB.StatusCode, cancelCB.Header.Get("Location"))
 	}
 
 	secRepo := sqlite.NewSecurityAuthRepo(env.db)

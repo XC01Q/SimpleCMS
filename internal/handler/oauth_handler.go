@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -20,6 +21,21 @@ const (
 	OAuthStateCookieName = "simplecms_oauth_state"
 	oauthStateMaxAge     = 600
 )
+
+// oauthLinkRedirectTmpl avoids cross-origin 302 redirects on POST form submissions, which
+// Chromium and Safari block under strict CSP `form-action 'self'`. Zero inline scripts.
+var oauthLinkRedirectTmpl = template.Must(template.New("oauth_link_redirect").Parse(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="0;url={{.AuthURL}}">
+<title>Redirecting to identity provider</title>
+</head>
+<body>
+<p>Redirecting to your identity provider&hellip; <a href="{{.AuthURL}}">Continue</a></p>
+</body>
+</html>
+`))
 
 // OAuthHandler handles /auth/{provider}/login and /auth/{provider}/callback for login and account linking.
 type OAuthHandler struct {
@@ -265,6 +281,15 @@ func (h *OAuthHandler) startAuthFlow(w http.ResponseWriter, r *http.Request, pro
 		SameSite: http.SameSiteLaxMode,
 	})
 	w.Header().Set("Cache-Control", "no-store")
+	if purpose == oauth.PurposeLink {
+		// Return a 200 HTML meta-refresh trampoline so strict CSP `form-action 'self'` does not
+		// block the cross-origin redirect to the IdP after a POST form submission.
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.WriteHeader(http.StatusOK)
+		_ = oauthLinkRedirectTmpl.Execute(w, struct{ AuthURL string }{AuthURL: authURL})
+		return
+	}
 	// #nosec G710 -- authURL validated by isSafeOAuthAuthURL (HTTPS or loopback HTTP, no userinfo/CRLF)
 	http.Redirect(w, r, authURL, http.StatusFound)
 }
@@ -317,7 +342,13 @@ func (h *OAuthHandler) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	code := strings.TrimSpace(r.URL.Query().Get("code"))
 	extID, err := h.oauthSvc.HandleCallback(r.Context(), provider, stateParam, cookieVal, code, redirURI)
 	if err != nil {
-		h.failRedirectOrNotFound(w, r, h.adminBase()+"/login?err=oauth_failed")
+		target := h.adminBase() + "/login?err=oauth_failed"
+		if h.authMgr != nil {
+			if _, user, authErr := h.authMgr.Authenticate(r); authErr == nil && user != nil {
+				target = h.adminBase() + "/security?err=oauth_failed"
+			}
+		}
+		h.failRedirectOrNotFound(w, r, target)
 		return
 	}
 

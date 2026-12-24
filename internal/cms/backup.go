@@ -95,16 +95,26 @@ func scrubBackupSnapshot(ctx context.Context, dbPath string) error {
 	}
 	defer func() { _ = snap.Close() }()
 
-	if _, err := snap.ExecContext(ctx, `DELETE FROM settings WHERE key IN ('session_secret', 'user_session_secret', 'csrf_secret', 'analytics_salt')`); err != nil {
+	if _, err := snap.ExecContext(ctx, `DELETE FROM settings WHERE key IN ('session_secret', 'user_session_secret', 'csrf_secret', 'challenge_secret', 'analytics_salt')`); err != nil {
 		return err
 	}
 	if _, err := snap.ExecContext(ctx, `DELETE FROM sessions`); err != nil {
 		return err
 	}
-	var userSessionsTable string
-	if err := snap.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'user_sessions'`).Scan(&userSessionsTable); err == nil && userSessionsTable == "user_sessions" {
-		if _, err := snap.ExecContext(ctx, `DELETE FROM user_sessions`); err != nil {
-			return err
+	optionalScrub := []struct {
+		table string
+		query string
+	}{
+		{table: "user_sessions", query: `DELETE FROM user_sessions`},
+		{table: "auth_challenges", query: `DELETE FROM auth_challenges`},
+		{table: "oauth_states", query: `DELETE FROM oauth_states`},
+	}
+	for _, target := range optionalScrub {
+		var found string
+		if err := snap.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`, target.table).Scan(&found); err == nil && found == target.table {
+			if _, err := snap.ExecContext(ctx, target.query); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := snap.ExecContext(ctx, `VACUUM`); err != nil {

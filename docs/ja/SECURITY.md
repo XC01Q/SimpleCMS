@@ -31,7 +31,7 @@ SimpleCMS は一般アカウントセッションと管理コンソールを完�
 | 脅威 / 保護対象 | SimpleCMS が自動で防御する範囲 | 運用者側に残る責任 |
 | :--- | :--- | :--- |
 | 総当たり攻撃とアカウント乗っ取り | Argon2id、頻出パスワード拒否リスト、二軸レート制限、Turnstile fail-closed、署名付き `HttpOnly` Cookie | 10 文字以上の強固なパスワード、HTTPS、`SIMPLECMS_SECURE_COOKIES=true` の維持 |
-| XSS / CSRF / SQLi / IDOR / オープンリダイレクト | SQLite パラメータ化クエリ、`bluemonday` 無害化、`script-src 'self'` CSP、CSRF 検証、RBAC `Can(...)` | 保護ミドルウェアを無効化せず、拡張モジュールも `AGENTS.md` 準拠で検証すること |
+| XSS / CSRF / SQLi / IDOR / オープンリダイレクト | SQLite パラメータ化クエリ、`bluemonday` 無害化、`script-src 'self'` CSP、CSRF 検証、RBAC `Can(...)` | 保護ミドルウェアを無効化せず、拡張モジュールも `CONTRIBUTING.md` 準拠で検証すること |
 | Origin VPS の IP 露出 | `X-Origin-Auth` Origin Lock、公開ポート不要の Tunnel モード、バナー除去、生 IP 非保存、外部 SMTP 限定 | VPS 初回起動前に Cloudflare DNS へ移行し、`DOCKER-USER` で `:80/:443` を制限すること（[Hide Origin IP](HIDE-ORIGIN-IP.md)） |
 | 秘密鍵漏洩とバックアップ | Vault 暗号化（`SIMPLECMS_SECRET`）、`/me/export` と SSE からの秘密値除外 | 強固な `SIMPLECMS_SECRET` 管理、オフサイトバックアップの暗号化、脆弱性の非公開報告（[SECURITY.md](../../SECURITY.md)） |
 

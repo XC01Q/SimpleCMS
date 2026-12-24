@@ -1,4 +1,4 @@
--- Phase 11 security schema: TOTP 2FA, recovery codes, auth challenges, OAuth/OIDC, and backup records.
+-- Security schema: TOTP 2FA, recovery codes, auth challenges, OAuth/OIDC, and backup records.
 -- Uses SQLite-compatible DDL with IF NOT EXISTS so existing databases upgrade safely
 -- and the PostgreSQL/MySQL DDL translator can convert statements cleanly.
 

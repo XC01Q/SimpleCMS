@@ -440,7 +440,7 @@ func TestBackupManagerCreateListDownloadDeleteAndContainment(t *testing.T) {
 func TestBackupScrubbingSecretsAndPhase11Tables(t *testing.T) {
 	env := newTestBackupEnv(t)
 
-	// Create Phase 11 transient and encrypted-secret tables directly to verify scrubbing contract.
+	// Create transient and encrypted-secret tables directly to verify scrubbing contract.
 	stmts := []string{
 		`INSERT INTO settings (key, value) VALUES ('session_secret', 'plain-session'), ('user_session_secret', 'plain-user'), ('csrf_secret', 'plain-csrf'), ('challenge_secret', 'plain-challenge'), ('analytics_salt', 'plain-salt'), ('site_title', 'KeepMe')
 		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,

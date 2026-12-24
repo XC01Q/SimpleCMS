@@ -1517,7 +1517,7 @@ body[data-admin="true"] .bg-fx-ok {
   border: 0;
 }
 
-/* --- Phase 11: Setup Wizard, Visual Theme Swatches, Security Center & Backups --- */
+/* --- Setup Wizard, Visual Theme Swatches, Security Center & Backups --- */
 .setup-steps {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

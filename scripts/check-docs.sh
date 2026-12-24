@@ -22,8 +22,6 @@ my @ALL_FILES = (
   "CHANGELOG.md",
   "SECURITY.md",
   "CONTRIBUTING.md",
-  "CODE_OF_CONDUCT.md",
-  "AGENTS.md",
   ".github/pull_request_template.md",
   "docs/SCREENSHOTS.md",
   "docs/RELEASE.md",
@@ -31,7 +29,6 @@ my @ALL_FILES = (
   "docs/AUTHENTICATION.md",
   "docs/BACKUPS.md",
   "docs/_templates/MODULE.md",
-  "docs/_templates/PROMPT-REPORT.md",
   "docs/i18n/GLOSSARY.md",
   "docs/i18n/README.md"
 );
@@ -322,14 +319,6 @@ for my $v (sort keys %vars) {
     if (index($parsed{$cf}{raw}, $v) < 0) {
       err("env var $v missing from $cf");
     }
-  }
-}
-
-# 5. Enforce AGENTS.md conciseness budget (<= 200 lines)
-if (exists $parsed{"AGENTS.md"}) {
-  my $agents_lines = scalar(@{ $parsed{"AGENTS.md"}{lines} });
-  if ($agents_lines > 200) {
-    err("AGENTS.md has $agents_lines lines (max 200 lines)");
   }
 }
 

@@ -31,7 +31,7 @@ SimpleCMS ізолює сесії користувачів від адмін-п�
 | Загроза / ресурс | Що захищає SimpleCMS | Що залишається на операторові |
 | :--- | :--- | :--- |
 | Перебір паролів і захоплення акаунта | Argon2id, словник слабких паролів, подвійні лімітери, Turnstile fail-closed, підписані `HttpOnly`-куки | Надійні паролі (`>= 10` симв.), HTTPS і `SIMPLECMS_SECURE_COOKIES=true` |
-| XSS, CSRF, SQLi, IDOR, відкритий редирект | Параметризовані запити SQLite, `bluemonday`, суворий CSP `script-src 'self'`, CSRF-токени, RBAC `Can(...)` | Не вимикати захисні middleware; перевіряти власні модулі за `AGENTS.md` |
+| XSS, CSRF, SQLi, IDOR, відкритий редирект | Параметризовані запити SQLite, `bluemonday`, суворий CSP `script-src 'self'`, CSRF-токени, RBAC `Can(...)` | Не вимикати захисні middleware; перевіряти власні модулі за `CONTRIBUTING.md` |
 | Виявлення IP-адреси origin-сервера | `X-Origin-Auth` Origin Lock, режим Tunnel без портів, приховані заголовки, відсутність сирих IP, зовнішній SMTP | Перенести DNS на Cloudflare до першого запуску, закрити `:80/:443` через `DOCKER-USER` ([Hide Origin IP](HIDE-ORIGIN-IP.md)) |
 | Витік секретів і бекапи | Шифрування у Vault (`SIMPLECMS_SECRET`), очищені `/me/export` і SSE, знеособлена телеметрія | Зберігати стійкий `SIMPLECMS_SECRET`, шифрувати зовнішні бекапи, звітувати про вразливості через [SECURITY.md](../../SECURITY.md) |
 

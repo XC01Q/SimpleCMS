@@ -24,7 +24,6 @@ docs/
 README*.md
 CONTRIBUTING.md
 SECURITY.md
-CODE_OF_CONDUCT.md
 api/
 scripts/
 install.sh

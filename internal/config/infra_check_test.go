@@ -99,10 +99,8 @@ func TestDocsLinksAndEnvParity(t *testing.T) {
 	docFiles := []string{
 		"README.md",
 		"CHANGELOG.md",
-		"CODE_OF_CONDUCT.md",
 		"SECURITY.md",
 		"CONTRIBUTING.md",
-		"AGENTS.md",
 		".github/pull_request_template.md",
 		"docs/RELEASE.md",
 		"docs/SCREENSHOTS.md",
@@ -110,7 +108,6 @@ func TestDocsLinksAndEnvParity(t *testing.T) {
 		"docs/AUTHENTICATION.md",
 		"docs/BACKUPS.md",
 		"docs/_templates/MODULE.md",
-		"docs/_templates/PROMPT-REPORT.md",
 		"docs/i18n/GLOSSARY.md",
 		"docs/i18n/README.md",
 	}

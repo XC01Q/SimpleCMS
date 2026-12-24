@@ -31,7 +31,7 @@ SimpleCMS isolates public account sessions from operator administration, enforce
 | Threat / Asset | Protected by SimpleCMS | Remaining Operator Responsibility |
 | :--- | :--- | :--- |
 | Brute-force & account takeover | Argon2id hashes, denylist, dual rate limiters, Turnstile fail-closed, `HttpOnly` signed cookies | Choose strong passwords (`>= 10` chars), keep HTTPS & `SIMPLECMS_SECURE_COOKIES=true` |
-| XSS, CSRF, SQLi, IDOR, open redirect | Parameterized SQLite queries, `bluemonday` sanitization, strict `script-src 'self'` CSP, session-bound CSRF, RBAC `Can(...)` ownership checks | Avoid disabling core middleware; audit custom modules/scenes against `AGENTS.md` |
+| XSS, CSRF, SQLi, IDOR, open redirect | Parameterized SQLite queries, `bluemonday` sanitization, strict `script-src 'self'` CSP, session-bound CSRF, RBAC `Can(...)` ownership checks | Avoid disabling core middleware; audit custom modules/scenes against `CONTRIBUTING.md` |
 | Origin VPS IP discovery | `X-Origin-Auth` constant-time Origin Lock, Tunnel-compatible loopback mode, stripped server banners, zero raw IP logs, external SMTP relay rule | Move DNS to Cloudflare before first VPS boot, restrict `:80/:443` via `DOCKER-USER`/cloud firewall, run [Hide Origin IP](HIDE-ORIGIN-IP.md) checks |
 | Secret leakage & backups | Encrypted vault (`SIMPLECMS_SECRET`), redacted `/me/export` and SSE streams, secret-free telemetry | Store strong `SIMPLECMS_SECRET` safely, encrypt off-site backups, report vulnerabilities per [SECURITY.md](../../SECURITY.md) |
 

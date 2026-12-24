@@ -118,7 +118,7 @@ func TestOAuthHandlerConcealIPAllowlistAndRedirectURI(t *testing.T) {
 		return strings.Split(r.RemoteAddr, ":")[0]
 	})
 
-	// SEC-P11-02: Blocked IP gets 403 when not concealed (for both enabled and unknown providers).
+	// Blocked IP gets 403 when not concealed (for both enabled and unknown providers).
 	for _, prov := range []string{"google", "unknown"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/auth/"+prov+"/login", nil)
@@ -130,7 +130,7 @@ func TestOAuthHandlerConcealIPAllowlistAndRedirectURI(t *testing.T) {
 		}
 	}
 
-	// SEC-P11-01 + SEC-P11-02: Blocked IP gets uniform 404 when concealed.
+	// Concealed IP-allowlist enforcement: blocked IP gets uniform 404 when concealed.
 	h.SetAdminConceal(true)
 	for _, prov := range []string{"google", "unknown"} {
 		rec := httptest.NewRecorder()
@@ -143,7 +143,7 @@ func TestOAuthHandlerConcealIPAllowlistAndRedirectURI(t *testing.T) {
 		}
 	}
 
-	// SEC-P11-01: Unauthenticated callback without state cookie returns 404 (no redirect to /secret-gate/login).
+	// Concealed admin path: unauthenticated callback without state cookie returns 404 (no redirect to /secret-gate/login).
 	cbRec := httptest.NewRecorder()
 	cbReq := httptest.NewRequest(http.MethodGet, "/auth/google/callback?state=x&code=y", nil)
 	cbReq.SetPathValue("provider", "google")
@@ -153,7 +153,7 @@ func TestOAuthHandlerConcealIPAllowlistAndRedirectURI(t *testing.T) {
 		t.Fatalf("concealed callback expected 404 without admin leak, got %d Location=%q", cbRec.Code, cbRec.Header().Get("Location"))
 	}
 
-	// SEC-P11-01 + POST-only linking: GET ?purpose=link is rejected (404 when concealed, 405 when visible).
+	// POST-only linking with concealment: GET ?purpose=link is rejected (404 when concealed, 405 when visible).
 	linkRec := httptest.NewRecorder()
 	linkReq := httptest.NewRequest(http.MethodGet, "/auth/google/login?purpose=link", nil)
 	linkReq.SetPathValue("provider", "google")
@@ -173,7 +173,7 @@ func TestOAuthHandlerConcealIPAllowlistAndRedirectURI(t *testing.T) {
 	}
 	h.SetAdminConceal(true)
 
-	// SEC-P11-04: Fail closed in redirectURI when neither site_domain nor baseURL is configured.
+	// Fail closed in redirectURI when neither site_domain nor baseURL is configured.
 	reqNoHostTrust := httptest.NewRequest(http.MethodGet, "/auth/google/login", nil)
 	reqNoHostTrust.Host = "evil.example.com"
 	if _, err := h.redirectURI(reqNoHostTrust, "google"); err == nil {
@@ -235,7 +235,7 @@ func TestSetupHandlerSecurityGuards(t *testing.T) {
 	}
 	csrfCookies := cookieRec.Result().Cookies()
 
-	// SEC-P11-05: Reject file: URI, traversal, and path outside defaultDBPath dir.
+	// Reject file: URI, traversal, and path outside defaultDBPath dir.
 	outsideDir := t.TempDir()
 	for _, badPath := range []string{
 		"file:" + dbPath + "?mode=rwc",
@@ -258,7 +258,7 @@ func TestSetupHandlerSecurityGuards(t *testing.T) {
 		}
 	}
 
-	// SEC-P11-05: Sibling probe succeeds and cleans up newly created file.
+	// Sibling probe succeeds and cleans up newly created file.
 	sibling := filepath.Join(filepath.Dir(dbPath), "probe_tmp.db")
 	payload, _ := json.Marshal(map[string]any{"db_engine": "sqlite", "db_path": sibling})
 	req := httptest.NewRequest(http.MethodPost, "/setup/test-db", bytes.NewReader(payload))
@@ -278,7 +278,7 @@ func TestSetupHandlerSecurityGuards(t *testing.T) {
 		t.Fatalf("expected temporary probe DB %q to be cleaned up", sibling)
 	}
 
-	// SEC-P11-05: Non-SQLite errors are sanitized without leaking passwords/driver details.
+	// Non-SQLite errors are sanitized without leaking passwords/driver details.
 	pgPayload, _ := json.Marshal(map[string]any{
 		"db_engine":   "postgres",
 		"db_host":     "http://bad-host/evil",
@@ -298,7 +298,7 @@ func TestSetupHandlerSecurityGuards(t *testing.T) {
 		t.Fatalf("expected sanitized error message, got %s", pgRec.Body.String())
 	}
 
-	// SEC-P11-11: Invalid setup input must NOT write avatar file to mediaDir.
+	// Invalid setup input must NOT write avatar file to mediaDir.
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	_ = mw.WriteField("_csrf", tok)
@@ -443,7 +443,7 @@ func TestSecurityAdminConfirmPasswordAndQRDataURI(t *testing.T) {
 		return req.WithContext(c)
 	}
 
-	// SEC-P11-13: IPAllowlistSave requires confirm_password.
+	// IPAllowlistSave requires confirm_password.
 	ipForm := url.Values{
 		"ip_allowlist_enabled": {"true"},
 		"ip_allowlist_entries": {"203.0.113.10"},
@@ -456,7 +456,7 @@ func TestSecurityAdminConfirmPasswordAndQRDataURI(t *testing.T) {
 		t.Fatalf("HandleIPAllowlistSave without confirm_password: expected 422, got %d", ipRec.Code)
 	}
 
-	// SEC-P11-13: OAuthSave requires confirm_password.
+	// OAuthSave requires confirm_password.
 	oaForm := url.Values{
 		"provider_id": {"google"},
 		"client_id":   {"cid"},
@@ -470,7 +470,7 @@ func TestSecurityAdminConfirmPasswordAndQRDataURI(t *testing.T) {
 		t.Fatalf("HandleOAuthSave without confirm_password: expected 422, got %d", oaRec.Code)
 	}
 
-	// BUG-P11-02: Handle2FABegin renders valid data:image/png;base64, URI without #ZgotmplZ.
+	// Handle2FABegin renders valid data:image/png;base64, URI without #ZgotmplZ.
 	qrReq := withSession(httptest.NewRequest(http.MethodPost, "/_sysadmin/security/2fa/begin", nil))
 	qrRec := httptest.NewRecorder()
 	h.Handle2FABegin(qrRec, qrReq)

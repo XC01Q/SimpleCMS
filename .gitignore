@@ -34,3 +34,23 @@ Thumbs.db
 .vscode/
 *.swp
 *~
+
+# AI tooling & local agent state
+.cursor/
+.claude/
+.gemini/
+.agent/
+.agents/
+.swarm/
+.antigravity/
+
+# Test, profiling & backup artifacts
+coverage/
+*.prof
+*.temp
+*.old
+*.rej
+test-results/
+playwright-report/
+test-output/
+backups/

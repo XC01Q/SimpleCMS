@@ -4,7 +4,7 @@
 
 ## Verification Checklist
 
-- [ ] Architecture boundaries in [`AGENTS.md`](../AGENTS.md) respected (no cross-module internal imports, disabled modules return `404` and preserve stored data)
+- [ ] Architecture boundaries in [`CONTRIBUTING.md`](../CONTRIBUTING.md) respected (no cross-module internal imports, disabled modules return `404` and preserve stored data)
 - [ ] `make scripts-check` passes (shell syntax, `shellcheck`, i18n keys, doc link/anchor/parity checks)
 - [ ] `make ci` passes (`go vet`, `golangci-lint`, `govulncheck`, `gosec`, `gitleaks`, `go test -race`, `build`)
 - [ ] Security checked: parameterized SQL, CSRF on all mutations, authentication + ownership checks, rate limits on public POST routes, strict CSP preserved, zero leaked secrets

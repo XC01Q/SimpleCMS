@@ -31,7 +31,7 @@ SimpleCMS trennt Endbenutzer-Sitzungen strikt vom Admin-Bereich, erzwingt einhei
 | Bedrohung / Schutzgut | Durch SimpleCMS geschützt | Verbleibende Betreiber-Aufgabe |
 | :--- | :--- | :--- |
 | Brute-Force & Kontoübernahme | Argon2id, Sperrliste, duale Rate-Limits, Turnstile fail-closed, signierte `HttpOnly`-Cookies | Starke Passwörter (`>= 10` Zeichen), HTTPS und `SIMPLECMS_SECURE_COOKIES=true` aktivieren |
-| XSS, CSRF, SQLi, IDOR, Open Redirect | Parametrisiertes SQLite, `bluemonday`, strikte CSP `script-src 'self'`, CSRF-Tokens, RBAC `Can(...)` | Sicherheits-Middleware nicht deaktivieren; eigene Module nach `AGENTS.md` prüfen |
+| XSS, CSRF, SQLi, IDOR, Open Redirect | Parametrisiertes SQLite, `bluemonday`, strikte CSP `script-src 'self'`, CSRF-Tokens, RBAC `Can(...)` | Sicherheits-Middleware nicht deaktivieren; eigene Module nach `CONTRIBUTING.md` prüfen |
 | Aufdeckung der Origin-IP | `X-Origin-Auth` Origin Lock, Tunnel-Modus ohne offene Ports, bereinigte Header, keine Roh-IPs, externes SMTP | DNS vor Serverstart zu Cloudflare umziehen, `:80/:443` via `DOCKER-USER` sperren ([Hide Origin IP](HIDE-ORIGIN-IP.md)) |
 | Secret-Leaks & Backups | Verschlüsselter Vault (`SIMPLECMS_SECRET`), bereinigter `/me/export` & SSE-Stream | Starkes `SIMPLECMS_SECRET` setzen, Off-Site-Backups verschlüsseln, Schwachstellen über [SECURITY.md](../../SECURITY.md) melden |
 

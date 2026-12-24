@@ -194,3 +194,47 @@ func TestDocsLinksAndEnvParity(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkflowActionsPinnedToSHA(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "..", ".github", "workflows", "*.yml"))
+	if err != nil {
+		t.Fatalf("glob workflows: %v", err)
+	}
+	if len(files) == 0 {
+		t.Fatal("expected at least one workflow file under .github/workflows/*.yml")
+	}
+
+	usesRe := regexp.MustCompile(`^\s*(?:-\s+)?uses:\s*(['"]?)([^'"#\s]+)(['"]?)\s*(?:#.*)?$`)
+	pinnedRe := regexp.MustCompile(`^[^@\s]+@[0-9a-f]{40}$`)
+	continueRe := regexp.MustCompile(`(?i)^\s*(?:-\s+)?continue-on-error:\s*['"]?true['"]?\s*(?:#.*)?$`)
+
+	foundUses := 0
+	for _, f := range files {
+		rel := filepath.ToSlash(filepath.Join(".github", "workflows", filepath.Base(f)))
+		content := repoFile(t, rel)
+		for i, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "#") {
+				continue
+			}
+			if continueRe.MatchString(line) {
+				t.Errorf("%s:%d must not set continue-on-error: true", rel, i+1)
+			}
+			m := usesRe.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			target := m[2]
+			if strings.HasPrefix(target, "./") {
+				continue
+			}
+			foundUses++
+			if !pinnedRe.MatchString(target) {
+				t.Errorf("%s:%d action %q must be pinned to a 40-char lowercase hex commit SHA", rel, i+1, target)
+			}
+		}
+	}
+	if foundUses == 0 {
+		t.Fatal("expected at least one external uses: directive in .github/workflows/*.yml")
+	}
+}

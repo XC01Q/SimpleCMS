@@ -26,7 +26,7 @@ The background scheduler ticks every 15 minutes and triggers a backup when the c
 Each archive created by `BackupManager` contains a `manifest.json` file recording the backup ID, engine, timestamp, database filename, `sha256_db`, media count, included entries, and excluded entries.
 
 **Included:**
-- Consistent database snapshot (`simplecms.db` via atomic `VACUUM INTO` for SQLite; or engine exporter output when configured for an external backend).
+- Consistent database snapshot (`simplecms.db` via atomic `VACUUM INTO` for SQLite; or `database-<engine>.json` written inside a read-only transaction by `database.NewBackupExporter` for PostgreSQL/MySQL backends).
 - Uploaded and dithered media files under `media/`.
 - `manifest.json` integrity and metadata descriptor.
 
@@ -44,12 +44,17 @@ Users must sign in again after a restore because active sessions and signing sec
 
 Restoring an archive runs through the following safety checks before modifying live data:
 
-1. **Engine match check:** If `manifest.json` is present, its `engine` must match the active database engine.
+1. **Engine match check (rejects cross-engine restore):** If `manifest.json` is present, its `engine` must match the active database engine. Direct cross-engine archive restores are explicitly rejected; use the portable logical JSON workflow in [Database Engines & Portability](DATABASE.md#cross-engine-migration-vs-direct-archive-restore) to migrate between engines.
 2. **Archive safety limits:** Rejects zip-slip paths, symlinks, excessive file counts (default limit: `10,000` files), oversized manifests (`4 MiB` cap), and decompression bombs (default total restore limit: `512 MiB`).
 3. **Integrity verification:** Verifies the database snapshot SHA-256 against `manifest.json` (`sha256_db`) using constant-time comparison.
-4. **SQLite structural check:** Runs `PRAGMA integrity_check` on the staged database before swapping.
-5. **Pre-restore safety snapshot:** Creates a safety snapshot of the current database before committing changes.
-6. **Atomic swap with rollback:** Replaces database and media files inside a staged swap with rollback on failure.
+4. **SQLite live in-place restore checks & rollback:** Attaches the staged database (`restore_src`) and executes inside a `BEGIN IMMEDIATE` transaction with automatic `ROLLBACK` on any failure:
+   - `PRAGMA integrity_check` on the staged snapshot before copying and again on `main` after copying.
+   - Schema-version compatibility guard rejecting staged backups whose `schema_migrations` core version is newer than the active database.
+   - Preserves current runtime secrets/settings while refreshing `sqlite_sequence` and pruning orphaned runtime rows (`sessions`, `user_sessions`, `auth_challenges`).
+   - `PRAGMA foreign_key_check` on `main` before committing, followed by `DETACH DATABASE restore_src`, re-enabling foreign keys, and `PRAGMA wal_checkpoint(TRUNCATE)`.
+5. **Non-SQLite transactional logical JSON restore:** When wired with `database.NewBackupExporter`, verifies the JSON snapshot `engine` matches the active backend and imports rows transactionally (converting RFC3339 timestamps to `time.Time` for strict engines such as MySQL 8.4).
+6. **Pre-restore safety snapshot:** Creates a safety snapshot of the current database before committing changes.
+7. **Media swap with rollback:** Replaces media files inside a staged swap with rollback on failure.
 
 ## Encrypted Secret Caveat
 

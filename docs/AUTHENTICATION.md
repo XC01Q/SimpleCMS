@@ -4,7 +4,7 @@ SimpleCMS separates administrator authentication from public community accounts 
 
 ## Core Session & Password Security
 
-- **Dual isolated sessions:** Admin and public user sessions use separate `HttpOnly` cookies (`SameSite=Strict` for admin, `SameSite=Lax` for public users) and separate server-side tables (`sessions` and `user_sessions`).
+- **Dual isolated sessions:** Admin and public user sessions use separate `HttpOnly` cookies (`SameSite=Strict` for admin, `SameSite=Lax` for public users) and separate server-side tables (`sessions` and `user_sessions`). Active session totals in `<ADMIN_PATH>/security` use real non-expired database counts (`CountActive` / `CountActiveByUser`).
 - **Password hashing:** Passwords are hashed with **Argon2id** (`internal/auth/password.go`) and checked against a built-in common-password list.
 - **CSRF protection:** Every mutating route (`POST`, `PUT`, `PATCH`, `DELETE`), including HTMX requests, requires a valid session-bound CSRF token.
 - **Rate limiting:** Login, registration, setup, and `/api/cli` endpoints enforce per-IP rate limits using daily-salted SHA-256 hashes (raw visitor IPs are never persisted).
@@ -17,9 +17,9 @@ Implemented in [`internal/auth/totp.go`](../internal/auth/totp.go) (requires `SI
 - **Enrollment:** Generates a 6-digit SHA-1 TOTP secret (30-second period) and returns both a CSP-safe PNG `data:` QR code and a manual setup key. Activation occurs only after confirming a valid first code.
 - **Skew & replay protection:** Accepts a `±1` time-step skew window and stores `last_used_step` atomically, rejecting any code from the same or an earlier step (`ErrTOTPReplay`).
 - **Recovery codes:** Activating 2FA generates **10 single-use recovery codes** shown once in plaintext and stored only as hashes. Each code is consumed atomically on use.
-- **Challenge limits:** Login 2FA challenges expire after **5 minutes** and lock after **5 failed attempts**.
+- **Challenge limits:** Login 2FA challenges expire after **5 minutes** and lock after **5 failed attempts**. Attempt accounting is enforced atomically in SQL (`ReserveAuthChallengeAttempt` — `BEGIN IMMEDIATE` on SQLite and row-level conditional `UPDATE` with `RowsAffected` / `FOR UPDATE` follow-up on PostgreSQL and MySQL) so limits hold across multi-node deployments. Expired challenges are pruned automatically via `PruneExpiredAuthChallenges`.
 - **Global policy (`admin_require_2fa`):** Administrators can enforce 2FA for all admin accounts from `<ADMIN_PATH>/security`.
-- **Disable & recovery:** Normal 2FA removal requires password re-authentication. If an administrator loses both their authenticator app and recovery codes, run the emergency CLI command against the database:
+- **Disable & recovery:** Normal 2FA removal requires password re-authentication and revokes all other sessions for the user via `DeleteByUserIDExcept` while keeping the current session active. If an administrator loses both their authenticator app and recovery codes, run the emergency CLI command against the database (which also revokes all active sessions for that user):
 
 ```bash
 ./simplecms 2fa reset --user <username>
@@ -33,11 +33,14 @@ Implemented in [`internal/oauth/`](../internal/oauth/) and [`internal/handler/oa
 - **CSRF & PKCE:** Login and link flows use **PKCE S256** and a single-use `HttpOnly`, `SameSite=Lax` state cookie (`simplecms_oauth_state`, 10-minute TTL).
 - **OIDC token verification:** Validates ID token signature, issuer (`iss`), audience (`aud`), expiry (`exp`), and `nonce`.
 - **SSRF protection:** Outbound provider requests use a safe transport, neutral `User-Agent` (`SimpleCMS/1.0`), 10-second timeout, disabled redirects, and public-host/HTTPS validation (loopback HTTP is rejected outside tests).
-- **Strict identity mapping:** External accounts are keyed strictly by `(provider, subject)`. SimpleCMS **never auto-links accounts by email address** — linking requires an already-authenticated session initiating `purpose=link`.
-- **Safe unlink rule:** Unlinking an external provider is blocked (`ErrLastLoginMethod`) if it would leave the user with zero login methods (no password and no other linked identity).
+- **Strict identity mapping:** External accounts are keyed strictly by `(provider, subject)`. SimpleCMS **never auto-links accounts by email address**.
+- **POST-only account linking:** Initiating a link requires `POST <ADMIN_PATH>/security/oauth/link/{provider}` with a valid CSRF token and `confirm_password` (when the user has a local password). Legacy `GET /auth/{provider}/login?purpose=link` and `GET` link initiation requests are rejected.
+- **Hardened unlinking & atomic last-method guard:** Unlinking an external provider requires `confirm_password` (when a local password exists) and `totp_code` (when 2FA is enabled). Removal executes through an atomic database-level `DeleteUserIdentityIfNotLast` check (`ErrLastLoginMethod`) to prevent concurrent or multi-node requests from leaving an account with zero login methods.
 - **2FA-after-OAuth:** If an account has TOTP 2FA enabled (or `admin_require_2fa` applies), OAuth sign-in creates a 2FA challenge instead of a full session and completes login only after the TOTP or recovery code check succeeds.
 
 > **Callback URL format:** `<BASE_URL>/auth/<provider>/callback` (for example, `https://example.com/auth/github/callback`).
+>
+> **Browser compatibility note:** Because strict CSP sets `form-action 'self'`, verify OAuth POST account linking across Chromium and Safari when `POST <ADMIN_PATH>/security/oauth/link/{provider}` returns a `302` redirect to an external identity provider.
 
 ## Configurable Admin Route & Concealment Mode
 

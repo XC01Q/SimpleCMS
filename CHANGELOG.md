@@ -28,6 +28,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - Aligned `server.Version` to `"1.0.0"` to match `api/openapi.yaml` and `core.Module`.
+- Wired `database.NewBackupExporter` into `BackupManager` for non-SQLite engines using transactional read-only logical JSON snapshots (`BeginTx` with `ReadOnly: true`) and RFC3339-to-`time.Time` conversion on import.
+- Migrated repositories across `internal/repository/sqlite/` to the shared dialect-aware executor with PostgreSQL partial unique index preservation, MySQL 8.4 compatibility (`ANSI_QUOTES`, `"key"`, `CURRENT_TIMESTAMP(6)`, derived-table `DELETE`, `FOR UPDATE` guards), and cross-engine integration test suites (`test-postgres`, `test-mysql` configured in CI, pending Linux execution).
+- Switched active session counts in `<ADMIN_PATH>/security` to real non-expired database accounting (`CountActive` / `CountActiveByUser`).
 - Consolidated `AdminGuard` and `UserGuard` middleware interfaces into `module.*` aliases across 7 modules.
 - Updated `ApplyPreset`, `SyncModuleStates`, `Enable`, and `Disable` in `internal/module/registry.go` to release `r.mu` before SQLite I/O and commit in-memory state only after persistence succeeds; expanded `ApplyPreset` transitively over hard dependencies (keeping `core` enabled), transitioned `active_preset` to `"custom"` when `SyncModuleStates` diverges, and documented non-atomic SQLite DDL migration behavior on mid-way failure.
 - Upgraded `<h1>` heading hierarchy across all 14 admin views, empty `/datalogs`, and banner-mode `/`.
@@ -51,3 +54,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Added SHA-256 verification for downloaded `gitleaks` (official `checksums.txt`) and `shellcheck` (pinned `SHELLCHECK_SHA256`) tarballs in `.github/workflows/ci.yml`.
 - Scrubbed plaintext signing secrets (`session_secret`, `user_session_secret`, `csrf_secret`, `analytics_salt`) and omitted active sessions, `auth_challenges`, `oauth_states`, `.env`, and `SIMPLECMS_SECRET` from managed backup archives and `simplecms-logical-v1` exports.
 - Enforced fail-closed IP allowlist checks behind trusted proxy CIDRs and strict public-host/HTTPS validation on OAuth/OIDC provider endpoints.
+- Hardened OAuth account linking to `POST <ADMIN_PATH>/security/oauth/link/{provider}` with CSRF and `confirm_password` verification (rejecting `GET ?purpose=link`), and hardened unlinking with `confirm_password`, `totp_code` when 2FA is enabled, and atomic DB-level `DeleteUserIdentityIfNotLast` protection against multi-node lockout.
+- Implemented distributed SQL atomic TOTP challenge attempt limiting (`ReserveAuthChallengeAttempt`), expired challenge pruning (`PruneExpiredAuthChallenges`), revocation of other sessions on 2FA disable (`DeleteByUserIDExcept`), and active session revocation during `./simplecms 2fa reset`.
+- Hardened live in-place SQLite restore with staged and post-restore `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, core schema-version compatibility guard, orphaned runtime row pruning (`sessions`, `user_sessions`, `auth_challenges`), automatic rollback on failure, and explicit rejection of direct cross-engine archive restores.
+- Pinned GitHub Actions workflows to full 40-character commit SHAs with `persist-credentials: false`, least-privilege `permissions:`, and zero `continue-on-error` bypasses.

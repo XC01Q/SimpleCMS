@@ -4,13 +4,23 @@ SimpleCMS uses **SQLite** by default and includes connection management, SQL dia
 
 ## Engine Status & Compatibility
 
-| Engine | Driver | Default Port | Current Verification Status |
-| :--- | :--- | :--- | :--- |
-| **SQLite** (default) | `modernc.org/sqlite` (pure Go, WAL, foreign keys ON) | N/A (file or `:memory:`) | **Production-ready.** Default runtime backend; all repository packages and E2E tests run against SQLite locally and in CI. |
-| **PostgreSQL** | `github.com/jackc/pgx/v5/stdlib` | `5432` | **Experimental / partial.** Connection pooling, DSN building, TLS modes, `$1` placeholder rebinding, DDL translation, and `pg_dump`/`psql` wrappers are implemented and unit-tested (`internal/database/dialect_test.go`). `.github/workflows/ci.yml` defines a `test-postgres` service-container job (`postgres:17-alpine`) for live connectivity tests (`TestPostgresIntegration` via `SIMPLECMS_TEST_PG_DSN`; skipped locally when unset and not run on Windows hosts without a local Postgres instance). |
-| **MySQL 8+ / MariaDB** | `github.com/go-sql-driver/mysql` | `3306` | **Experimental / partial.** Connection pooling, DSN building (`utf8mb4`, `parseTime=true`, `loc=UTC`), TLS modes, DDL translation, and `mysqldump`/`mysql` wrappers are implemented and unit-tested. `.github/workflows/ci.yml` defines a `test-mysql` service-container job (`mysql:8.4`) for live connectivity tests (`TestMySQLIntegration` via `SIMPLECMS_TEST_MYSQL_DSN`; skipped locally when unset and not run on Windows hosts without a local MySQL instance). |
+| Engine | Fresh Install | Upgrade | Full Repositories | Backup / Restore | CI Verified |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **SQLite (default, WAL)** | Verified locally (PASS) | Verified locally (PASS) | Verified locally (PASS) | Verified locally (PASS, live in-place + `integrity_check` + `foreign_key_check`) | Configured (`test`) |
+| **PostgreSQL 17** | Dialect & migration unit-tested, live run pending Linux CI | Pending Linux CI | Migrated to shared dialect-aware executor & partial unique indexes preserved, live run pending Linux CI | `BackupExporter` transactional logical JSON wired, live run pending Linux CI | Configured (`test-postgres`, not yet executed) |
+| **MySQL 8.4** | Dialect & migration unit-tested (incl. `ANSI_QUOTES`, `"key"`, `CURRENT_TIMESTAMP(6)`, derived-table `DELETE`), live run pending Linux CI | Pending Linux CI | Migrated to shared dialect-aware executor & `FOR UPDATE` guards, live run pending Linux CI | `BackupExporter` transactional logical JSON wired (RFC3339 -> `time.Time`), live run pending Linux CI | Configured (`test-mysql`, not yet executed) |
+| **MariaDB** | Not independently validated | Not independently validated | Not independently validated | Not independently validated | Not configured |
 
-> **Honest compatibility note:** Application repositories currently live under `internal/repository/sqlite/`. When `SIMPLECMS_DB_ENGINE` is set to `postgres` or `mysql`, `cmd/simplecms/main.go` opens the pooled `*database.DB` handle and attaches dialect metadata via `sqlite.OpenWithConfig`. While CI defines `test-postgres` (`postgres:17-alpine`) and `test-mysql` (`mysql:8.4`) jobs covering `internal/database/...` connectivity tests (not executed locally on Windows), legacy repository queries beyond `internal/database/` and migration handling still require full PostgreSQL/MySQL runtime query rebinding and live cross-engine verification. Use SQLite for production deployments until full cross-engine repository verification ships.
+### MariaDB & MySQL CLI Caveats
+
+MariaDB is **not independently validated** and differs from MySQL 8.4 in several areas:
+
+- **Double-wrapped functional index syntax:** `ON users((LOWER(username)))` is valid on MySQL 8.4 but unsupported on MariaDB.
+- **Native CLI TLS flags:** Oracle MySQL clients (`mysql`/`mysqldump`) use `--ssl-mode=`, whereas MariaDB clients use `--ssl` / `--skip-ssl` / `--ssl-verify-server-cert` and reject `--ssl-mode=`.
+- **Inline foreign-key constraints:** `ALTER TABLE ... REFERENCES` is silently ignored on MariaDB.
+- **Upsert deprecation warning:** `VALUES(col)` emits a deprecation warning on MySQL 8.4.
+
+> **Honest compatibility note:** Application repositories under `internal/repository/sqlite/` use the shared dialect-aware executor for SQLite, PostgreSQL 17, and MySQL 8.4, and `cmd/simplecms/main.go` opens pooled `*database.DB` handles via `sqlite.OpenWithConfig` with no silent fallback to SQLite when another engine is configured. `test-postgres` (`postgres:17-alpine`) and `test-mysql` (`mysql:8.4`) are configured in `.github/workflows/ci.yml` to run with `-race` across `./internal/database/...` and `./internal/repository/sqlite/...`, but live container runs are pending Linux CI execution. Use **SQLite** for production deployments until live cross-engine CI passes for your target engine.
 
 ## Configuration
 
@@ -52,7 +62,8 @@ Passwords are never written to errors or `RedactedSummary()` output.
 
 SimpleCMS provides engine-native dump wrappers and an engine-independent JSON format (`simplecms-logical-v1`) in `internal/database/backup.go`:
 
-- **SQLite:** Atomic `VACUUM INTO` snapshots managed through the [Backup Manager](BACKUPS.md).
+- **SQLite:** Atomic `VACUUM INTO` snapshots and live in-place restore (`integrity_check`, `foreign_key_check`, schema-version guard, orphan pruning, rollback on failure) managed through the [Backup Manager](BACKUPS.md).
+- **Non-SQLite managed backups (`database.NewBackupExporter`):** Adapts PostgreSQL and MySQL pools to the Backup Manager using transactional read-only logical JSON snapshots (`BeginTx` with `ReadOnly: true`), avoiding any runtime dependency on external `pg_dump`/`psql` or `mysqldump`/`mysql` binaries. On import, RFC3339 timestamps are parsed into `time.Time` for strict backends such as MySQL 8.4.
 - **PostgreSQL (`pg_dump` / `psql`):** `ExportPostgresDump` and `RestorePostgresDump` pass credentials via `PGPASSWORD` and TLS via `PGSSLMODE` (never on the command line).
   ```bash
   # Example manual dump / restore (substitute your host, user, and database)
@@ -61,7 +72,7 @@ SimpleCMS provides engine-native dump wrappers and an engine-independent JSON fo
   PGPASSWORD="$SIMPLECMS_DB_PASSWORD" PGSSLMODE=require \
     psql --set ON_ERROR_STOP=1 -h "$SIMPLECMS_DB_HOST" -U "$SIMPLECMS_DB_USER" -d "$SIMPLECMS_DB_NAME" -f backup.sql
   ```
-- **MySQL / MariaDB (`mysqldump` / `mysql`):** `ExportMySQLDump` (`--single-transaction --quick`) and `RestoreMySQLDump` pass credentials via `MYSQL_PWD` (never on the command line).
+- **MySQL 8.4 (`mysqldump` / `mysql`):** `ExportMySQLDump` (`--single-transaction --quick`) and `RestoreMySQLDump` pass credentials via `MYSQL_PWD` (never on the command line) and emit Oracle MySQL's `--ssl-mode=` flag (MariaDB clients use `--ssl`/`--skip-ssl` instead and reject `--ssl-mode=`).
   ```bash
   # Example manual dump / restore (substitute your host, user, and database)
   MYSQL_PWD="$SIMPLECMS_DB_PASSWORD" \
@@ -69,7 +80,12 @@ SimpleCMS provides engine-native dump wrappers and an engine-independent JSON fo
   MYSQL_PWD="$SIMPLECMS_DB_PASSWORD" \
     mysql --host="$SIMPLECMS_DB_HOST" --user="$SIMPLECMS_DB_USER" "$SIMPLECMS_DB_NAME" < backup.sql
   ```
-- **Portable JSON fallback (`simplecms-logical-v1`):** `ExportLogicalJSON` / `ImportLogicalJSON` exports allowlisted SimpleCMS tables in parent-before-child foreign-key order, scrubs plaintext secret fields (`client_secret`, `password`, `signing_secret`, `session_secret`), skips sensitive setting keys (`secret`, `password`, `smtp_pass`, `api_token`, `api_key`, `metrics_token`, `signing_key`, `private_key`, `session_key`, `cf_token`, `cloudflare_token`, `turnstile_secret`), and refuses ephemeral tables (`sessions`, `user_sessions`, `auth_challenges`, `oauth_states`).
+- **Portable JSON format (`simplecms-logical-v1`):** `ExportLogicalJSON` exports allowlisted SimpleCMS tables inside a read-only transaction in parent-before-child foreign-key order, scrubs plaintext secret fields (`client_secret`, `password`, `signing_secret`, `session_secret`), skips sensitive setting keys (`secret`, `password`, `smtp_pass`, `api_token`, `api_key`, `metrics_token`, `signing_key`, `private_key`, `session_key`, `cf_token`, `cloudflare_token`, `turnstile_secret`), and refuses ephemeral tables (`sessions`, `user_sessions`, `auth_challenges`, `oauth_states`).
+
+### Cross-Engine Migration vs Direct Archive Restore
+
+- **Direct cross-engine archive restore is explicitly rejected.** Both `BackupManager.RestoreBackup` (via `manifest.json` `engine`) and `BackupExporter.RestoreBackup` (via the logical JSON `engine` field) refuse to restore an archive created on a different database engine.
+- **Portable logical JSON migration workflow:** To intentionally move data between engines (for example, SQLite to PostgreSQL 17 or MySQL 8.4), export with `ExportLogicalJSON`, initialize the target engine schema via normal migrations, and import explicitly using `ImportLogicalJSON` (which permits cross-engine imports and converts RFC3339 timestamps to `time.Time` on import). Always test the full migration in staging and preserve `SIMPLECMS_SECRET`.
 
 ## Safe Switching Guidance
 

@@ -216,6 +216,281 @@ func TestSecurityAuthRepoAuthChallenges(t *testing.T) {
 	}
 }
 
+func TestSecurityAuthRepoReserveAuthChallengeAttempt(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "challenge-atomic.db")
+	db, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("migrate core: %v", err)
+	}
+	ddl, err := os.ReadFile(filepath.Join("..", "..", "modules", "core", "migrations", "0006_phase11_security.sql"))
+	if err != nil {
+		t.Fatalf("read 0006_phase11_security.sql: %v", err)
+	}
+	if _, err := db.SQL().ExecContext(ctx, string(ddl)); err != nil {
+		t.Fatalf("apply 0006_phase11_security.sql: %v", err)
+	}
+	repo := sqlite.NewSecurityAuthRepo(db)
+
+	now := time.Now().UTC()
+
+	// Empty and nonexistent IDs return ErrNotFound.
+	if _, err := repo.ReserveAuthChallengeAttempt(ctx, "", 3, now); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for empty id, got %v", err)
+	}
+	if _, err := repo.ReserveAuthChallengeAttempt(ctx, "does-not-exist", 3, now); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for missing id, got %v", err)
+	}
+
+	// Happy path increments attempts and returns updated challenge.
+	ch := &domain.AuthChallenge{
+		ID:        "ch-happy",
+		UserID:    42,
+		Flow:      "password",
+		ExpiresAt: now.Add(5 * time.Minute),
+		CreatedAt: now,
+	}
+	if err := repo.CreateAuthChallenge(ctx, ch); err != nil {
+		t.Fatalf("CreateAuthChallenge happy: %v", err)
+	}
+	r1, err := repo.ReserveAuthChallengeAttempt(ctx, "ch-happy", 2, now)
+	if err != nil || r1.Attempts != 1 || r1.UserID != 42 {
+		t.Fatalf("attempt 1 failed: %+v err=%v", r1, err)
+	}
+	r2, err := repo.ReserveAuthChallengeAttempt(ctx, "ch-happy", 2, now)
+	if err != nil || r2.Attempts != 2 {
+		t.Fatalf("attempt 2 failed: %+v err=%v", r2, err)
+	}
+	// Lockout once attempts >= maxAttempts returns ErrConflict consistently.
+	if _, err := repo.ReserveAuthChallengeAttempt(ctx, "ch-happy", 2, now); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("expected ErrConflict on lockout (3rd call), got %v", err)
+	}
+	if _, err := repo.ReserveAuthChallengeAttempt(ctx, "ch-happy", 2, now); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("expected ErrConflict on repeated lockout check (4th call), got %v", err)
+	}
+
+	// Expired and boundary-expired challenges return ErrNotFound and are deleted.
+	exp := &domain.AuthChallenge{
+		ID:        "ch-exp",
+		UserID:    42,
+		Flow:      "password",
+		ExpiresAt: now.Add(-time.Second),
+		CreatedAt: now.Add(-5 * time.Minute),
+	}
+	boundary := &domain.AuthChallenge{
+		ID:        "ch-boundary",
+		UserID:    42,
+		Flow:      "password",
+		ExpiresAt: now,
+		CreatedAt: now.Add(-5 * time.Minute),
+	}
+	if err := repo.CreateAuthChallenge(ctx, exp); err != nil {
+		t.Fatalf("CreateAuthChallenge exp: %v", err)
+	}
+	if err := repo.CreateAuthChallenge(ctx, boundary); err != nil {
+		t.Fatalf("CreateAuthChallenge boundary: %v", err)
+	}
+	if _, err := repo.ReserveAuthChallengeAttempt(ctx, "ch-exp", 5, now); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for expired challenge, got %v", err)
+	}
+	if _, err := repo.GetAuthChallenge(ctx, "ch-exp"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected expired challenge to be deleted, got %v", err)
+	}
+	if _, err := repo.ReserveAuthChallengeAttempt(ctx, "ch-boundary", 5, now); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for boundary-expired challenge, got %v", err)
+	}
+	if _, err := repo.GetAuthChallenge(ctx, "ch-boundary"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected boundary-expired challenge to be deleted, got %v", err)
+	}
+
+	// Concurrent reservation across two independent DB handles sharing the same file.
+	db2, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open second db handle: %v", err)
+	}
+	defer func() { _ = db2.Close() }()
+	repo2 := sqlite.NewSecurityAuthRepo(db2)
+
+	const maxAttempts = 3
+	const workers = 18
+	race := &domain.AuthChallenge{
+		ID:        "ch-race",
+		UserID:    99,
+		Flow:      "oauth",
+		Provider:  "oidc",
+		ExpiresAt: now.Add(5 * time.Minute),
+		CreatedAt: now,
+	}
+	if err := repo.CreateAuthChallenge(ctx, race); err != nil {
+		t.Fatalf("CreateAuthChallenge race: %v", err)
+	}
+
+	start := make(chan struct{})
+	var okCount, conflictCount atomic.Int32
+	var seenMu sync.Mutex
+	seenAttempts := make(map[int]bool)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		target := repo
+		if i%2 == 1 {
+			target = repo2
+		}
+		go func(r *sqlite.SecurityAuthRepo) {
+			defer wg.Done()
+			<-start
+			got, err := r.ReserveAuthChallengeAttempt(ctx, "ch-race", maxAttempts, now)
+			switch {
+			case err == nil && got != nil:
+				okCount.Add(1)
+				seenMu.Lock()
+				if seenAttempts[got.Attempts] {
+					t.Errorf("duplicate reserved attempt number %d", got.Attempts)
+				}
+				seenAttempts[got.Attempts] = true
+				seenMu.Unlock()
+			case errors.Is(err, domain.ErrConflict):
+				conflictCount.Add(1)
+			default:
+				t.Errorf("unexpected ReserveAuthChallengeAttempt error: %v", err)
+			}
+		}(target)
+	}
+	close(start)
+	wg.Wait()
+
+	if okCount.Load() != maxAttempts {
+		t.Fatalf("expected exactly %d allowed attempts, got %d", maxAttempts, okCount.Load())
+	}
+	if conflictCount.Load() != workers-maxAttempts {
+		t.Fatalf("expected exactly %d conflict rejections, got %d", workers-maxAttempts, conflictCount.Load())
+	}
+	for a := 1; a <= maxAttempts; a++ {
+		if !seenAttempts[a] {
+			t.Fatalf("missing reserved attempt number %d (seen=%v)", a, seenAttempts)
+		}
+	}
+	final, err := repo.GetAuthChallenge(ctx, "ch-race")
+	if err != nil || final.Attempts != maxAttempts {
+		t.Fatalf("expected persisted attempts=%d, got %+v err=%v", maxAttempts, final, err)
+	}
+}
+
+func TestSecurityAuthRepoPruneExpiredAuthChallenges(t *testing.T) {
+	ctx := context.Background()
+	db := openPhase11TestDB(t, true)
+	repo := sqlite.NewSecurityAuthRepo(db)
+
+	now := time.Now().UTC()
+	for _, ch := range []*domain.AuthChallenge{
+		{ID: "p-past", UserID: 1, Flow: "password", ExpiresAt: now.Add(-time.Minute), CreatedAt: now.Add(-6 * time.Minute)},
+		{ID: "p-exact", UserID: 1, Flow: "password", ExpiresAt: now, CreatedAt: now.Add(-5 * time.Minute)},
+		{ID: "p-future", UserID: 1, Flow: "password", ExpiresAt: now.Add(time.Minute), CreatedAt: now},
+	} {
+		if err := repo.CreateAuthChallenge(ctx, ch); err != nil {
+			t.Fatalf("CreateAuthChallenge %s: %v", ch.ID, err)
+		}
+	}
+
+	pruned, err := repo.PruneExpiredAuthChallenges(ctx, now)
+	if err != nil || pruned != 2 {
+		t.Fatalf("expected 2 pruned challenges, got %d err=%v", pruned, err)
+	}
+	if _, err := repo.GetAuthChallenge(ctx, "p-past"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected p-past deleted, got %v", err)
+	}
+	if _, err := repo.GetAuthChallenge(ctx, "p-exact"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected p-exact deleted, got %v", err)
+	}
+	if got, err := repo.GetAuthChallenge(ctx, "p-future"); err != nil || got.ID != "p-future" {
+		t.Fatalf("expected p-future preserved, got %+v err=%v", got, err)
+	}
+}
+
+func TestDeleteUserIdentityIfNotLastConcurrent(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "unlink.db")
+	db1, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open db1: %v", err)
+	}
+	defer func() { _ = db1.Close() }()
+	if err := db1.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	ddl, err := os.ReadFile(filepath.Join("..", "..", "modules", "core", "migrations", "0006_phase11_security.sql"))
+	if err != nil {
+		t.Fatalf("read 0006_phase11_security.sql: %v", err)
+	}
+	if _, err := db1.SQL().ExecContext(ctx, string(ddl)); err != nil {
+		t.Fatalf("apply 0006_phase11_security.sql: %v", err)
+	}
+	db2, err := sqlite.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open db2: %v", err)
+	}
+	defer func() { _ = db2.Close() }()
+
+	// Seed a passwordless user with 2 linked external identities.
+	uRepo := sqlite.NewUserRepo(db1)
+	u := &domain.User{Username: "pwless", PasswordHash: "", Role: "admin", Status: "active"}
+	if err := uRepo.Create(ctx, u); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	r1 := sqlite.NewSecurityAuthRepo(db1)
+	r2 := sqlite.NewSecurityAuthRepo(db2)
+	id1 := &domain.UserIdentity{UserID: u.ID, Provider: "google", Subject: "sub-1", Email: "pwless@example.com", EmailVerified: true}
+	id2 := &domain.UserIdentity{UserID: u.ID, Provider: "github", Subject: "sub-2", Email: "pwless@example.com", EmailVerified: true}
+	if err := r1.CreateUserIdentity(ctx, id1); err != nil {
+		t.Fatalf("create id1: %v", err)
+	}
+	if err := r1.CreateUserIdentity(ctx, id2); err != nil {
+		t.Fatalf("create id2: %v", err)
+	}
+
+	var (
+		wg       sync.WaitGroup
+		okCount  atomic.Int32
+		errCount atomic.Int32
+		start    = make(chan struct{})
+	)
+	for _, pair := range []struct {
+		repo *sqlite.SecurityAuthRepo
+		id   int64
+	}{
+		{r1, id1.ID},
+		{r2, id2.ID},
+	} {
+		wg.Add(1)
+		go func(rep *sqlite.SecurityAuthRepo, identID int64) {
+			defer wg.Done()
+			<-start
+			err := rep.DeleteUserIdentityIfNotLast(ctx, identID, u.ID, false)
+			if err == nil {
+				okCount.Add(1)
+			} else if errors.Is(err, domain.ErrConflict) {
+				errCount.Add(1)
+			} else {
+				t.Errorf("unexpected error: %v", err)
+			}
+		}(pair.repo, pair.id)
+	}
+	close(start)
+	wg.Wait()
+
+	if okCount.Load() != 1 || errCount.Load() != 1 {
+		t.Fatalf("expected 1 unlink ok and 1 ErrConflict, got ok=%d conflict=%d", okCount.Load(), errCount.Load())
+	}
+	rem, err := r1.CountUserIdentities(ctx, u.ID)
+	if err != nil || rem != 1 {
+		t.Fatalf("expected exactly 1 remaining identity, got %d err=%v", rem, err)
+	}
+}
+
 func TestSecurityAuthRepoOAuthProvidersIdentitiesAndStates(t *testing.T) {
 	ctx := context.Background()
 	db := openPhase11TestDB(t, false)

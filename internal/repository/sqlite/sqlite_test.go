@@ -319,3 +319,124 @@ func TestModuleNamespacedMigrationsAndLegacyUpgrade(t *testing.T) {
 		t.Fatalf("rollback of alpha must not touch core version: %d err=%v", coreVer, err)
 	}
 }
+
+func TestSessionCountActive(t *testing.T) {
+	ctx := context.Background()
+	db, err := sqlite.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	users := sqlite.NewUserRepo(db)
+	u1 := &domain.User{Username: "alice", PasswordHash: "h1", Role: "admin"}
+	u2 := &domain.User{Username: "bob", PasswordHash: "h2", Role: "editor"}
+	if err := users.Create(ctx, u1); err != nil {
+		t.Fatalf("create u1: %v", err)
+	}
+	if err := users.Create(ctx, u2); err != nil {
+		t.Fatalf("create u2: %v", err)
+	}
+
+	sessions := sqlite.NewSessionRepo(db)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	fixtures := []*domain.Session{
+		{ID: "u1-active-1", UserID: u1.ID, CSRFToken: "c1", ExpiresAt: now.Add(time.Hour)},
+		{ID: "u1-active-2", UserID: u1.ID, CSRFToken: "c2", ExpiresAt: now.Add(2 * time.Hour)},
+		{ID: "u1-exact-now", UserID: u1.ID, CSRFToken: "c3", ExpiresAt: now},
+		{ID: "u1-expired", UserID: u1.ID, CSRFToken: "c4", ExpiresAt: now.Add(-time.Minute)},
+		{ID: "u2-active-1", UserID: u2.ID, CSRFToken: "c5", ExpiresAt: now.Add(30 * time.Minute)},
+		{ID: "u2-expired", UserID: u2.ID, CSRFToken: "c6", ExpiresAt: now.Add(-time.Hour)},
+	}
+	for _, s := range fixtures {
+		if err := sessions.Create(ctx, s); err != nil {
+			t.Fatalf("create session %s: %v", s.ID, err)
+		}
+	}
+
+	total, err := sessions.CountActive(ctx, now)
+	if err != nil || total != 3 {
+		t.Fatalf("expected 3 active sessions, got %d err=%v", total, err)
+	}
+	u1Count, err := sessions.CountActiveByUser(ctx, u1.ID, now)
+	if err != nil || u1Count != 2 {
+		t.Fatalf("expected 2 active sessions for u1, got %d err=%v", u1Count, err)
+	}
+	u2Count, err := sessions.CountActiveByUser(ctx, u2.ID, now)
+	if err != nil || u2Count != 1 {
+		t.Fatalf("expected 1 active session for u2, got %d err=%v", u2Count, err)
+	}
+	noneCount, err := sessions.CountActiveByUser(ctx, 99999, now)
+	if err != nil || noneCount != 0 {
+		t.Fatalf("expected 0 active sessions for nonexistent user, got %d err=%v", noneCount, err)
+	}
+}
+
+func TestNotFoundRepoRecordAndEviction(t *testing.T) {
+	ctx := context.Background()
+	db, err := sqlite.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	repo := sqlite.NewNotFoundRepo(db)
+	if err := repo.Record(ctx, "/missing-a", "example.com", 2); err != nil {
+		t.Fatalf("record /missing-a first: %v", err)
+	}
+	// Recording again with empty refererHost must preserve existing referer_host and increment hits.
+	if err := repo.Record(ctx, "/missing-a", "", 2); err != nil {
+		t.Fatalf("record /missing-a second: %v", err)
+	}
+	top, err := repo.ListTop(ctx, 10)
+	if err != nil {
+		t.Fatalf("list top after second /missing-a: %v", err)
+	}
+	if len(top) != 1 || top[0].Hits != 2 || top[0].RefererHost != "example.com" {
+		t.Fatalf("expected hits=2 and preserved referer_host=example.com, got %+v", top)
+	}
+	if err := repo.Record(ctx, "/missing-b", "other.example", 2); err != nil {
+		t.Fatalf("record /missing-b: %v", err)
+	}
+	if err := repo.Record(ctx, "/missing-c", "", 2); err != nil {
+		t.Fatalf("record /missing-c: %v", err)
+	}
+
+	top, err = repo.ListTop(ctx, 10)
+	if err != nil {
+		t.Fatalf("list top: %v", err)
+	}
+	if len(top) != 2 {
+		t.Fatalf("expected cap of 2 rows after eviction, got %d: %+v", len(top), top)
+	}
+
+	// Recording /missing-a again should insert cleanly with hits=1 if evicted or hits=3 if kept.
+	if err := repo.Record(ctx, "/missing-a", "ref.example", 10); err != nil {
+		t.Fatalf("record /missing-a after eviction: %v", err)
+	}
+	top, err = repo.ListTop(ctx, 10)
+	if err != nil {
+		t.Fatalf("list top after re-record: %v", err)
+	}
+	foundA := false
+	for _, e := range top {
+		if e.Path == "/missing-a" {
+			foundA = true
+			if e.Hits < 1 || e.RefererHost != "ref.example" {
+				t.Fatalf("unexpected /missing-a entry: %+v", e)
+			}
+		}
+	}
+	if !foundA {
+		t.Fatalf("expected /missing-a in top list: %+v", top)
+	}
+}

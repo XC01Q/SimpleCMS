@@ -1080,6 +1080,12 @@ func TestPhase11_OAuthOIDCEndToEnd(t *testing.T) {
 	if _, err := env.srv.Registry().Enable(ctx, "accounts"); err != nil {
 		t.Fatalf("enable accounts module: %v", err)
 	}
+	if err := env.srv.RBACService().EnsureBootstrapAdminRoles(ctx); err != nil {
+		t.Fatalf("EnsureBootstrapAdminRoles: %v", err)
+	}
+	if err := env.srv.RBACService().SyncModulePermissions(ctx, env.srv.Registry().AllPermissions()); err != nil {
+		t.Fatalf("SyncModulePermissions: %v", err)
+	}
 	userRepo := sqlite.NewUserRepo(env.db)
 	adminUser, err := userRepo.GetByUsername(ctx, p11AdminUser)
 	if err != nil {
@@ -1155,13 +1161,75 @@ func TestPhase11_OAuthOIDCEndToEnd(t *testing.T) {
 		t.Fatalf("MUST NOT issue session on unlinked email match")
 	}
 
-	// 4. Authenticated linking succeeds (user_identities row created).
+	// 4. POST-only authenticated linking succeeds (user_identities row created).
 	_, sessCookies := env.loginPassword("/ops-gate", p11AdminUser, p11AdminPass)
-	linkStart, _ := env.get("/auth/oidc/login?purpose=link", sessCookies)
+
+	// Verify real ActiveSessionsCount rendering (seed a second active session + one expired session).
+	sessRepo := sqlite.NewSessionRepo(env.db)
+	nowUTC := time.Now().UTC()
+	if err := sessRepo.Create(ctx, &domain.Session{
+		ID:        "p11-extra-active-sess",
+		UserID:    adminUser.ID,
+		CSRFToken: "extra-csrf",
+		ExpiresAt: nowUTC.Add(time.Hour),
+		CreatedAt: nowUTC,
+	}); err != nil {
+		t.Fatalf("create extra active session: %v", err)
+	}
+	if err := sessRepo.Create(ctx, &domain.Session{
+		ID:        "p11-expired-sess",
+		UserID:    adminUser.ID,
+		CSRFToken: "exp-csrf",
+		ExpiresAt: nowUTC.Add(-time.Hour),
+		CreatedAt: nowUTC.Add(-2 * time.Hour),
+	}); err != nil {
+		t.Fatalf("create expired session: %v", err)
+	}
+	secPageRes, secPageHTML := env.get("/ops-gate/security", sessCookies)
+	if secPageRes.StatusCode != http.StatusOK {
+		t.Fatalf("GET /ops-gate/security: expected 200, got %d", secPageRes.StatusCode)
+	}
+	if !strings.Contains(secPageHTML, `<span class="kv-val">2</span>`) {
+		t.Fatalf("expected ActiveSessionsCount=2 rendered on /ops-gate/security")
+	}
+	secCSRF := extractCSRF(t, secPageHTML)
+
+	// Reject GET /auth/oidc/login?purpose=link and GET /ops-gate/security/oauth/link/oidc.
+	getPurposeLink, _ := env.get("/auth/oidc/login?purpose=link", sessCookies)
+	if getPurposeLink.StatusCode != http.StatusMethodNotAllowed && getPurposeLink.StatusCode != http.StatusNotFound {
+		t.Fatalf("GET /auth/oidc/login?purpose=link: expected 405/404, got %d", getPurposeLink.StatusCode)
+	}
+	getAdminLink, _ := env.get("/ops-gate/security/oauth/link/oidc", sessCookies)
+	if getAdminLink.StatusCode != http.StatusMethodNotAllowed && getAdminLink.StatusCode != http.StatusNotFound {
+		t.Fatalf("GET /ops-gate/security/oauth/link/oidc: expected 405/404, got %d", getAdminLink.StatusCode)
+	}
+
+	// Reject POST link without CSRF or with wrong confirm_password.
+	noCSRFLink, _ := env.postForm("/ops-gate/security/oauth/link/oidc", url.Values{
+		"confirm_password": {p11AdminPass},
+	}, sessCookies)
+	if noCSRFLink.StatusCode != http.StatusForbidden {
+		t.Fatalf("POST link without CSRF: expected 403, got %d", noCSRFLink.StatusCode)
+	}
+	badPWLink, _ := env.postForm("/ops-gate/security/oauth/link/oidc", url.Values{
+		"_csrf":            {secCSRF},
+		"confirm_password": {"WrongPassword!99"},
+	}, sessCookies)
+	if badPWLink.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("POST link with wrong confirm_password: expected 422, got %d", badPWLink.StatusCode)
+	}
+
+	linkStart, _ := env.postForm("/ops-gate/security/oauth/link/oidc", url.Values{
+		"_csrf":            {secCSRF},
+		"confirm_password": {p11AdminPass},
+	}, sessCookies)
 	if linkStart.StatusCode != http.StatusFound {
-		t.Fatalf("link start: expected 302, got %d", linkStart.StatusCode)
+		t.Fatalf("POST link start: expected 302, got %d", linkStart.StatusCode)
 	}
 	linkStateCookie := findCookieByName(linkStart.Cookies(), handler.OAuthStateCookieName)
+	if linkStateCookie == nil || !linkStateCookie.HttpOnly {
+		t.Fatalf("missing HttpOnly OAuth state cookie on POST link start")
+	}
 	linkAuthURL, _ := url.Parse(linkStart.Header.Get("Location"))
 	idp.mu.Lock()
 	idp.nonce = linkAuthURL.Query().Get("nonce")
@@ -1179,11 +1247,20 @@ func TestPhase11_OAuthOIDCEndToEnd(t *testing.T) {
 	}
 
 	// 5. Enable local 2FA for admin; linked OAuth login MUST enforce local 2FA challenge!
+	// Pin TOTP clock so enrollment and subsequent unlink step never collide across 30s boundaries.
+	clockMu := sync.Mutex{}
+	fakeNow := time.Date(2026, 6, 15, 14, 0, 10, 0, time.UTC)
+	env.srv.TOTPService().SetNowFuncForTest(func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return fakeNow
+	})
+
 	enroll, err := env.srv.TOTPService().BeginEnrollment(ctx, adminUser)
 	if err != nil {
 		t.Fatalf("BeginEnrollment: %v", err)
 	}
-	totpCode, _ := totp.GenerateCode(enroll.ManualKey, time.Now().UTC())
+	totpCode, _ := totp.GenerateCode(enroll.ManualKey, fakeNow)
 	if _, err := env.srv.TOTPService().ConfirmEnrollment(ctx, adminUser, totpCode); err != nil {
 		t.Fatalf("ConfirmEnrollment: %v", err)
 	}
@@ -1210,4 +1287,41 @@ func TestPhase11_OAuthOIDCEndToEnd(t *testing.T) {
 	if err := env.srv.OAuthService().UnlinkIdentity(ctx, passwordless, idents[0].ID, false); err == nil {
 		t.Fatalf("expected error unlinking last login method without password")
 	}
+
+	// 7. Unlink hardening via HTTP: requires confirm_password AND valid totp_code when 2FA is enabled.
+	idStr := url.Values{"identity_id": {stringFromInt64(idents[0].ID)}, "_csrf": {secCSRF}}
+	unlinkNoPW, _ := env.postForm("/ops-gate/security/oauth/unlink", idStr, sessCookies)
+	if unlinkNoPW.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("unlink without confirm_password: expected 422, got %d", unlinkNoPW.StatusCode)
+	}
+	unlinkBadTOTP, _ := env.postForm("/ops-gate/security/oauth/unlink", url.Values{
+		"_csrf":            {secCSRF},
+		"identity_id":      {stringFromInt64(idents[0].ID)},
+		"confirm_password": {p11AdminPass},
+		"totp_code":        {"000000"},
+	}, sessCookies)
+	if unlinkBadTOTP.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("unlink with invalid totp_code: expected 422, got %d", unlinkBadTOTP.StatusCode)
+	}
+	clockMu.Lock()
+	fakeNow = fakeNow.Add(30 * time.Second)
+	nextTOTP, _ := totp.GenerateCode(enroll.ManualKey, fakeNow)
+	clockMu.Unlock()
+	unlinkOK, _ := env.postForm("/ops-gate/security/oauth/unlink", url.Values{
+		"_csrf":            {secCSRF},
+		"identity_id":      {stringFromInt64(idents[0].ID)},
+		"confirm_password": {p11AdminPass},
+		"totp_code":        {nextTOTP},
+	}, sessCookies)
+	if unlinkOK.StatusCode != http.StatusSeeOther || !strings.Contains(unlinkOK.Header.Get("Location"), "ok=oauth_unlinked") {
+		t.Fatalf("valid unlink failed: status=%d loc=%s", unlinkOK.StatusCode, unlinkOK.Header.Get("Location"))
+	}
+	remaining, err := secRepo.ListUserIdentities(ctx, adminUser.ID)
+	if err != nil || len(remaining) != 0 {
+		t.Fatalf("expected 0 linked identities after unlink, got %d err=%v", len(remaining), err)
+	}
+}
+
+func stringFromInt64(v int64) string {
+	return big.NewInt(v).String()
 }

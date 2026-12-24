@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -151,6 +152,26 @@ func TestOAuthHandlerConcealIPAllowlistAndRedirectURI(t *testing.T) {
 	if cbRec.Code != http.StatusNotFound || strings.Contains(cbRec.Header().Get("Location"), "secret-gate") {
 		t.Fatalf("concealed callback expected 404 without admin leak, got %d Location=%q", cbRec.Code, cbRec.Header().Get("Location"))
 	}
+
+	// SEC-P11-01 + POST-only linking: GET ?purpose=link is rejected (404 when concealed, 405 when visible).
+	linkRec := httptest.NewRecorder()
+	linkReq := httptest.NewRequest(http.MethodGet, "/auth/google/login?purpose=link", nil)
+	linkReq.SetPathValue("provider", "google")
+	linkReq.RemoteAddr = "203.0.113.10:1234"
+	h.HandleLogin(linkRec, linkReq)
+	if linkRec.Code != http.StatusNotFound {
+		t.Fatalf("GET /auth/google/login?purpose=link (concealed): expected 404, got %d", linkRec.Code)
+	}
+	h.SetAdminConceal(false)
+	linkRec2 := httptest.NewRecorder()
+	linkReq2 := httptest.NewRequest(http.MethodGet, "/auth/google/login?purpose=link", nil)
+	linkReq2.SetPathValue("provider", "google")
+	linkReq2.RemoteAddr = "203.0.113.10:1234"
+	h.HandleLogin(linkRec2, linkReq2)
+	if linkRec2.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /auth/google/login?purpose=link (visible): expected 405, got %d", linkRec2.Code)
+	}
+	h.SetAdminConceal(true)
 
 	// SEC-P11-04: Fail closed in redirectURI when neither site_domain nor baseURL is configured.
 	reqNoHostTrust := httptest.NewRequest(http.MethodGet, "/auth/google/login", nil)
@@ -459,5 +480,91 @@ func TestSecurityAdminConfirmPasswordAndQRDataURI(t *testing.T) {
 	body := qrRec.Body.String()
 	if strings.Contains(body, "#ZgotmplZ") || !strings.Contains(body, `src="data:image/png;base64,`) {
 		t.Fatalf("expected valid PNG data URI in QR img tag without #ZgotmplZ")
+	}
+
+	// Real ActiveSessionsCount rendering: 2 active + 1 expired => renders 2.
+	now := time.Now().UTC()
+	for _, s := range []*domain.Session{
+		{ID: "sec-act-1", UserID: u.ID, CSRFToken: "c1", ExpiresAt: now.Add(time.Hour)},
+		{ID: "sec-act-2", UserID: u.ID, CSRFToken: "c2", ExpiresAt: now.Add(time.Hour)},
+		{ID: "sec-exp-1", UserID: u.ID, CSRFToken: "c3", ExpiresAt: now.Add(-time.Hour)},
+	} {
+		if err := sessions.Create(ctx, s); err != nil {
+			t.Fatalf("create session %s: %v", s.ID, err)
+		}
+	}
+	pageReq := withSession(httptest.NewRequest(http.MethodGet, "/_sysadmin/security", nil))
+	pageRec := httptest.NewRecorder()
+	h.HandlePage(pageRec, pageReq)
+	if pageRec.Code != http.StatusOK || !strings.Contains(pageRec.Body.String(), `<span class="kv-val">2</span>`) {
+		t.Fatalf("expected ActiveSessionsCount=2 on HandlePage, status=%d", pageRec.Code)
+	}
+
+	// POST-only HandleOAuthLinkStart rejects GET and wrong confirm_password.
+	getLinkReq := withSession(httptest.NewRequest(http.MethodGet, "/_sysadmin/security/oauth/link/google", nil))
+	getLinkReq.SetPathValue("provider", "google")
+	getLinkRec := httptest.NewRecorder()
+	h.HandleOAuthLinkStart(getLinkRec, getLinkReq)
+	if getLinkRec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("HandleOAuthLinkStart GET: expected 405, got %d", getLinkRec.Code)
+	}
+	badPWLinkReq := withSession(httptest.NewRequest(http.MethodPost, "/_sysadmin/security/oauth/link/google", strings.NewReader("confirm_password=wrong")))
+	badPWLinkReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	badPWLinkReq.SetPathValue("provider", "google")
+	badPWLinkRec := httptest.NewRecorder()
+	h.HandleOAuthLinkStart(badPWLinkRec, badPWLinkReq)
+	if badPWLinkRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("HandleOAuthLinkStart wrong password: expected 422, got %d", badPWLinkRec.Code)
+	}
+
+	// HandleOAuthUnlink hardening: password + TOTP when 2FA enabled + passwordless last-method guard.
+	ident := &domain.UserIdentity{
+		UserID:        u.ID,
+		Provider:      "google",
+		Subject:       "sub-hardening-1",
+		Email:         "secadmin@example.com",
+		EmailVerified: true,
+	}
+	if err := secRepo.CreateUserIdentity(ctx, ident); err != nil {
+		t.Fatalf("CreateUserIdentity: %v", err)
+	}
+	fakeNow := time.Date(2026, 6, 15, 16, 0, 10, 0, time.UTC)
+	totpSvc.SetNowFuncForTest(func() time.Time { return fakeNow })
+	enroll, err := totpSvc.BeginEnrollment(ctx, u)
+	if err != nil {
+		t.Fatalf("BeginEnrollment: %v", err)
+	}
+	enrollCode, err := totp.GenerateCode(enroll.ManualKey, fakeNow)
+	if err != nil {
+		t.Fatalf("GenerateCode enroll: %v", err)
+	}
+	if _, err := totpSvc.ConfirmEnrollment(ctx, u, enrollCode); err != nil {
+		t.Fatalf("ConfirmEnrollment: %v", err)
+	}
+
+	postUnlink := func(usr *domain.User, form url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/_sysadmin/security/oauth/unlink", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		c := context.WithValue(req.Context(), ctxSessionKey, sess)
+		c = context.WithValue(c, ctxUserKey, usr)
+		rec := httptest.NewRecorder()
+		h.HandleOAuthUnlink(rec, req.WithContext(c))
+		return rec
+	}
+	idStr := strconv.FormatInt(ident.ID, 10)
+	if rec := postUnlink(u, url.Values{"identity_id": {idStr}}); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unlink without password: expected 422, got %d", rec.Code)
+	}
+	if rec := postUnlink(u, url.Values{"identity_id": {idStr}, "confirm_password": {"StrongPass!123"}, "totp_code": {"000000"}}); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unlink with wrong totp: expected 422, got %d", rec.Code)
+	}
+	passwordless := &domain.User{ID: u.ID, Username: u.Username, Role: "admin", Status: domain.UserStatusActive}
+	fakeNow = fakeNow.Add(30 * time.Second)
+	nextCode, err := totp.GenerateCode(enroll.ManualKey, fakeNow)
+	if err != nil {
+		t.Fatalf("GenerateCode next: %v", err)
+	}
+	if rec := postUnlink(passwordless, url.Values{"identity_id": {idStr}, "totp_code": {nextCode}}); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("passwordless last-method unlink: expected 422, got %d", rec.Code)
 	}
 }

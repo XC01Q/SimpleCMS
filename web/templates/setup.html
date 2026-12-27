@@ -30,15 +30,15 @@
         <div class="subpanel-body form-grid">
           <div class="field">
             <label for="site_name">{{T .Lang "setup.site_name"}}</label>
-            <input type="text" id="site_name" name="site_name" value="{{.Form.SiteName}}" placeholder="CyberNode // Lab" required>
+            <input type="text" id="site_name" name="site_name" value="{{.Form.SiteName}}" maxlength="120" placeholder="CyberNode // Lab" required>
           </div>
           <div class="field">
             <label for="site_domain">{{T .Lang "setup.domain"}}</label>
-            <input type="text" id="site_domain" name="site_domain" value="{{.Form.SiteDomain}}" placeholder="https://example.com">
+            <input type="text" id="site_domain" name="site_domain" value="{{.Form.SiteDomain}}" maxlength="255" placeholder="https://example.com">
           </div>
           <div class="field full">
             <label for="site_subtitle">{{T .Lang "setup.subtitle"}}</label>
-            <input type="text" id="site_subtitle" name="site_subtitle" value="{{.Form.SiteSubtitle}}" placeholder="Systems &amp; Datalogs">
+            <input type="text" id="site_subtitle" name="site_subtitle" value="{{.Form.SiteSubtitle}}" maxlength="240" placeholder="Systems &amp; Datalogs">
           </div>
           <div class="field">
             <label for="site_lang">{{T .Lang "setup.site_lang"}}</label>
@@ -64,15 +64,15 @@
         <div class="subpanel-body form-grid">
           <div class="field">
             <label for="owner_name">{{T .Lang "setup.owner_name"}}</label>
-            <input type="text" id="owner_name" name="owner_name" value="{{.Form.OwnerName}}" placeholder="Operator" required>
+            <input type="text" id="owner_name" name="owner_name" value="{{.Form.OwnerName}}" maxlength="80" placeholder="Operator" required>
           </div>
           <div class="field">
             <label for="owner_role">{{T .Lang "setup.owner_role"}}</label>
-            <input type="text" id="owner_role" name="owner_role" value="{{.Form.OwnerRole}}" placeholder="Go / Linux / Security">
+            <input type="text" id="owner_role" name="owner_role" value="{{.Form.OwnerRole}}" maxlength="120" placeholder="Go / Linux / Security">
           </div>
           <div class="field full">
             <label for="owner_bio">{{T .Lang "setup.owner_bio"}}</label>
-            <textarea id="owner_bio" name="owner_bio" rows="3" placeholder="{{T .Lang "setup.owner_bio_ph"}}">{{.Form.OwnerBio}}</textarea>
+            <textarea id="owner_bio" name="owner_bio" rows="3" maxlength="1000" placeholder="{{T .Lang "setup.owner_bio_ph"}}">{{.Form.OwnerBio}}</textarea>
           </div>
           <div class="field">
             <label for="avatar_file">{{T .Lang "setup.avatar_file"}}</label>

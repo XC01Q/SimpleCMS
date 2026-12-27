@@ -133,27 +133,45 @@ func (r *CommentsRepo) GetByID(ctx context.Context, id int64) (*domain.Comment, 
 }
 
 func (r *CommentsRepo) List(ctx context.Context, filter domain.CommentFilter) ([]domain.Comment, int, error) {
-	where := " WHERE 1=1"
-	var args []any
+	baseWhere := " WHERE 1=1"
+	var baseArgs []any
 
 	if strings.TrimSpace(filter.TargetType) != "" {
-		where += " AND c.target_type = ?"
-		args = append(args, filter.TargetType)
+		baseWhere += " AND c.target_type = ?"
+		baseArgs = append(baseArgs, filter.TargetType)
 	}
 	if filter.TargetID > 0 {
-		where += " AND c.target_id = ?"
-		args = append(args, filter.TargetID)
+		baseWhere += " AND c.target_id = ?"
+		baseArgs = append(baseArgs, filter.TargetID)
 	}
+
+	countWhere := baseWhere
+	countArgs := append([]any(nil), baseArgs...)
+	listWhere := baseWhere
+	listArgs := append([]any(nil), baseArgs...)
+
 	if strings.TrimSpace(filter.Status) != "" {
-		where += " AND c.status = ?"
-		args = append(args, filter.Status)
+		countWhere += " AND c.status = ?"
+		countArgs = append(countArgs, filter.Status)
+		listWhere += " AND c.status = ?"
+		listArgs = append(listArgs, filter.Status)
 	} else {
-		where += " AND c.status IN ('published', 'deleted')"
+		// Public total counts only published/deleted so pending comments never inflate the public counter.
+		countWhere += " AND c.status IN ('published', 'deleted')"
+		switch {
+		case filter.IncludeAllPending:
+			listWhere += " AND c.status IN ('published', 'deleted', 'pending')"
+		case filter.ViewerAuthorID > 0:
+			listWhere += " AND (c.status IN ('published', 'deleted') OR (c.status = 'pending' AND c.author_id = ?))"
+			listArgs = append(listArgs, filter.ViewerAuthorID)
+		default:
+			listWhere += " AND c.status IN ('published', 'deleted')"
+		}
 	}
 
 	var total int
-	// #nosec G202 -- where is built exclusively from fixed SQL predicates with ? placeholders
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM comments c"+where, args...).Scan(&total); err != nil {
+	// #nosec G202 -- countWhere is built exclusively from fixed SQL predicates with ? placeholders
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM comments c"+countWhere, countArgs...).Scan(&total); err != nil {
 		return nil, 0, mapSQLiteError(err)
 	}
 
@@ -174,9 +192,9 @@ func (r *CommentsRepo) List(ctx context.Context, filter domain.CommentFilter) ([
 		offset = 0
 	}
 
-	queryArgs := append(append([]any(nil), args...), limit, offset)
-	// #nosec G202 -- where and orderBy use fixed internal clauses only; all inputs bound via ?
-	rows, err := r.db.QueryContext(ctx, commentSelectCols+where+orderBy+" LIMIT ? OFFSET ?", queryArgs...)
+	queryArgs := append(append([]any(nil), listArgs...), limit, offset)
+	// #nosec G202 -- listWhere and orderBy use fixed internal clauses only; all inputs bound via ?
+	rows, err := r.db.QueryContext(ctx, commentSelectCols+listWhere+orderBy+" LIMIT ? OFFSET ?", queryArgs...)
 	if err != nil {
 		return nil, 0, mapSQLiteError(err)
 	}

@@ -101,6 +101,9 @@ func TestAuditFixes_ModeratorRBAC_SecretPreserved_StaticETag(t *testing.T) {
 		"default_theme":                       {"gnome-dark"},
 		"site_lang":                           {"en"},
 		"admin_lang":                          {"en"},
+		"feature_datalogs":                    {"true"},
+		"feature_constructs":                  {"true"},
+		"feature_analytics":                   {"true"},
 		"mod_setting_notifications_smtp_pass": {""},
 	})
 	if err != nil {

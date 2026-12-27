@@ -40,12 +40,9 @@ type cliRequest struct {
 }
 
 type cliResponse struct {
-	Output     string `json:"output"`
-	Theme      string `json:"theme,omitempty"`
-	Background string `json:"background,omitempty"`
-	BgScene    string `json:"bg_scene,omitempty"`
-	Lang       string `json:"lang,omitempty"`
-	Navigate   string `json:"navigate,omitempty"`
+	Output   string `json:"output"`
+	Lang     string `json:"lang,omitempty"`
+	Navigate string `json:"navigate,omitempty"`
 }
 
 // Handle executes safe read-only terminal commands and returns JSON output.
@@ -159,54 +156,21 @@ func (h *CLIHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		snap := h.metrics.Snapshot(r.Context())
-		resp.Output = i18n.T(sc.Lang, "cli.status_fmt",
-			"uptime", snap.UptimeSec,
-			"goroutines", snap.Goroutines,
-			"mem", fmt.Sprintf("%.2f", float64(snap.MemAllocBytes)/(1024*1024)),
-			"db", snap.DBSizeBytes,
-			"readers", snap.ActiveReaders,
+		resp.Output = fmt.Sprintf("uptime=%ds goroutines=%d mem_alloc=%.2fMB active_readers=%d",
+			snap.UptimeSec,
+			snap.Goroutines,
+			float64(snap.MemAllocBytes)/(1024*1024),
+			snap.ActiveReaders,
 		)
 
 	case "themes":
 		resp.Output = i18n.T(sc.Lang, "cli.themes_list", "list", strings.Join(cms.AllowedThemes, ", "))
 
 	case "theme":
-		if len(args) == 0 {
-			resp.Output = i18n.T(sc.Lang, "cli.theme_usage", "list", strings.Join(cms.AllowedThemes, ", "))
-			break
-		}
-		target := strings.ToLower(args[0])
-		if !cms.IsValidTheme(target) {
-			resp.Output = i18n.T(sc.Lang, "cli.theme_unknown", "theme", target, "list", strings.Join(cms.AllowedThemes, ", "))
-			break
-		}
-		resp.Theme = target
-		resp.Output = i18n.T(sc.Lang, "cli.theme_set", "theme", target)
+		resp.Output = i18n.T(sc.Lang, "cli.theme_admin_only")
 
 	case "bg":
-		if len(args) == 0 {
-			resp.Output = i18n.T(sc.Lang, "cli.bg_usage")
-			break
-		}
-		sub := strings.ToLower(args[0])
-		if sub == "scene" && len(args) >= 2 {
-			scID := strings.ToLower(strings.TrimSpace(args[1]))
-			if !IsValidBackgroundScene(scID) {
-				resp.Output = i18n.T(sc.Lang, "cli.bg_scene_unknown", "scene", scID, "list", strings.Join(BuiltinBackgroundScenes, ", "))
-				break
-			}
-			resp.Background = "scene"
-			resp.BgScene = scID
-			resp.Output = i18n.T(sc.Lang, "cli.bg_scene_set", "scene", scID)
-			break
-		}
-		if sub != "scene" && sub != "rotate" && sub != "generative" && sub != "static" && sub != "off" {
-			resp.Output = i18n.T(sc.Lang, "cli.bg_unknown", "mode", sub)
-			break
-		}
-		mode := NormalizeBackgroundMode(sub)
-		resp.Background = mode
-		resp.Output = i18n.T(sc.Lang, "cli.bg_set", "mode", mode)
+		resp.Output = i18n.T(sc.Lang, "cli.bg_admin_only")
 
 	case "lang":
 		if len(args) == 0 {

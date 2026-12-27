@@ -109,7 +109,7 @@ func (m *Manager) CreateSession(ctx context.Context, w http.ResponseWriter, user
 		return nil, err
 	}
 
-	sig := signValue(secret, sid)
+	sig := signValue(secret, "admin:"+sid)
 	// #nosec G124 -- Secure flag is configurable via SIMPLECMS_SECURE_COOKIES
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,
@@ -142,7 +142,7 @@ func (m *Manager) Authenticate(r *http.Request) (*domain.Session, *domain.User, 
 		return nil, nil, err
 	}
 
-	if !verifySignature(secret, parts[0], parts[1]) {
+	if !verifySignature(secret, "admin:"+parts[0], parts[1]) {
 		return nil, nil, domain.ErrUnauthorized
 	}
 
@@ -182,9 +182,10 @@ func (m *Manager) HasSessionCookie(r *http.Request) bool {
 
 // DestroySession deletes the session from SQLite and clears the client cookie.
 func (m *Manager) DestroySession(ctx context.Context, w http.ResponseWriter, r *http.Request) error {
+	var deleteErr error
 	if c, err := r.Cookie(SessionCookieName); err == nil && c.Value != "" {
 		if parts := strings.SplitN(c.Value, ".", 2); len(parts) == 2 && parts[0] != "" {
-			_ = m.sessions.Delete(ctx, parts[0])
+			deleteErr = m.sessions.Delete(ctx, parts[0])
 		}
 	}
 
@@ -199,7 +200,7 @@ func (m *Manager) DestroySession(ctx context.Context, w http.ResponseWriter, r *
 		Secure:   m.secureCookies,
 		SameSite: http.SameSiteStrictMode,
 	})
-	return nil
+	return deleteErr
 }
 
 func randomHex(numBytes int) (string, error) {

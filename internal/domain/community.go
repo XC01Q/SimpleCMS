@@ -73,12 +73,14 @@ type Comment struct {
 
 // CommentFilter constrains comment listings.
 type CommentFilter struct {
-	TargetType string
-	TargetID   int64
-	Status     string
-	Sort       string
-	Limit      int
-	Offset     int
+	TargetType        string
+	TargetID          int64
+	Status            string
+	Sort              string
+	Limit             int
+	Offset            int
+	ViewerAuthorID    int64
+	IncludeAllPending bool
 }
 
 // CommentReport stores a comment complaint when the moderation module is disabled.

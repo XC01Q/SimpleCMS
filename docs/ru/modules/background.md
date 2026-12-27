@@ -2,17 +2,17 @@
 
 # `background` — Математический WebGL2-движок фона
 
-Отдаёт лениво загружаемый WebGL2-движок фона (`web/static/js/background.js` + `web/static/js/bg/core.js` + 14 сцен), фоллбэк на Canvas 2D, статичный CSS-фон, панель HUD, экспорт в PNG, эффекты на события (`effects.js`) и сохранение профиля `/me/background` (`v2.0.0`).
+Отдаёт лениво загружаемый WebGL2-движок фона (`web/static/js/background.js` + `web/static/js/bg/core.js` + 14 сцен), фоллбэк на Canvas 2D, статичный CSS-фон, панель Предпросмотр в админке, экспорт в PNG, эффекты на события (`effects.js`) и сохранение профиля `/me/background` (`v2.0.0`).
 
 ## 1. Назначение
 
 - Отдаёт загрузчик `web/static/js/background.js` (`<= 4 KB`) и модули WebGL2 из `web/static/js/bg/` (`core.js <= 10 KB`, `scenes/*.js <= 6 KB`, `scenes.json`, `input.js`, `math.js`, `post.js`, `panel.js`) только в режимах `scene` и `rotate`.
 - Отрисовывает 14 процедурных математических сцен (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`, `torus-knot`, `superformula`, `lissajous-ribbons`, `domain-coloring`, `mandelbrot-julia`, `wave-interference`, `rose-spirograph`, `de-jong`, `aizawa`, `pcb-growth`) в палитрах всех 5 тем с цепочкой фоллбэков `webgl2 -> canvas2d -> static -> off` и опциональными эффектами событий (`effects.js`).
-- Предоставляет поповер `[BG]` в HUD (`panel.js`), обмен сценами через хэш `#bg=<scene>:<seed>[:<preset>]`, экспорт PNG `1080p`/`1440p`/`4K` и сохранение настроек в `POST /me/background` при активном модуле `accounts`.
+- Тему сайта, анимации, фон и список доступных сцен настраивает только администратор. В профиле `/me` можно выбрать личную тему и разрешённую сцену. Чтобы вернуть настройки сайта, выберите «Как на сайте».
 
 ## 2. Целевая аудитория
 
-- Владельцы сайтов и пользователи, настраивающие фон в `[BG]` или `/_sysadmin/settings`, а также разработчики, добавляющие свои WebGL2/Canvas 2D-сцены.
+- Предпросмотр в админке (`#bg-toggle`) · `/me/background`
 
 ## 3. Включение и отключение
 
@@ -29,7 +29,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | :--- | :--- | :--- | :--- |
 | `default_background` | `scene`, `rotate`, `static`, `off` | `static` (`scene` в `full`) | Режим движка фона |
 | `background_default_scene` | `calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field` | `calabi-yau` | Стартовая математическая сцена |
-| `background_allowed_scenes` | список ID через запятую или `*` | `calabi-yau,clifford-attractor,lorenz,flow-field` | Сцены, разрешённые в HUD и ротации |
+| `background_allowed_scenes` | список ID через запятую или `*` | `calabi-yau,clifford-attractor,lorenz,flow-field` | Сцены, разрешённые в Предпросмотр в админке и ротации |
 | `background_rotate_interval_sec` | `10`–`3600` | `120` | Интервал смены сцен в секундах (`rotate`) |
 | `background_event_effects` | `on`, `off` | `on` | Эффекты на события EventBus и ошибки форм |
 
@@ -37,7 +37,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 
 | Переменная | По умолчанию | Обязательна | Описание |
 | :--- | :--- | :--- | :--- |
-| — | — | — | Управляется через настройки БД, CLI `bg`, HUD и `/me/background` |
+| — | — | — | Тему сайта, анимации, фон и список доступных сцен настраивает только администратор. |
 
 ## 6. Права доступа
 
@@ -56,14 +56,14 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 
 ## 8. Приватность и IP
 
-- Никаких трекинг-cookie для публичного трафика; настройки гостя хранятся в `localStorage`, а у авторизованных — также в `/me/background`.
+- Гости видят оформление сайта. Локальное хранилище браузера, фрагмент адреса и команды терминала его не меняют.
 - Никаких внешних CDN, удалённых шейдеров и исходящих запросов; `background` соблюдает строгую CSP `script-src 'self'` без `eval` и inline-скриптов.
-- Акселерометр на мобильных выключен по умолчанию и включается только по явному действию пользователя в HUD.
+- Акселерометр на мобильных выключен по умолчанию и включается только по явному действию пользователя в Предпросмотр в админке.
 
 ## 9. Типичные сценарии
 
 1. Проверьте во вкладке `Network` в режиме `blog` (`static`), что `bg/core.js` не загружается, пока не выбран режим `scene`.
-2. Меняйте сцену, пресет, seed, bloom и режим наложения в HUD (`#bg-toggle`) или делитесь ссылкой `#bg=lorenz:node42:classical`.
+2. Экспортируйте PNG в админке и проверьте, что другой пользователь по-прежнему видит прежний фон.
 
 ## 10. Диагностика
 
@@ -72,7 +72,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 
 ## 11. Жизненный цикл данных при отключении
 
-При отключении модуля маршруты `/static/js/background.js`, `/static/js/bg/*` и `/me/background` возвращают `404 Not Found`, но таблица `user_bg_prefs` и записи в `settings` сохраняются.
+При отключении модуля маршруты `/static/js/background.js`, `/static/js/bg/*` и `/me/background` возвращают `404 Not Found`, но таблица `user_background_prefs` и записи в `settings` сохраняются.
 
 ## 12. Связанные модули
 

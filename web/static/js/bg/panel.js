@@ -29,7 +29,16 @@ export async function togglePanel(anchorBtn,bgAPI){
 
   const modeSel=el("select","theme-select");
   for(const m of["scene","rotate","static","off"]){const o=el("option","",tr(`bg.mode.${m}`,m));o.value=m;if(curMode===m)o.selected=true;modeSel.appendChild(o);}
-  modeSel.addEventListener("change",()=>bgAPI.setMode(modeSel.value,true));
+  const selectMode=mode=>{
+    modeSel.value=mode;
+    document.getElementById("s_bg").value=mode;
+    bgAPI.setMode(mode);
+  };
+  const selectScene=id=>{
+    selectMode("scene");
+    document.getElementById("s_bg_scene").value=id;
+  };
+  modeSel.addEventListener("change",()=>selectMode(modeSel.value));
   const mRow=el("label","kv-row",tr("bg.label.mode","Mode"));mRow.appendChild(modeSel);body.appendChild(mRow);
 
   const scSel=el("select","theme-select"),presetsRow=el("div","bg-presets-row");
@@ -37,12 +46,12 @@ export async function togglePanel(anchorBtn,bgAPI){
     presetsRow.textContent="";
     for(const p of sc?.presets||[]){
       const pb=el("button",`btn btn-xs${st.preset===p.id?" btn-primary":""}`,tr(p.labelKey,p.id));pb.type="button";
-      pb.addEventListener("click",async()=>{const e=await bgAPI.ensureEngine();bgAPI.setMode("scene",true);await e.setScene(sc.id,p.id);st=e.state;renderPresets(sc);});
+      pb.addEventListener("click",async()=>{const e=await bgAPI.ensureEngine();selectScene(sc.id);await e.setScene(sc.id,p.id);st=e.state;renderPresets(sc);});
       presetsRow.appendChild(pb);
     }
   }
   for(const s of man.scenes||[]){const o=el("option","",tr(s.nameKey,s.id));o.value=s.id;if(st.scene===s.id)o.selected=true;scSel.appendChild(o);}
-  scSel.addEventListener("change",async()=>{await bgAPI.setScene(scSel.value);st=(await bgAPI.ensureEngine()).state;renderPresets((man.scenes||[]).find(x=>x.id===scSel.value));});
+  scSel.addEventListener("change",async()=>{selectScene(scSel.value);await bgAPI.setScene(scSel.value);st=(await bgAPI.ensureEngine()).state;renderPresets((man.scenes||[]).find(x=>x.id===scSel.value));});
   const sRow=el("label","kv-row",tr("bg.label.scene","Scene"));sRow.appendChild(scSel);
   body.append(sRow,presetsRow);renderPresets((man.scenes||[]).find(x=>x.id===st.scene));
 
@@ -74,17 +83,15 @@ export async function togglePanel(anchorBtn,bgAPI){
   mkChk("bg.label.autorotate",st.autoRotate,(e,v)=>e.updateState({autoRotate:v}));
   if(typeof bgAPI.getEffectsEnabled==="function"){
     const fx=el("input",""),r=el("label","check-row");fx.type="checkbox";fx.checked=!!bgAPI.getEffectsEnabled();
-    fx.addEventListener("change",()=>bgAPI.setEventEffects?.(fx.checked));
+    fx.addEventListener("change",()=>{const field=document.querySelector('[name="background_event_effects"]');if(field)field.value=fx.checked?"on":"off";bgAPI.setEventEffects?.(fx.checked);});
     r.append(fx,document.createTextNode(" "+tr("bg.label.event_effects","Event effects")));body.appendChild(r);
   }
   if("ontouchstart"in window||navigator.maxTouchPoints>0)mkChk("bg.label.accel",st.accelerometer,(e,v)=>e.setAccelerometer(v));
 
-  const actions=el("div","bg-presets-row"),rnd=el("button","btn btn-xs",tr("bg.btn.random","Random")),shr=el("button","btn btn-xs",tr("bg.btn.share","Share"));
-  rnd.type=shr.type="button";
-  rnd.addEventListener("click",async()=>{bgAPI.setMode("scene",true);const e=await bgAPI.ensureEngine();await e.randomize();st=e.state;scSel.value=st.scene;renderPresets((man.scenes||[]).find(x=>x.id===st.scene));});
-  let stmr=0;
-  shr.addEventListener("click",async()=>{const e=await bgAPI.ensureEngine();history.replaceState(null,"",e.getShareHash());try{await navigator.clipboard?.writeText(location.href);}catch{}shr.textContent=tr("bg.btn.copied","Copied");if(stmr)clearTimeout(stmr);stmr=setTimeout(()=>{shr.textContent=tr("bg.btn.share","Share");},1500);});
-  actions.append(rnd,shr);
+  const actions=el("div","bg-presets-row"),rnd=el("button","btn btn-xs",tr("bg.btn.random","Random"));
+  rnd.type="button";
+  rnd.addEventListener("click",async()=>{bgAPI.setMode("scene",true);const e=await bgAPI.ensureEngine();await e.randomize();st=e.state;scSel.value=st.scene;selectScene(st.scene);renderPresets((man.scenes||[]).find(x=>x.id===st.scene));});
+  actions.appendChild(rnd);
   for(const res of["1080p","1440p","4k"]){
     const ex=el("button","btn btn-xs",res.toUpperCase());ex.type="button";
     ex.addEventListener("click",async()=>{bgAPI.setMode("scene",true);await(await bgAPI.ensureEngine()).exportPNG(res);});
@@ -95,6 +102,6 @@ export async function togglePanel(anchorBtn,bgAPI){
   const onKey=ev=>{if(ev.key==="Escape"){closeP(anchorBtn);anchorBtn?.focus?.();}};
   const onDoc=ev=>{if(pEl&&!pEl.contains(ev.target)&&ev.target!==anchorBtn)closeP(anchorBtn);};
   document.addEventListener("keydown",onKey);const docT=setTimeout(()=>document.addEventListener("click",onDoc),0);
-  cleanup=()=>{clearTimeout(docT);if(stmr)clearTimeout(stmr);document.removeEventListener("keydown",onKey);document.removeEventListener("click",onDoc);};
+  cleanup=()=>{clearTimeout(docT);document.removeEventListener("keydown",onKey);document.removeEventListener("click",onDoc);};
   closeBtn.focus();
 }

@@ -64,15 +64,15 @@ func TestModulesPresetsDisabled404AndAuditE2E(t *testing.T) {
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	for k, v := range map[string]string{
-		"_csrf":        setupCSRF,
-		"site_name":    "ModularNode",
-		"site_lang":    "en",
-		"admin_lang":   "en",
+		"_csrf":         setupCSRF,
+		"site_name":     "ModularNode",
+		"site_lang":     "en",
+		"admin_lang":    "en",
 		"default_theme": "gnome-dark",
-		"owner_name":   "Sysop",
-		"admin_user":   "sysop",
-		"admin_pass":   "StrongPass2026!",
-		"preset":       "minimal",
+		"owner_name":    "Sysop",
+		"admin_user":    "sysop",
+		"admin_pass":    "StrongPass2026!",
+		"preset":        "minimal",
 	} {
 		_ = mw.WriteField(k, v)
 	}

@@ -152,11 +152,13 @@ func TestBackgroundV2EngineManifestBudgetsPresetsCLIAndProfilePrefs(t *testing.T
 		`<meta name="default-bg-scene" content="calabi-yau">`,
 		`<script type="module" src="/static/js/background.js"></script>`,
 		`<canvas id="bg-canvas" class="bg-canvas" data-bg-seed="CyberNode"></canvas>`,
-		`id="bg-toggle"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("home HTML missing %q", want)
 		}
+	}
+	if strings.Contains(body, `id="bg-toggle"`) || strings.Contains(body, `id="anim-toggle"`) {
+		t.Fatal("public appearance controls")
 	}
 	csp := rec.Header().Get("Content-Security-Policy")
 	if strings.Contains(strings.Split(csp, ";")[1], "'unsafe-inline'") {
@@ -177,35 +179,24 @@ func TestBackgroundV2EngineManifestBudgetsPresetsCLIAndProfilePrefs(t *testing.T
 		}
 	}
 
-	// 4. CLI bg & bg scene commands.
-	for _, tc := range []struct {
-		cmd       string
-		wantBG    string
-		wantScene string
-	}{
-		{cmd: "bg static", wantBG: "static"},
-		{cmd: "bg rotate", wantBG: "rotate"},
-		{cmd: "bg scene lorenz", wantBG: "scene", wantScene: "lorenz"},
-		{cmd: "bg scene torus-knot", wantBG: "scene", wantScene: "torus-knot"},
-		{cmd: "bg scene domain-coloring", wantBG: "scene", wantScene: "domain-coloring"},
-		{cmd: "bg scene pcb-growth", wantBG: "scene", wantScene: "pcb-growth"},
-	} {
-		cliReq := httptest.NewRequest(http.MethodPost, "/api/cli", bytes.NewBufferString(`{"command":`+strconv.Quote(tc.cmd)+`}`))
+	// Public CLI commands may explain where preferences live, but must not change them.
+	for _, cmd := range []string{"bg static", "bg rotate", "bg scene lorenz", "bg scene torus-knot", "bg scene domain-coloring", "bg scene pcb-growth"} {
+		cliReq := httptest.NewRequest(http.MethodPost, "/api/cli", bytes.NewBufferString(`{"command":`+strconv.Quote(cmd)+`}`))
 		cliReq.Header.Set("Content-Type", "application/json")
 		cliRec := httptest.NewRecorder()
 		h.ServeHTTP(cliRec, cliReq)
 		if cliRec.Code != http.StatusOK {
-			t.Fatalf("CLI %q status=%d", tc.cmd, cliRec.Code)
+			t.Fatalf("CLI %q status=%d", cmd, cliRec.Code)
 		}
 		var out struct {
 			Background string `json:"background"`
 			BgScene    string `json:"bg_scene"`
 		}
 		if err := json.Unmarshal(cliRec.Body.Bytes(), &out); err != nil {
-			t.Fatalf("decode CLI %q json: %v", tc.cmd, err)
+			t.Fatalf("decode CLI %q json: %v", cmd, err)
 		}
-		if out.Background != tc.wantBG || out.BgScene != tc.wantScene {
-			t.Fatalf("CLI %q got (%q,%q) want (%q,%q)", tc.cmd, out.Background, out.BgScene, tc.wantBG, tc.wantScene)
+		if out.Background != "" || out.BgScene != "" {
+			t.Fatalf("CLI %q returned background controls", cmd)
 		}
 	}
 
@@ -214,11 +205,11 @@ func TestBackgroundV2EngineManifestBudgetsPresetsCLIAndProfilePrefs(t *testing.T
 	defer ts.Close()
 	admClient, admCSRF := loginAdminPanelE2E(t, ts.URL, "admin", "StrongPass!2026")
 	saveRes, err := admClient.PostForm(ts.URL+"/_sysadmin/settings", url.Values{
-		"_csrf":                                     {admCSRF},
-		"site_name":                                 {"CyberNode"},
-		"site_lang":                                 {"en"},
-		"default_theme":                             {"gnome-dark"},
-		"default_animations":                        {"on"},
+		"_csrf":                          {admCSRF},
+		"site_name":                      {"CyberNode"},
+		"site_lang":                      {"en"},
+		"default_theme":                  {"gnome-dark"},
+		"default_animations":             {"on"},
 		"default_background":             {"rotate"},
 		"background_default_scene":       {"lorenz"},
 		"background_rotate_interval_sec": {"30"},

@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/simplecms/simplecms/internal/cloudflare"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
+	"github.com/simplecms/simplecms/internal/handler"
 	"github.com/simplecms/simplecms/internal/metrics"
 	"github.com/simplecms/simplecms/internal/security"
 )
@@ -199,6 +201,56 @@ type AdminRouteState struct {
 	IPAllowlist *security.IPAllowlist
 }
 
+// AdminRouteOptions supplies optional callbacks for enhanced admin route access control.
+type AdminRouteOptions struct {
+	// UserSessionFn resolves an active end-user session (e.g. simplecms_user_session).
+	UserSessionFn func(*http.Request) (*domain.UserSession, *domain.User)
+	// CanAccessAdminPanel reports whether user holds at least one admin panel permission.
+	CanAccessAdminPanel func(context.Context, *domain.User) bool
+}
+
+// AdminNavMiddleware marks the request context with the active admin path only
+// when the caller holds a valid admin session authorized to access the admin panel.
+// Anonymous visitors and ordinary non-admin users never receive admin nav context.
+func AdminNavMiddleware(
+	authMgr *auth.Manager,
+	opts AdminRouteOptions,
+	adminPathFn func() string,
+) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if authMgr != nil && opts.CanAccessAdminPanel != nil && !strings.HasPrefix(r.URL.Path, "/static/") && authMgr.HasSessionCookie(r) {
+				if _, user, err := authMgr.Authenticate(r); err == nil && user != nil {
+					w.Header().Set("Cache-Control", "private, no-store")
+					if opts.UserSessionFn != nil {
+						if _, public := opts.UserSessionFn(r); public != nil && public.ID != user.ID {
+							// Revoke conflicting sessions before any handler can prefer the admin cookie.
+							if err := authMgr.DestroySession(r.Context(), w, r); err != nil {
+								http.Error(w, "Failed to end admin session", http.StatusInternalServerError)
+								return
+							}
+							next.ServeHTTP(w, r)
+							return
+						}
+					}
+					if !opts.CanAccessAdminPanel(r.Context(), user) {
+						next.ServeHTTP(w, r)
+						return
+					}
+					adminPath := "/_sysadmin"
+					if adminPathFn != nil {
+						if p := strings.TrimRight(strings.TrimSpace(adminPathFn()), "/"); p != "" {
+							adminPath = p
+						}
+					}
+					r = r.WithContext(handler.WithAdminNav(r.Context(), adminPath))
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // AdminRouteMiddleware enforces dynamic admin_path rewriting, obsolete prefix 404s,
 // IPAllowlist across all admin routes, and admin_conceal 404s for unauthenticated subpaths.
 // Public pages are left completely untouched.
@@ -208,6 +260,20 @@ func AdminRouteMiddleware(
 	authMgr *auth.Manager,
 	audit domain.AuditRepository,
 	notFoundFn http.HandlerFunc,
+) func(http.Handler) http.Handler {
+	return AdminRouteMiddlewareWithOptions(getState, cfMgr, authMgr, audit, notFoundFn, AdminRouteOptions{})
+}
+
+// AdminRouteMiddlewareWithOptions enforces dynamic admin_path rewriting, obsolete prefix 404s,
+// IPAllowlist, admin_conceal, non-admin user isolation (403/404), and 401/404 for unauthenticated
+// non-navigation admin requests while preserving browser GET/HEAD login redirects when not concealed.
+func AdminRouteMiddlewareWithOptions(
+	getState func() AdminRouteState,
+	cfMgr *cloudflare.Manager,
+	authMgr *auth.Manager,
+	audit domain.AuditRepository,
+	notFoundFn http.HandlerFunc,
+	opts AdminRouteOptions,
 ) func(http.Handler) http.Handler {
 	deny404 := func(w http.ResponseWriter, r *http.Request) {
 		if notFoundFn != nil {
@@ -240,6 +306,7 @@ func AdminRouteMiddleware(
 
 			matchesActive := pathHasPrefix(rawPath, activePath) || pathHasPrefix(cleanPath, activePath)
 			if matchesActive {
+				w.Header().Set("Cache-Control", "private, no-store")
 				// 1. Enforce IP allowlist across all admin routes (login, 2FA, pages, APIs, SSE, backups, security).
 				if st.IPAllowlist != nil && st.IPAllowlist.Enabled() {
 					clientIP := auth.ClientIP(r)
@@ -268,18 +335,66 @@ func AdminRouteMiddleware(
 					}
 				}
 
-				// 2. Enforce admin_conceal on unauthenticated admin subpaths (except login, login/2fa, logout).
+				// 2. Enforce admin session authorization, non-admin isolation, conceal, and API 401s.
 				sub := adminSubpath(cleanPath, activePath)
-				if st.Conceal && sub != "/login" && sub != "/login/2fa" && sub != "/logout" {
-					authed := false
-					if authMgr != nil && authMgr.HasSessionCookie(r) {
-						if _, _, err := authMgr.Authenticate(r); err == nil {
-							authed = true
+				isAuthGate := sub == "/login" || sub == "/login/2fa"
+				isLogout := sub == "/logout"
+
+				adminAuthed := false
+				var adminUser *domain.User
+				if authMgr != nil && authMgr.HasSessionCookie(r) {
+					if _, u, err := authMgr.Authenticate(r); err == nil && u != nil {
+						adminAuthed = true
+						adminUser = u
+					}
+				}
+
+				if adminAuthed {
+					// Active admin session must still hold admin panel permission (e.g. if demoted).
+					if !isLogout && opts.CanAccessAdminPanel != nil && !opts.CanAccessAdminPanel(r.Context(), adminUser) {
+						if st.Conceal {
+							deny404(w, r)
+							return
+						}
+						http.Error(w, "Forbidden", http.StatusForbidden)
+						return
+					}
+				} else {
+					// Authenticated ordinary end-users without admin panel permission receive 404 (concealed)
+					// or 403 Forbidden (non-concealed); never redirect them to <admin>/login.
+					if opts.UserSessionFn != nil {
+						if _, endUser := opts.UserSessionFn(r); endUser != nil {
+							allowed := false
+							if opts.CanAccessAdminPanel != nil {
+								allowed = opts.CanAccessAdminPanel(r.Context(), endUser)
+							} else {
+								allowed = endUser.Role == "admin"
+							}
+							if !allowed || !isAuthGate {
+								if st.Conceal {
+									deny404(w, r)
+									return
+								}
+								http.Error(w, "Forbidden", http.StatusForbidden)
+								return
+							}
 						}
 					}
-					if !authed {
-						deny404(w, r)
-						return
+
+					if !isAuthGate {
+						if st.Conceal {
+							if !isLogout {
+								deny404(w, r)
+								return
+							}
+							if isAdminAPIOrNonNavRequest(r, sub) {
+								deny404(w, r)
+								return
+							}
+						} else if isAdminAPIOrNonNavRequest(r, sub) {
+							http.Error(w, "Unauthorized", http.StatusUnauthorized)
+							return
+						}
 					}
 				}
 
@@ -320,6 +435,39 @@ func AdminRouteMiddleware(
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func isAdminAPIOrNonNavRequest(r *http.Request, sub string) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return true
+	}
+	if strings.HasPrefix(sub, "/sse/") {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("HX-Request")), "true") {
+		return true
+	}
+	lowerSub := strings.ToLower(sub)
+	if strings.HasSuffix(lowerSub, ".json") || strings.HasSuffix(lowerSub, ".zip") {
+		return true
+	}
+	return acceptsJSONOverHTML(r.Header.Get("Accept"))
+}
+
+func acceptsJSONOverHTML(accept string) bool {
+	if accept == "" {
+		return false
+	}
+	lower := strings.ToLower(accept)
+	jsonIdx := strings.Index(lower, "application/json")
+	if jsonIdx < 0 {
+		return false
+	}
+	htmlIdx := strings.Index(lower, "text/html")
+	if htmlIdx < 0 {
+		return true
+	}
+	return jsonIdx < htmlIdx
 }
 
 func pathHasPrefix(p, prefix string) bool {

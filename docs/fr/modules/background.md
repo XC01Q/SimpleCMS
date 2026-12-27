@@ -2,17 +2,17 @@
 
 # `background` — Moteur d'arrière-plan mathématique WebGL2
 
-Sert le moteur WebGL2 à chargement paresseux (`web/static/js/background.js` + `web/static/js/bg/core.js` + 14 scènes), le repli Canvas 2D, l'arrière-plan statique CSS, le panneau HUD, l'export PNG, les effets d'événements (`effects.js`) et les préférences `/me/background` (`v2.0.0`).
+Sert le moteur WebGL2 à chargement paresseux (`web/static/js/background.js` + `web/static/js/bg/core.js` + 14 scènes), le repli Canvas 2D, l'arrière-plan statique CSS, le panneau Aperçu administrateur, l'export PNG, les effets d'événements (`effects.js`) et les préférences `/me/background` (`v2.0.0`).
 
 ## 1. Fonctionnement
 
 - Sert `web/static/js/background.js` (`<= 4 KB`) et les modules `web/static/js/bg/` (`core.js <= 10 KB`, `scenes/*.js <= 6 KB`, `scenes.json`, `input.js`, `math.js`, `post.js`, `panel.js`) uniquement lorsque le mode `scene` ou `rotate` est actif.
 - Affiche 14 scènes procédurales (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`, `torus-knot`, `superformula`, `lissajous-ribbons`, `domain-coloring`, `mandelbrot-julia`, `wave-interference`, `rose-spirograph`, `de-jong`, `aizawa`, `pcb-growth`) synchronisées aux 5 thèmes avec la chaîne de repli `webgl2 -> canvas2d -> static -> off` et effets d'événements (`effects.js`).
-- Fournit le panneau HUD `[BG]` (`panel.js`), le partage par hash `#bg=<scene>:<seed>[:<preset>]`, l'export PNG `1080p`/`1440p`/`4K` et `POST /me/background` lorsque `accounts` est activé.
+- Seuls les administrateurs définissent le thème, les animations, le fond et les scènes autorisées du site. Dans `/me`, choisissez un thème personnel et une scène autorisée ou rétablissez les valeurs par défaut du site.
 
 ## 2. Public concerné
 
-- Administrateurs et visiteurs configurant l'arrière-plan dans `[BG]` ou `/_sysadmin/settings`, ainsi que les développeurs créant de nouvelles scènes WebGL2/Canvas 2D.
+- Aperçu administrateur (`#bg-toggle`) · `/me/background`
 
 ## 3. Activation et désactivation
 
@@ -29,7 +29,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | :--- | :--- | :--- | :--- |
 | `default_background` | `scene`, `rotate`, `static`, `off` | `static` (`scene` dans `full`) | Mode du moteur d'arrière-plan |
 | `background_default_scene` | `calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field` | `calabi-yau` | Scène mathématique initiale |
-| `background_allowed_scenes` | IDs séparés par des virgules ou `*` | `calabi-yau,clifford-attractor,lorenz,flow-field` | Scènes autorisées dans le HUD et la rotation |
+| `background_allowed_scenes` | IDs séparés par des virgules ou `*` | `calabi-yau,clifford-attractor,lorenz,flow-field` | Scènes autorisées dans le Aperçu administrateur et la rotation |
 | `background_rotate_interval_sec` | `10`–`3600` | `120` | Intervalle de rotation en secondes (`rotate`) |
 | `background_event_effects` | `on`, `off` | `on` | Signaux visuels sur événements et formulaires |
 
@@ -37,7 +37,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 
 | Variable | Défaut | Requis | Description |
 | :--- | :--- | :--- | :--- |
-| — | — | — | Piloté via les réglages SQLite, CLI `bg`, HUD et `/me/background` |
+| — | — | — | Seuls les administrateurs définissent le thème, les animations, le fond et les scènes autorisées du site. |
 
 ## 6. Permissions
 
@@ -56,14 +56,14 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 
 ## 8. Confidentialité et IP
 
-- Aucun cookie de suivi sur le trafic public ; les préférences restent dans `localStorage` ou dans `/me/background` pour les utilisateurs connectés.
+- Les visiteurs voient les réglages du site. Le stockage local, les fragments d’URL et les commandes du terminal ne les modifient pas.
 - Aucun CDN externe, shader distant ni requête sortante ; respect strict de la CSP `script-src 'self'` sans `eval` ni script inline.
-- L'accéléromètre mobile est désactivé par défaut et requiert une action explicite dans le HUD.
+- L'accéléromètre mobile est désactivé par défaut et requiert une action explicite dans le Aperçu administrateur.
 
 ## 9. Scénarios courants
 
 1. Vérifier dans l'onglet `Network` en mode `blog` (`static`) que `bg/core.js` n'est pas téléchargé avant de basculer en mode `scene`.
-2. Changer de scène, preset, seed, bloom ou mode de fusion dans `[BG]` (`#bg-toggle`) ou partager une URL `#bg=lorenz:node42:classical`.
+2. Exportez un PNG depuis l’aperçu puis vérifiez que le fond reste inchangé sur un autre compte.
 
 ## 10. Dépannage
 
@@ -72,7 +72,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 
 ## 11. Cycle de vie des données lors de la désactivation
 
-Désactiver `background` renvoie `404 Not Found` sur `/static/js/background.js`, `/static/js/bg/*` et `/me/background` tout en conservant les lignes `user_bg_prefs` et `settings`.
+Désactiver `background` renvoie `404 Not Found` sur `/static/js/background.js`, `/static/js/bg/*` et `/me/background` tout en conservant les lignes `user_background_prefs` et `settings`.
 
 ## 12. Modules associés
 

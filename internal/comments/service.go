@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/simplecms/simplecms/internal/accounts"
 	"github.com/simplecms/simplecms/internal/auth"
@@ -52,7 +54,7 @@ func DefaultConfig() Config {
 		Policy:                  domain.CommentPolicyAllRegistered,
 		MaxDepth:                3,
 		EditWindowMin:           15,
-		MaxLength:               2000,
+		MaxLength:               domain.MaxCommentBodyLen,
 		PremodFirstN:            1,
 		AutohideReports:         3,
 		MinAccountAgeLinksHours: 24,
@@ -81,7 +83,7 @@ func LoadConfig(settings map[string]string) Config {
 	if v, err := strconv.Atoi(strings.TrimSpace(settings[SettingEditWindowMin])); err == nil && v >= 0 && v <= 1440 {
 		cfg.EditWindowMin = v
 	}
-	if v, err := strconv.Atoi(strings.TrimSpace(settings[SettingMaxLength])); err == nil && v >= 50 && v <= 10000 {
+	if v, err := strconv.Atoi(strings.TrimSpace(settings[SettingMaxLength])); err == nil && v >= 50 && v <= domain.MaxCommentBodyHardLimit {
 		cfg.MaxLength = v
 	}
 	if v, err := strconv.Atoi(strings.TrimSpace(settings[SettingPremodFirstN])); err == nil && v >= 0 && v <= 100 {
@@ -252,16 +254,25 @@ func (s *Service) Create(ctx context.Context, r *http.Request, user *domain.User
 
 	// Policy check: registered user vs guest
 	isGuest := user == nil
+	var guestName string
 	if isGuest {
 		if !cfg.GuestEnabled {
 			return nil, domain.ErrUnauthorized
 		}
+		var gErr error
+		guestName, gErr = domain.ValidateRequiredText("guest_name", in.GuestName, domain.MaxGuestNameLen)
+		if gErr != nil {
+			return nil, gErr
+		}
+		if utf8.RuneCountInString(guestName) < 2 {
+			return nil, &domain.FieldValidationError{
+				Field:   "guest_name",
+				Code:    "invalid",
+				Message: fmt.Sprintf("guest display name must be 2-%d characters", domain.MaxGuestNameLen),
+			}
+		}
 		if s.turnstile == nil || !s.turnstile.HasKeys(ctx) {
 			return nil, fmt.Errorf("%w: turnstile is required for guest comments", domain.ErrForbidden)
-		}
-		guestName := strings.TrimSpace(in.GuestName)
-		if len([]rune(guestName)) < 2 || len([]rune(guestName)) > 48 {
-			return nil, fmt.Errorf("%w: guest display name must be 2-48 characters", domain.ErrValidation)
 		}
 		var reqHost string
 		if r != nil {
@@ -290,12 +301,10 @@ func (s *Service) Create(ctx context.Context, r *http.Request, user *domain.User
 	}
 
 	// Validate Markdown body length & anti-spam rules
-	bodyMD := strings.TrimSpace(in.BodyMD)
-	if bodyMD == "" {
-		return nil, fmt.Errorf("%w: comment cannot be empty", domain.ErrValidation)
-	}
-	if len([]rune(bodyMD)) > cfg.MaxLength {
-		return nil, fmt.Errorf("%w: comment exceeds %d characters", domain.ErrValidation, cfg.MaxLength)
+	maxLen := effectiveCommentMaxLen(cfg.MaxLength)
+	bodyMD, err := domain.ValidateRequiredText("body_md", in.BodyMD, maxLen)
+	if err != nil {
+		return nil, err
 	}
 	lowBody := strings.ToLower(bodyMD)
 	for _, sw := range cfg.StopWords {
@@ -369,7 +378,7 @@ func (s *Service) Create(ctx context.Context, r *http.Request, user *domain.User
 		TargetID:   in.TargetID,
 		ParentID:   parentPtr,
 		Depth:      depth,
-		GuestName:  strings.TrimSpace(in.GuestName),
+		GuestName:  guestName,
 		BodyMD:     bodyMD,
 		BodyHTML:   rendered,
 		BodyHash:   bodyHash,
@@ -427,30 +436,89 @@ func (s *Service) Create(ctx context.Context, r *http.Request, user *domain.User
 			Type:      "comment",
 			Timestamp: c.CreatedAt,
 			Payload: map[string]any{
-				"id":          c.ID,
-				"author":      actorName,
-				"parent_id":   parentIDVal,
-				"depth":       c.Depth,
-				"body_html":   c.BodyHTML,
-				"created_at":  c.CreatedAt.UTC().Format(time.RFC3339),
+				"id":         c.ID,
+				"author":     actorName,
+				"parent_id":  parentIDVal,
+				"depth":      c.Depth,
+				"body_html":  c.BodyHTML,
+				"created_at": c.CreatedAt.UTC().Format(time.RFC3339),
 			},
 		})
 	}
 	return c, nil
 }
 
-// ListThread returns top-level/threaded ordered comments and total count for a post/project.
+// ListThread returns top-level/threaded ordered public comments and total count for a post/project.
 func (s *Service) ListThread(ctx context.Context, targetType string, targetID int64, sortOrder string, limit, offset int) ([]domain.Comment, int, error) {
+	return s.ListThreadForViewer(ctx, nil, false, targetType, targetID, sortOrder, limit, offset)
+}
+
+// ListThreadForViewer returns visible comments for a viewer: published/deleted comments plus the viewer's
+// own pending comments (or all pending comments when includeAllPending is true or viewer has comment.moderate).
+// Public total count excludes pending comments.
+func (s *Service) ListThreadForViewer(ctx context.Context, viewer *domain.User, includeAllPending bool, targetType string, targetID int64, sortOrder string, limit, offset int) ([]domain.Comment, int, error) {
 	if !s.isEnabled() || s.repo == nil {
 		return nil, 0, domain.ErrNotFound
 	}
-	return s.repo.List(ctx, domain.CommentFilter{
-		TargetType: targetType,
-		TargetID:   targetID,
-		Sort:       sortOrder,
-		Limit:      limit,
-		Offset:     offset,
-	})
+	filter := domain.CommentFilter{
+		TargetType:        targetType,
+		TargetID:          targetID,
+		Sort:              sortOrder,
+		Limit:             limit,
+		Offset:            offset,
+		IncludeAllPending: includeAllPending,
+	}
+	if viewer != nil {
+		filter.ViewerAuthorID = viewer.ID
+		if !filter.IncludeAllPending && s.authz != nil && s.authz.Can(ctx, viewer, rbac.PermCommentModerate, nil) {
+			filter.IncludeAllPending = true
+		}
+	}
+	return s.repo.List(ctx, filter)
+}
+
+// TargetURL returns a safe internal redirect path anchored at the target's comment thread.
+func (s *Service) TargetURL(ctx context.Context, targetType string, targetID int64) string {
+	switch targetType {
+	case domain.ModTargetPost:
+		if s.posts != nil && targetID > 0 {
+			if p, err := s.posts.GetByID(ctx, targetID); err == nil && p != nil && isSafeCommentSlug(p.Slug) {
+				return fmt.Sprintf("/datalogs/%s#comments-thread-post-%d", url.PathEscape(p.Slug), targetID)
+			}
+		}
+		return "/datalogs"
+	case domain.ModTargetProject:
+		if s.constructs != nil && targetID > 0 {
+			if _, err := s.constructs.GetByID(ctx, targetID); err == nil {
+				return fmt.Sprintf("/constructs#construct-comments-%d", targetID)
+			}
+		}
+		return "/constructs"
+	default:
+		return "/me"
+	}
+}
+
+func effectiveCommentMaxLen(configured int) int {
+	if configured <= 0 {
+		return domain.MaxCommentBodyLen
+	}
+	if configured > domain.MaxCommentBodyHardLimit {
+		return domain.MaxCommentBodyHardLimit
+	}
+	return configured
+}
+
+func isSafeCommentSlug(slug string) bool {
+	if slug == "" || strings.Contains(slug, "..") {
+		return false
+	}
+	for _, r := range slug {
+		if r < 0x21 || r == 0x7f || r == '/' || r == '\\' || r == '?' || r == '#' || r == '%' {
+			return false
+		}
+	}
+	return true
 }
 
 // Edit updates a comment within edit_window_min (owner only, or moderator anytime) and sets edited_at.
@@ -491,9 +559,10 @@ func (s *Service) Edit(ctx context.Context, user *domain.User, commentID int64, 
 		return nil, fmt.Errorf("%w: comment edit window (%dm) expired", domain.ErrForbidden, cfg.EditWindowMin)
 	}
 
-	bodyMD := strings.TrimSpace(newBodyMD)
-	if bodyMD == "" || len([]rune(bodyMD)) > cfg.MaxLength {
-		return nil, fmt.Errorf("%w: invalid comment length", domain.ErrValidation)
+	maxLen := effectiveCommentMaxLen(cfg.MaxLength)
+	bodyMD, err := domain.ValidateRequiredText("body_md", newBodyMD, maxLen)
+	if err != nil {
+		return nil, err
 	}
 	lowBody := strings.ToLower(bodyMD)
 	for _, sw := range cfg.StopWords {
@@ -522,8 +591,19 @@ func (s *Service) Edit(ctx context.Context, user *domain.User, commentID int64, 
 	if err := s.repo.Update(ctx, c); err != nil {
 		return nil, err
 	}
+	if c.Status == domain.CommentStatusPublished {
+		s.refreshThread(c)
+	}
 	s.recordAudit(ctx, user.Username, "comments.edit", fmt.Sprintf("comment:%d", c.ID), "ok", "")
 	return c, nil
+}
+
+// Refresh the visible thread without sending comment text or repeating notifications.
+func (s *Service) refreshThread(c *domain.Comment) {
+	if s.bus == nil {
+		return
+	}
+	s.bus.Publish(eventbus.Event{Topic: fmt.Sprintf("comments:%s:%d", c.TargetType, c.TargetID), Type: "comment", Timestamp: time.Now().UTC(), Payload: map[string]any{"id": c.ID}})
 }
 
 // SoftDelete soft-deletes a comment (owner or moderator).
@@ -546,6 +626,9 @@ func (s *Service) SoftDelete(ctx context.Context, user *domain.User, commentID i
 	if err := s.repo.SoftDelete(ctx, commentID); err != nil {
 		return err
 	}
+	if c.Status == domain.CommentStatusPublished {
+		s.refreshThread(c)
+	}
 	s.recordAudit(ctx, user.Username, "comments.delete", fmt.Sprintf("comment:%d", commentID), "ok", "")
 	return nil
 }
@@ -567,7 +650,10 @@ func (s *Service) Report(ctx context.Context, user *domain.User, commentID int64
 	if reason == "" {
 		reason = "other"
 	}
-	det := strings.TrimSpace(details)
+	det, err := domain.ValidateOptionalText("details", details, domain.MaxReportDetailsLen)
+	if err != nil {
+		return false, err
+	}
 
 	if s.isModerationEnabled() && s.bus != nil {
 		// Record local dedup row first (unique index on (comment_id, reporter_id)) to block repeat report floods.
@@ -649,9 +735,16 @@ func (s *Service) AdminSetStatus(ctx context.Context, actor *domain.User, commen
 	if err != nil {
 		return err
 	}
+	if c.Status == domain.CommentStatusDeleted {
+		return domain.ErrValidation
+	}
+	wasPublic := c.Status == domain.CommentStatusPublished
 	c.Status = status
 	if err := s.repo.Update(ctx, c); err != nil {
 		return err
+	}
+	if wasPublic != (status == domain.CommentStatusPublished) {
+		s.refreshThread(c)
 	}
 	var actorName string
 	if actor != nil {

@@ -11,6 +11,7 @@ SimpleCMS はインフラ構成を環境変数（Docker Compose の `.env` ま�
 | `SIMPLECMS_ADDR` | `:8080` | HTTP 待受アドレス（コンテナブリッジ外では `127.0.0.1:8080` 推奨）。 |
 | `SIMPLECMS_DB_PATH` | `./data/simplecms.db` | SQLite WAL データベースファイルパス（コンテナ内は `/data/simplecms.db`）。 |
 | `SIMPLECMS_MEDIA_DIR` | `./data/media` | アップロード画像・ディザ変換済みメディア保存ディレクトリ。 |
+| `SIMPLECMS_MAX_UPLOAD_BYTES` | `5242880` (`5 MiB`) | アップロード上限サイズ（バイト単位、`65536..52428800` = `64 KiB..50 MiB` に制限）。 |
 | `SIMPLECMS_BACKUP_DIR` | `./data/backups` | 管理対象バックアップアーカイブの保存ディレクトリ（`0o750` 権限）。 |
 | `SIMPLECMS_DB_ENGINE` | `sqlite` | データベースエンジン選択：`sqlite`（既定）、`postgres`、`mysql`。 |
 | `SIMPLECMS_DB_HOST` | `""` | データベースサーバーホスト（`postgres`・`mysql` で必須）。 |
@@ -83,3 +84,18 @@ make quickstart
 make scripts-check
 make ci
 ```
+
+## 文字数の上限（Unicode コードポイント）
+
+| | Max |
+|---|---:|
+| 投稿タイトル | 200 |
+| スラッグ | 120 |
+| 概要 | 500 |
+| 本文 | 200000 |
+| タグ | 20 × 48 |
+| プロジェクト名 | 120 |
+| 説明 | 2000 |
+| コメント | 2000 (50–10000) |
+| 表示名 | 64 |
+| 自己紹介 | 500 |

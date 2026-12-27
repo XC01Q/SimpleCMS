@@ -5,8 +5,7 @@ const rmOn=()=>!!(typeof window!=="undefined"&&window.matchMedia?.("(prefers-red
 export function parseEnabledFX(){return new Set(meta("bg-enabled-fx").split(",").map(s=>s.trim()).filter(Boolean));}
 export function isEffectsActive(){
   if(rmOn())return false;
-  let ls="";try{ls=localStorage.getItem("simplecms_bg_fx")||"";}catch{}
-  return ls==="off"?false:ls==="on"?true:meta("bg-event-effects","on")!=="off";
+  return meta("bg-event-effects","on")!=="off";
 }
 function normXY(el){
   if(!el?.getBoundingClientRect)return {x:0,y:0};
@@ -63,7 +62,7 @@ function bind(){
   on(window,"simplecms:bg-fx",e=>{if(e.detail?.kind)triggerCue(e.detail.kind,e.detail.target||null);});
 }
 export function setEffectsEnabled(on,persist=true){
-  fxOn=!!on;if(persist)try{localStorage.setItem("simplecms_bg_fx",fxOn?"on":"off");}catch{}
+  fxOn=!!on;
   if(fxOn&&isEffectsActive()){if(ac)connectSSE();else bind();}else unbind();
   return fxOn;
 }

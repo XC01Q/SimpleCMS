@@ -259,7 +259,7 @@ func (r *ConstructRepo) List(ctx context.Context) ([]domain.Construct, error) {
 
 func (r *ConstructRepo) ListPublic(ctx context.Context) ([]domain.Construct, error) {
 	if r.hasColumn(ctx, "publish_status") {
-		return r.listConstructs(ctx, "WHERE publish_status = 'published'")
+		return r.listConstructs(ctx, "WHERE COALESCE(NULLIF(publish_status, ''), 'published') = 'published'")
 	}
 	return r.listConstructs(ctx, "")
 }

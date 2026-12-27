@@ -1,5 +1,6 @@
 .git
 .github
+.*/
 .gitignore
 .gitattributes
 .editorconfig
@@ -9,6 +10,7 @@
 data/
 certs/
 dist/
+tmp/
 *.db
 *.db-wal
 *.db-shm

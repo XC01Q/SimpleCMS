@@ -1,4 +1,28 @@
 (function () {
+  if (document.body.getAttribute("hx-history") === "false") {
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) window.location.reload();
+    });
+  }
+
+  const adminCheck = document.body.dataset.adminCheck;
+  if (adminCheck) {
+    window.addEventListener("pagehide", function (event) {
+      if (event.persisted) document.body.hidden = true;
+    });
+    document.addEventListener("visibilitychange", async function () {
+      if (document.hidden) return;
+      try {
+        const response = await fetch(adminCheck, {
+          method: "HEAD", cache: "no-store", redirect: "manual"
+        });
+        if (response.status !== 204) window.location.replace("/");
+      } catch {
+        window.location.reload();
+      }
+    });
+  }
+
   var allowedThemes = ["gnome-dark", "blueprint-cyan", "gits-phosphor", "dedsec-crimson", "night-city"];
 
   var themeColors = {
@@ -9,22 +33,13 @@
     "night-city": "#0b0a08"
   };
 
-  function applyTheme(name, persist) {
+  function applyTheme(name) {
     if (allowedThemes.indexOf(name) === -1) {
       return false;
     }
     document.documentElement.setAttribute("data-theme", name);
     var tc = document.querySelector('meta[name="theme-color"]');
     if (tc && themeColors[name]) tc.setAttribute("content", themeColors[name]);
-    if (persist !== false) {
-      try {
-        localStorage.setItem("simplecms_theme", name);
-      } catch (e) {}
-    }
-    var select = document.getElementById("theme-switcher");
-    if (select && select.value !== name) {
-      select.value = name;
-    }
     return true;
   }
 
@@ -35,9 +50,7 @@
   } catch (e) {}
   window.SimpleCMSI18n = i18nData;
 
-  window.SimpleCMS = {
-    setTheme: applyTheme
-  };
+  if (document.querySelector(".theme-grid")) window.SimpleCMS = { setTheme: applyTheme };
 
   document.addEventListener("DOMContentLoaded", function () {
     // Sync language selector with URL/cookie endpoint
@@ -46,16 +59,6 @@
       langSel.addEventListener("change", function () {
         var next = langSel.getAttribute("data-next") || window.location.pathname || "/";
         window.location.href = "/lang/" + encodeURIComponent(langSel.value) + "?next=" + encodeURIComponent(next);
-      });
-    }
-
-    // Sync theme selector with active theme
-    var current = document.documentElement.getAttribute("data-theme") || "gnome-dark";
-    var select = document.getElementById("theme-switcher");
-    if (select) {
-      select.value = current;
-      select.addEventListener("change", function () {
-        applyTheme(select.value, true);
       });
     }
 
@@ -268,14 +271,6 @@
             if (window.SimpleCMSTurnstile && typeof window.SimpleCMSTurnstile.reset === "function") {
               window.SimpleCMSTurnstile.reset();
             }
-            if (data.theme && applyTheme(data.theme, true)) {
-              // Theme applied
-            }
-            if (data.bg_scene && window.SimpleCMSBg && typeof window.SimpleCMSBg.setScene === "function") {
-              window.SimpleCMSBg.setScene(data.bg_scene);
-            } else if (data.background && window.SimpleCMSBg && typeof window.SimpleCMSBg.setMode === "function") {
-              window.SimpleCMSBg.setMode(data.background, true);
-            }
             if (data.navigate) {
               window.location.href = data.navigate;
               return;
@@ -364,7 +359,7 @@
       var counterEl = targetId ? document.getElementById(targetId) : null;
       if (!counterEl) return;
       var updateCount = function () {
-        var n = input.value.length;
+        var n = Array.from(input.value).length;
         counterEl.textContent = n + "/" + maxLen;
         counterEl.style.color = n > maxLen ? "var(--danger)" : "var(--text-muted)";
       };

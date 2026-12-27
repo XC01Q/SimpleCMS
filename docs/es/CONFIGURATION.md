@@ -11,6 +11,7 @@ SimpleCMS configura la infraestructura mediante variables de entorno (`.env` con
 | `SIMPLECMS_ADDR` | `:8080` | Dirección HTTP de escucha (`127.0.0.1:8080` recomendado fuera de red Docker). |
 | `SIMPLECMS_DB_PATH` | `./data/simplecms.db` | Ruta de la base SQLite WAL (`/data/simplecms.db` dentro del contenedor). |
 | `SIMPLECMS_MEDIA_DIR` | `./data/media` | Directorio de archivos multimedia subidos y procesados. |
+| `SIMPLECMS_MAX_UPLOAD_BYTES` | `5242880` (`5 MiB`) | Tamaño máximo de carga en bytes, limitado al rango `65536..52428800` (`64 KiB..50 MiB`). |
 | `SIMPLECMS_BACKUP_DIR` | `./data/backups` | Directorio de archivos de respaldo gestionados (permisos `0o750`). |
 | `SIMPLECMS_DB_ENGINE` | `sqlite` | Selector de motor de base de datos: `sqlite` (defecto), `postgres` o `mysql`. |
 | `SIMPLECMS_DB_HOST` | `""` | Host del servidor de base de datos (requerido para `postgres` y `mysql`). |
@@ -83,3 +84,18 @@ make quickstart
 make scripts-check
 make ci
 ```
+
+## Límites en puntos de código Unicode
+
+| | Max |
+|---|---:|
+| Título de la publicación | 200 |
+| Identificador URL | 120 |
+| Resumen | 500 |
+| Texto | 200000 |
+| Etiquetas | 20 × 48 |
+| Nombre del proyecto | 120 |
+| Descripción | 2000 |
+| Comentario | 2000 (50–10000) |
+| Nombre visible | 64 |
+| Biografía | 500 |

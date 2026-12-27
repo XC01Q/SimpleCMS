@@ -288,13 +288,13 @@ func TestAccountsRBACFullLifecycleE2E(t *testing.T) {
 
 	admProbeRes, _ := userClient.Get(ts.URL + "/_opsec-gate")
 	_ = admProbeRes.Body.Close()
-	if admProbeRes.StatusCode != http.StatusFound || admProbeRes.Header.Get("Location") != "/_opsec-gate/login" {
-		t.Fatalf("user session must NOT access admin dashboard: got %d (%s)", admProbeRes.StatusCode, admProbeRes.Header.Get("Location"))
+	if admProbeRes.StatusCode != http.StatusForbidden {
+		t.Fatalf("user session must NOT access admin dashboard: got %d (%s), want 403", admProbeRes.StatusCode, admProbeRes.Header.Get("Location"))
 	}
 	admRolesProbe, _ := userClient.Get(ts.URL + "/_opsec-gate/roles")
 	_ = admRolesProbe.Body.Close()
-	if admRolesProbe.StatusCode != http.StatusFound || admRolesProbe.Header.Get("Location") != "/_opsec-gate/login" {
-		t.Fatalf("user session must NOT access admin roles: got %d (%s)", admRolesProbe.StatusCode, admRolesProbe.Header.Get("Location"))
+	if admRolesProbe.StatusCode != http.StatusForbidden {
+		t.Fatalf("user session must NOT access admin roles: got %d (%s), want 403", admRolesProbe.StatusCode, admRolesProbe.Header.Get("Location"))
 	}
 
 	// 6. User /me updates: profile, dithered avatar, privacy toggle, export JSON, password change, logout-all.

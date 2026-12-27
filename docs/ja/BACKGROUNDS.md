@@ -10,11 +10,11 @@ SimpleCMS v2.0.0 は、`web/static/js/bg/` 配下の依存関係ゼロのバニ�
 
 | コンポーネント | パス | 容量上限 | 役割 |
 | :--- | :--- | :--- | :--- |
-| ローダー | `web/static/js/background.js` | `<= 4 KB` | `localStorage`・`#bg=` ハッシュ・設定・ガードを解決し、`scene`/`rotate` 時のみ `core.js` を読み込み |
+| ローダー | `web/static/js/background.js` | `<= 4 KB` | ゲストにはサイトの設定が適用されます。ブラウザーの保存値、URL フラグメント、端末コマンドでは変更できません。 |
 | WebGL2 コア | `web/static/js/bg/core.js` | `<= 10 KB` | WebGL2 コンテキスト、GPU リソース追跡、テーマ配色のクロスフェード、リークなしの `dispose()` |
 | ポスト処理・書き出し | `web/static/js/bg/post.js` | `bg/` 同梱 | 任意設定のハーフ解像度 FBO Bloom と `1080p`/`1440p`/`4K` PNG 書き出し |
 | 入力・数学 | `web/static/js/bg/input.js`、`math.js` | `bg/` 同梱 | ポインター・スクロール速度・キー入力インパルス・オプトイン加速度センサー・決定論的 PRNG |
-| HUD パネル | `web/static/js/bg/panel.js` | `<= 8 KB` | オンデマンド読み込みの `[BG]` ポップオーバーと共有リンクコピー |
+| 管理画面のプレビュー | `web/static/js/bg/panel.js` | `<= 8 KB` | サイト全体のテーマ、アニメーション、背景、使用可能なシーンは管理者だけが設定できます。 |
 | マニフェストとシーン | `web/static/js/bg/scenes.json`、`scenes/*.js` | 各 `<= 6 KB` | シーン一覧とプロシージャル WebGL2 + Canvas 2D シェーダー |
 
 すべてのスクリプトは `eval` やインライン `<script>`、`<canvas>` 内テキスト描画を使わず、`script-src 'self'` CSP を厳密に満たします。
@@ -57,18 +57,13 @@ SimpleCMS v2.0.0 は、`web/static/js/bg/` 配下の依存関係ゼロのバニ�
 | `aizawa` | RK2 積分で描く 3D 相澤ストレンジ・アトラクタのトーラス噴流 | `torus-plume`, `polar-vortex`, `halo-drift` |
 | `pcb-growth` | 45°/90° 格子上に成長するプロシージャル PCB 配線と信号パケット | `bus-matrix`, `signal-pulse`, `trace-minimal` |
 
-## 4. HUD 操作・ライブ入力・URL 共有
+## 4. 外観の設定
 
-- **HUD ポップオーバー（`#bg-toggle`）:** モード（`scene`、`rotate`、`static`、`off`）、シーン、プリセット、シード再生成、描画スタイル（`surface+wireframe`、`surface`、`wireframe`、`points`）、ブレンドモード（`normal`、`screen`、`add`、`overlay`、`difference`）、Bloom、加速度センサー許可、PNG 書き出し（`1080p`、`1440p`、`4K`）を操作できます。
-- **共有リンク:** URL ハッシュ `#bg=<scene>:<seed>[:<preset>]` で決定論的に同じシーンを共有できます：
-
-```text
-#bg=lorenz:node42:classical
-```
-
+- サイト全体のテーマ、アニメーション、背景、使用可能なシーンは管理者だけが設定できます。
+- ログイン後は `/me` で個人用テーマと許可されたシーンを選択できます。「サイトの設定を使う」で元に戻せます。
+- ゲストにはサイトの設定が適用されます。ブラウザーの保存値、URL フラグメント、端末コマンドでは変更できません。
 - **ライブ入力ハブ:** ポインター座標、スクロール速度、クリック波紋、および `<input>`/`<textarea>`/`[contenteditable]` 外でのキー入力に反応します。
-- **アプリイベント連動エフェクト（`effects.js` & `GET /api/sse/bg-events`）:** 有効化されたモジュール（`comments` フラッシュ、`reactions` 色彩バースト、認証済み受信者限定の `notifications` 隅パルス、`moderation` 公開演出、フォーム入力エラー時の微振動）を短時間表示します。管理画面では減衰され、`prefers-reduced-motion: reduce` では無効、HUD または `background_event_effects` で切り替え可能です。
-- **CLI とプロフィール保存:** HUD ターミナルの `bg status`、`bg scene <id>`、`bg mode <mode>`、`bg preset <id>`、`bg seed <seed>` に加え、`accounts` 有効時は `POST /me/background` でサーバー保存できます。
+- 管理画面のプレビュー (`#bg-toggle`) · PNG (`1080p`, `1440p`, `4K`) · `background_event_effects` · `prefers-reduced-motion`
 
 ## 5. カスタムシーンの追加方法
 

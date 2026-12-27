@@ -397,6 +397,27 @@ func (tr *TemplateRenderer) RenderPartial(w http.ResponseWriter, status int, blo
 	_, _ = w.Write(buf.Bytes()) // #nosec G705 -- HTML escaped by html/template
 }
 
+type adminNavCtxKeyType struct{}
+
+var adminNavCtxKey = adminNavCtxKeyType{}
+
+// WithAdminNav marks ctx as belonging to an authenticated user authorized to access the admin panel.
+func WithAdminNav(ctx context.Context, adminPath string) context.Context {
+	p := strings.TrimRight(strings.TrimSpace(adminPath), "/")
+	if p == "" {
+		p = "/_sysadmin"
+	}
+	return context.WithValue(ctx, adminNavCtxKey, p)
+}
+
+func adminNavFromRequest(r *http.Request) (bool, string) {
+	if r == nil {
+		return false, ""
+	}
+	p, ok := r.Context().Value(adminNavCtxKey).(string)
+	return ok && p != "", p
+}
+
 // SiteContext holds site-wide configuration loaded dynamically from settings.
 type SiteContext struct {
 	SiteName            string
@@ -457,6 +478,7 @@ type SiteContext struct {
 	AdminPath           string
 	AdminConceal        bool
 	HideAdminNav        bool
+	ShowAdminNav        bool
 
 	TurnstileAnyEnabled bool
 	TurnstileEnabled    bool
@@ -595,9 +617,23 @@ func LoadSiteContextForRequest(
 		ModBackground:       true,
 		ModBackups:          true,
 		ShowVerifiedBadge:   all["mod_show_verified_badge"] != "false",
-		AdminPath:           "/_sysadmin",
+		AdminPath:           "",
 		AdminConceal:        strings.EqualFold(strings.TrimSpace(all["admin_conceal"]), "true"),
-		HideAdminNav:        !isAdmin && strings.EqualFold(strings.TrimSpace(all["admin_conceal"]), "true"),
+		HideAdminNav:        true,
+		ShowAdminNav:        false,
+	}
+	if isAdmin {
+		sc.ShowAdminNav = true
+		sc.HideAdminNav = false
+		if ok, p := adminNavFromRequest(r); ok {
+			sc.AdminPath = p
+		} else {
+			sc.AdminPath = "/_sysadmin"
+		}
+	} else if show, p := adminNavFromRequest(r); show {
+		sc.ShowAdminNav = true
+		sc.HideAdminNav = false
+		sc.AdminPath = p
 	}
 	if !cms.IsValidTheme(sc.DefaultTheme) {
 		sc.DefaultTheme = "gnome-dark"
@@ -611,9 +647,10 @@ func LoadSiteContextForRequest(
 	if !IsValidBackgroundScene(sc.DefaultBgScene) {
 		sc.DefaultBgScene = "calabi-yau"
 	}
-	sc.AllowedBgScenes = strings.TrimSpace(all["background_allowed_scenes"])
-	if sc.AllowedBgScenes == "" {
-		sc.AllowedBgScenes = strings.Join(BuiltinBackgroundScenes, ",")
+	allowed := allowedScenes(all["background_allowed_scenes"])
+	sc.AllowedBgScenes = strings.Join(allowed, ",")
+	if !sceneAllowed(sc.AllowedBgScenes, sc.DefaultBgScene) {
+		sc.DefaultBgScene = allowed[0]
 	}
 	sc.BackgroundScenes = BuiltinBackgroundScenes
 	sc.BgRotateInterval = strings.TrimSpace(all["background_rotate_interval_sec"])
@@ -642,7 +679,36 @@ func LoadSiteContextForRequest(
 		}
 	}
 
+	if !isAdmin && r != nil {
+		_, user := currentAccountSession(r)
+		repo, _ := ctx.Value(acctCtxBackgroundKey).(domain.BackgroundPrefsRepository)
+		sc.applyAppearance(ctx, user, repo)
+	}
 	return sc
+}
+
+func (sc *SiteContext) applyAppearance(ctx context.Context, user *domain.User, repo domain.BackgroundPrefsRepository) {
+	if user == nil {
+		return
+	}
+	if cms.IsValidTheme(user.Theme) {
+		sc.DefaultTheme = user.Theme
+	}
+	if !sc.ModBackground || repo == nil {
+		return
+	}
+	pref, err := repo.GetByUser(ctx, user.ID)
+	if err != nil || pref == nil {
+		return
+	}
+	if pref.Mode != "" {
+		sc.UserBgMode = NormalizeBackgroundMode(pref.Mode)
+	}
+	if sceneAllowed(sc.AllowedBgScenes, pref.Scene) {
+		sc.UserBgScene = pref.Scene
+		sc.UserBgPreset = pref.Preset
+		sc.UserBgSeed = pref.Seed
+	}
 }
 
 func fallbackStr(v, def string) string {
@@ -687,6 +753,7 @@ func ApplyModuleChecker(sc *SiteContext, check func(string) bool) {
 	sc.ShowVerifiedBadge = sc.ShowVerifiedBadge && sc.ModModeration
 	if !sc.ModBackground {
 		sc.DefaultBackground = "off"
+		sc.UserBgMode, sc.UserBgScene, sc.UserBgPreset, sc.UserBgSeed = "", "", "", ""
 		sc.BgEventEffects = "off"
 		sc.BgEnabledFXModules = ""
 		return
@@ -808,19 +875,20 @@ type AdminViewData struct {
 	Analytics     *domain.AnalyticsSummary
 	SearchTraffic *domain.SearchTrafficSummary
 
-	Posts          []domain.Post
-	EditPost       *domain.Post
-	Revisions      []domain.PostRevision
-	Constructs     []domain.Construct
-	EditConstruct  *domain.Construct
-	MediaList      []domain.Media
-	Settings       map[string]string
-	AllowedThemes  []string
-	Themes         []cms.ThemeMeta
-	OAuthProviders []oauth.ProviderView
-	Security       *SecurityCenterViewData
-	Backups        *BackupAdminViewData
-	TwoFactor      *TwoFactorChallengeViewData
+	Posts             []domain.Post
+	EditPost          *domain.Post
+	EditCoverImageURL string
+	Revisions         []domain.PostRevision
+	Constructs        []domain.Construct
+	EditConstruct     *domain.Construct
+	MediaList         []domain.Media
+	Settings          map[string]string
+	AllowedThemes     []string
+	Themes            []cms.ThemeMeta
+	OAuthProviders    []oauth.ProviderView
+	Security          *SecurityCenterViewData
+	Backups           *BackupAdminViewData
+	TwoFactor         *TwoFactorChallengeViewData
 
 	// Module Control & Presets UI
 	ActivePreset        string

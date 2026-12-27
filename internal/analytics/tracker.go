@@ -17,11 +17,11 @@ import (
 )
 
 const (
-	channelCapacity  = 512
-	batchFlushSize   = 32
-	saltSettingKey   = "analytics_salt"
-	saltDateKey      = "analytics_salt_date"
-	activeReaderTTL  = 5 * time.Minute
+	channelCapacity = 512
+	batchFlushSize  = 32
+	saltSettingKey  = "analytics_salt"
+	saltDateKey     = "analytics_salt_date"
+	activeReaderTTL = 5 * time.Minute
 )
 
 // Tracker implements cookie-less, privacy-first web analytics with buffered batch SQLite writes.

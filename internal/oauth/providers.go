@@ -22,7 +22,7 @@ const (
 const (
 	githubAuthURL = "https://github.com/login/oauth/authorize"
 	// #nosec G101 -- public GitHub OAuth token endpoint URL, not a credential
-	githubTokenURL = "https://github.com/login/oauth/access_token"
+	githubTokenURL  = "https://github.com/login/oauth/access_token"
 	githubUserURL   = "https://api.github.com/user"
 	githubEmailsURL = "https://api.github.com/user/emails"
 

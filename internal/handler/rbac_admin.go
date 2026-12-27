@@ -21,15 +21,15 @@ type RolesViewData struct {
 	OGType          string
 	CanonicalURL    string
 	ActiveNav       string
-	AdminNav       string
-	IsSetupPage    bool
-	CSRFToken      string
-	Username       string
-	Error          string
-	Success        string
-	Roles          []domain.Role
-	Permissions    []domain.PermissionInfo
-	UsersWithRoles []domain.UserRoleSummary
+	AdminNav        string
+	IsSetupPage     bool
+	CSRFToken       string
+	Username        string
+	Error           string
+	Success         string
+	Roles           []domain.Role
+	Permissions     []domain.PermissionInfo
+	UsersWithRoles  []domain.UserRoleSummary
 }
 
 // RBACAdminHandler serves /_sysadmin/roles for managing RBAC roles, permissions, and assignments.

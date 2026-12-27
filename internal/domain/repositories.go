@@ -70,7 +70,10 @@ type MediaRepository interface {
 	Create(ctx context.Context, media *Media) error
 	GetByID(ctx context.Context, id string) (*Media, error)
 	List(ctx context.Context) ([]Media, error)
+	ListByUploader(ctx context.Context, userID int64) ([]Media, error)
 	Delete(ctx context.Context, id string) error
+	IsMediaReferenced(ctx context.Context, mediaID string) (bool, error)
+	IsMediaPubliclyAccessible(ctx context.Context, mediaID string) (bool, error)
 }
 
 // AnalyticsRepository persists and aggregates privacy-first page view events.

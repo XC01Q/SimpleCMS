@@ -32,6 +32,26 @@ func IsValidBackgroundScene(id string) bool {
 	return false
 }
 
+func allowedScenes(csv string) []string {
+	var scenes []string
+	seen := map[string]bool{}
+	for _, s := range strings.Split(csv, ",") {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if IsValidBackgroundScene(s) && !seen[s] {
+			scenes = append(scenes, s)
+			seen[s] = true
+		}
+	}
+	if len(scenes) == 0 {
+		return BuiltinBackgroundScenes
+	}
+	return scenes
+}
+
+func sceneAllowed(csv, scene string) bool {
+	return IsValidBackgroundScene(scene) && strings.Contains(","+csv+",", ","+scene+",")
+}
+
 // NormalizeBackgroundMode normalizes requested background engine mode values cleanly.
 func NormalizeBackgroundMode(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
@@ -252,23 +272,30 @@ func (h *BackgroundHandler) HandleSaveUserPref(w http.ResponseWriter, r *http.Re
 
 	normMode := ""
 	if strings.TrimSpace(mode) != "" {
-		normMode = NormalizeBackgroundMode(mode)
+		raw := strings.ToLower(strings.TrimSpace(mode))
+		normMode = NormalizeBackgroundMode(raw)
+		if raw != normMode && raw != "generative" {
+			http.Error(w, "Invalid mode", http.StatusUnprocessableEntity)
+			return
+		}
 	}
 	normScene := strings.ToLower(strings.TrimSpace(scene))
-	if normScene != "" && !IsValidBackgroundScene(normScene) {
+	all, err := h.settings.GetAll(r.Context())
+	if err != nil {
+		http.Error(w, "Settings unavailable", http.StatusInternalServerError)
+		return
+	}
+	if normScene != "" && !sceneAllowed(strings.Join(allowedScenes(all["background_allowed_scenes"]), ","), normScene) {
 		http.Error(w, "Invalid scene", http.StatusUnprocessableEntity)
 		return
 	}
-	normPreset := strings.TrimSpace(preset)
-	if len(normPreset) > 32 {
-		normPreset = normPreset[:32]
+	normPreset, perr := domain.ValidateOptionalText("preset", preset, 32)
+	normSeed, serr := domain.ValidateOptionalText("seed", seed, 64)
+	if perr != nil || serr != nil {
+		http.Error(w, "Invalid background options", http.StatusUnprocessableEntity)
+		return
 	}
-	normSeed := strings.TrimSpace(seed)
-	if len(normSeed) > 64 {
-		normSeed = normSeed[:64]
-	}
-
-	err := h.repo.Upsert(r.Context(), &domain.UserBackgroundPref{
+	err = h.repo.Upsert(r.Context(), &domain.UserBackgroundPref{
 		UserID: user.ID,
 		Mode:   normMode,
 		Scene:  normScene,
@@ -300,7 +327,7 @@ func (h *BackgroundHandler) HandleSaveUserPref(w http.ResponseWriter, r *http.Re
 
 func (h *BackgroundHandler) renderMeBackgroundSlot(data any) template.HTML {
 	av, ok := data.(AccountViewData)
-	if !ok || av.AccountUser == nil || h.repo == nil {
+	if !ok || av.AccountUser == nil || h.repo == nil || !av.ModBackground {
 		return ""
 	}
 	curMode, curScene := "", ""
@@ -328,7 +355,7 @@ func (h *BackgroundHandler) renderMeBackgroundSlot(data any) template.HTML {
 
 	fmt.Fprintf(&b, `<div class="field"><label for="me_bg_scene">%s</label><select id="me_bg_scene" name="scene">`, html.EscapeString(i18n.T(av.Lang, "bg.label.scene")))
 	fmt.Fprintf(&b, `<option value="">—</option>`)
-	for _, sID := range BuiltinBackgroundScenes {
+	for _, sID := range allowedScenes(av.AllowedBgScenes) {
 		sel := ""
 		if curScene == sID {
 			sel = " selected"
@@ -337,7 +364,7 @@ func (h *BackgroundHandler) renderMeBackgroundSlot(data any) template.HTML {
 	}
 	b.WriteString(`</select></div>`)
 
-	fmt.Fprintf(&b, `<div class="field full" style="display:flex; justify-content:flex-end;"><button type="submit" class="btn btn-secondary mono">%s</button></div>`, html.EscapeString(i18n.T(av.Lang, "admin.save_settings")))
+	fmt.Fprintf(&b, `<div class="field full" style="display:flex; justify-content:flex-end;"><button type="submit" class="btn btn-secondary mono">%s</button></div>`, html.EscapeString(i18n.T(av.Lang, "acct.me.save_profile_btn")))
 	b.WriteString(`</form></div></section>`)
 	// #nosec G203 -- HTML escaped inside slot builder
 	return template.HTML(b.String())

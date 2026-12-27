@@ -2,17 +2,17 @@
 
 # `background` — WebGL2 Mathematical Background Engine
 
-Serves the lazy-loaded WebGL2 mathematical background engine (`web/static/js/background.js` loader + `web/static/js/bg/core.js` + 14 scenes), Canvas 2D fallback, CSS static backdrop, HUD configurator, PNG export, application event FX (`effects.js`), and authenticated `/me/background` preference storage (`v2.0.0`).
+Serves the lazy-loaded WebGL2 mathematical background engine (`web/static/js/background.js` loader + `web/static/js/bg/core.js` + 14 scenes), Canvas 2D fallback, CSS static backdrop, Admin preview configurator, PNG export, application event FX (`effects.js`), and authenticated `/me/background` preference storage (`v2.0.0`).
 
 ## 1. What It Does
 
 - Serves `web/static/js/background.js` (`<= 4 KB`) plus modular WebGL2 assets under `web/static/js/bg/` (`core.js <= 10 KB`, `scenes/*.js <= 6 KB`, `scenes.json`, `input.js`, `math.js`, `post.js`, `panel.js`) only when `scene` or `rotate` mode is active.
 - Renders 14 procedural scenes (`calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field`, `torus-knot`, `superformula`, `lissajous-ribbons`, `domain-coloring`, `mandelbrot-julia`, `wave-interference`, `rose-spirograph`, `de-jong`, `aizawa`, `pcb-growth`) synced to all 5 theme palettes with `webgl2 -> canvas2d -> static -> off` fallback and optional EventBus cues (`effects.js`).
-- Provides a HUD `[BG]` popover (`panel.js`), URL hash sharing (`#bg=<scene>:<seed>[:<preset>]`), `1080p`/`1440p`/`4K` PNG export, and persistent user preferences at `POST /me/background` when `accounts` is enabled.
+- Only administrators can set the site theme, animations, background and permitted scenes. Signed-in users can choose a personal theme and an allowed background in `/me`. Select the site default to reset either preference.
 
 ## 2. Who It Is For
 
-- Site owners and visitors customizing ambient visuals in `[BG]` or `/_sysadmin/settings`, and developers writing custom WebGL2/Canvas 2D scenes.
+- Admin preview (`#bg-toggle`) · `/me/background`
 
 ## 3. Enabling and Disabling
 
@@ -29,7 +29,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 | :--- | :--- | :--- | :--- |
 | `default_background` | `scene`, `rotate`, `static`, `off` | `static` (`scene` in `full`) | Background engine mode |
 | `background_default_scene` | `calabi-yau`, `clifford-attractor`, `lorenz`, `flow-field` | `calabi-yau` | Initial mathematical scene |
-| `background_allowed_scenes` | comma-separated scene IDs or `*` | `calabi-yau,clifford-attractor,lorenz,flow-field` | Scenes permitted in HUD & rotation |
+| `background_allowed_scenes` | comma-separated scene IDs or `*` | `calabi-yau,clifford-attractor,lorenz,flow-field` | Scenes permitted in Admin preview & rotation |
 | `background_rotate_interval_sec` | `10`–`3600` | `120` | Scene rotation interval in seconds (`rotate` mode) |
 | `background_event_effects` | `on`, `off` | `on` | App EventBus & form-error visual cues |
 
@@ -37,7 +37,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 
 | Variable | Default | Required | Description |
 | :--- | :--- | :--- | :--- |
-| — | — | — | Controlled via database settings, CLI `bg`, HUD, and `/me/background` |
+| — | — | — | Only administrators can set the site theme, animations, background and permitted scenes. |
 
 ## 6. Permissions
 
@@ -56,14 +56,14 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 
 ## 8. Privacy and IP
 
-- Zero tracking cookies on public traffic; visitor preferences stay in browser `localStorage` unless a logged-in user saves `/me/background`.
+- Guests see site defaults. Browser storage, URL fragments and terminal commands cannot override them.
 - Zero external CDNs, remote shaders, or outbound calls; `background` satisfies strict `script-src 'self'` CSP with no `eval` or inline scripts.
-- Accelerometer/orientation input stays disabled unless explicitly enabled by user gesture in HUD.
+- Accelerometer/orientation input stays disabled unless explicitly enabled by user gesture in Admin preview.
 
 ## 9. Common Scenarios
 
 1. Inspect `Network` in DevTools under `blog` (`static` mode): confirm `bg/core.js` is not downloaded until switching to `scene`.
-2. Switch scene, preset, seed, bloom, or blend mode in HUD (`#bg-toggle`) or share links with `#bg=lorenz:node42:classical`.
+2. Export a PNG in the admin preview and verify that another account still sees the original background.
 
 ## 10. Troubleshooting
 
@@ -72,7 +72,7 @@ curl -s http://127.0.0.1:8080/static/js/bg/scenes.json
 
 ## 11. Data Lifecycle on Disable or Removal
 
-Disabling `background` causes `/static/js/background.js`, `/static/js/bg/*`, and `/me/background` to return plain `404 Not Found` while preserving `user_bg_prefs` rows and `settings` entries safely.
+Disabling `background` causes `/static/js/background.js`, `/static/js/bg/*`, and `/me/background` to return plain `404 Not Found` while preserving `user_background_prefs` rows and `settings` entries safely.
 
 ## 12. Related Modules
 

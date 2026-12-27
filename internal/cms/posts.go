@@ -75,15 +75,94 @@ func (s *PostService) Update(ctx context.Context, post *domain.Post) error {
 }
 
 func (s *PostService) preparePost(post *domain.Post) error {
-	post.Title = strings.TrimSpace(post.Title)
-	if post.Title == "" {
-		return fmt.Errorf("%w: post title is required", domain.ErrValidation)
+	title, err := domain.ValidateRequiredText("title", post.Title, domain.MaxPostTitleLen)
+	if err != nil {
+		return err
 	}
-	if strings.TrimSpace(post.Slug) == "" {
+	post.Title = title
+
+	rawSlug, err := domain.ValidateOptionalText("slug", post.Slug, domain.MaxPostSlugLen)
+	if err != nil {
+		return err
+	}
+	if rawSlug == "" {
 		post.Slug = Slugify(post.Title)
 	} else {
-		post.Slug = Slugify(post.Slug)
+		post.Slug = Slugify(rawSlug)
 	}
+	slug, err := domain.ValidateRequiredText("slug", post.Slug, domain.MaxPostSlugLen)
+	if err != nil {
+		return err
+	}
+	post.Slug = slug
+
+	summary, err := domain.ValidateOptionalText("summary", post.Summary, domain.MaxPostSummaryLen)
+	if err != nil {
+		return err
+	}
+	post.Summary = summary
+
+	excerpt, err := domain.ValidateOptionalText("excerpt", post.Excerpt, domain.MaxPostExcerptLen)
+	if err != nil {
+		return err
+	}
+	post.Excerpt = excerpt
+
+	bodyMD, err := domain.ValidateOptionalText("body_md", post.BodyMD, domain.MaxPostBodyLen)
+	if err != nil {
+		return err
+	}
+	post.BodyMD = bodyMD
+
+	if len(post.Tags) > 0 {
+		cleanTags := make([]string, 0, len(post.Tags))
+		for _, rawTag := range post.Tags {
+			tag, tErr := domain.ValidateOptionalText("tag", rawTag, domain.MaxPostTagLen)
+			if tErr != nil {
+				return tErr
+			}
+			if tag == "" {
+				continue
+			}
+			cleanTags = append(cleanTags, tag)
+		}
+		if len(cleanTags) > domain.MaxPostTagsCount {
+			return &domain.FieldValidationError{
+				Field:  "tags",
+				Code:   "too_many",
+				Max:    domain.MaxPostTagsCount,
+				Actual: len(cleanTags),
+			}
+		}
+		post.Tags = cleanTags
+	}
+
+	seoTitle, err := domain.ValidateOptionalText("seo_title", post.SEOTitle, domain.MaxSEOTitleLen)
+	if err != nil {
+		return err
+	}
+	post.SEOTitle = seoTitle
+
+	seoDesc, err := domain.ValidateOptionalText("seo_description", post.SEODescription, domain.MaxSEODescriptionLen)
+	if err != nil {
+		return err
+	}
+	post.SEODescription = seoDesc
+
+	canonicalURL, err := domain.ValidateOptionalText("canonical_url", post.CanonicalURL, domain.MaxCanonicalURLLen)
+	if err != nil {
+		return err
+	}
+	post.CanonicalURL = canonicalURL
+
+	translationGroup, err := domain.ValidateOptionalText("translation_group", post.TranslationGroup, domain.MaxTranslationGroupLen)
+	if err != nil {
+		return err
+	}
+	post.TranslationGroup = translationGroup
+
+	post.CoverImageID = strings.TrimSpace(post.CoverImageID)
+
 	if post.Status == "" {
 		post.Status = domain.PostStatusDraft
 	}

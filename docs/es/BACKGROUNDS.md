@@ -10,11 +10,11 @@ El diseño HTML carga únicamente `web/static/js/background.js` (`<= 4 KB`) cuan
 
 | Componente | Ruta | Presupuesto | Función |
 | :--- | :--- | :--- | :--- |
-| Cargador | `web/static/js/background.js` | `<= 4 KB` | Resuelve `localStorage`, `#bg=`, ajustes y protecciones; carga `core.js` solo en `scene`/`rotate` |
+| Cargador | `web/static/js/background.js` | `<= 4 KB` | Los visitantes ven los valores del sitio. El almacenamiento local, los fragmentos de URL y los comandos de terminal no los cambian. |
 | Núcleo WebGL2 | `web/static/js/bg/core.js` | `<= 10 KB` | Contexto WebGL2, seguimiento de recursos GPU, transición de paletas, `dispose()` sin fugas |
 | Postproceso y exportación | `web/static/js/bg/post.js` | Incluido en `bg/` | Bloom FBO opcional a media resolución y exportación PNG `1080p`/`1440p`/`4K` |
 | Entrada y matemáticas | `web/static/js/bg/input.js`, `math.js` | Incluido en `bg/` | Puntero/táctil, desplazamiento, pulsos de teclado, acelerómetro opcional, PRNG |
-| Panel HUD | `web/static/js/bg/panel.js` | `<= 8 KB` | Popover `[BG]` cargado bajo demanda y copia de enlaces |
+| Vista previa de administración | `web/static/js/bg/panel.js` | `<= 8 KB` | Solo los administradores configuran el tema, las animaciones, el fondo y las escenas permitidas del sitio. |
 | Manifiesto y escenas | `web/static/js/bg/scenes.json`, `scenes/*.js` | `<= 6 KB` c/u | Registro de escenas y shaders WebGL2 + Canvas 2D |
 
 Todos los scripts cumplen la CSP estricta `script-src 'self'` sin `eval`, sin scripts inline y sin texto dibujado dentro de `<canvas>`.
@@ -57,18 +57,13 @@ Cada escena en `web/static/js/bg/scenes/` ofrece 3 preajustes en `scenes.json`:
 | `aizawa` | Atractor extraño 3D de Aizawa integrado por RK2 en estela toroidal | `torus-plume`, `polar-vortex`, `halo-drift` |
 | `pcb-growth` | Pistas PCB procedurales a 0°/45°/90°, nodos y paquetes de datos | `bus-matrix`, `signal-pulse`, `trace-minimal` |
 
-## 4. Controles HUD, entrada en vivo y enlaces compartibles
+## 4. Apariencia
 
-- **Popover HUD (`#bg-toggle`):** modo (`scene`, `rotate`, `static`, `off`), escena, preajuste, semilla aleatoria, estilo (`surface+wireframe`, `surface`, `wireframe`, `points`), fusión (`normal`, `screen`, `add`, `overlay`, `difference`), bloom, acelerómetro y exportación PNG (`1080p`, `1440p`, `4K`).
-- **Enlaces compartibles:** añada `#bg=<scene>:<seed>[:<preset>]` a la URL:
-
-```text
-#bg=lorenz:node42:classical
-```
-
+- Solo los administradores configuran el tema, las animaciones, el fondo y las escenas permitidas del sitio.
+- En `/me` se puede elegir un tema personal y una escena permitida o volver a los valores del sitio.
+- Los visitantes ven los valores del sitio. El almacenamiento local, los fragmentos de URL y los comandos de terminal no los cambian.
 - **Entrada interactiva:** reacciona al puntero, scroll, clics e impulsos de teclado fuera de `<input>`/`<textarea>`/`[contenteditable]`.
-- **Efectos de eventos (`effects.js` y `GET /api/sse/bg-events`):** aplican señales breves para módulos activos (`comments`, `reactions`, `notifications` solo al destinatario autenticado, `moderation` y micro-vibración en errores de formulario). Atenuados en administración, desactivados con `prefers-reduced-motion: reduce` y configurables en el HUD o con `background_event_effects`.
-- **CLI y perfil:** ejecute `bg status`, `bg scene <id>`, `bg mode <mode>`, `bg preset <id>` o `bg seed <seed>`, y guarde en `POST /me/background` cuando `accounts` esté activo.
+- Vista previa de administración (`#bg-toggle`) · PNG (`1080p`, `1440p`, `4K`) · `background_event_effects` · `prefers-reduced-motion`
 
 ## 5. Cómo añadir una escena personalizada
 

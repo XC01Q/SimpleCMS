@@ -10,11 +10,11 @@ The HTML layout loads only `web/static/js/background.js` (`<= 4 KB`) on pages wh
 
 | Component | Path | Budget | Role |
 | :--- | :--- | :--- | :--- |
-| Loader | `web/static/js/background.js` | `<= 4 KB` | Resolves `localStorage`, `#bg=` hash, server defaults, and guardrails; loads `core.js` only in `scene`/`rotate` |
+| Loader | `web/static/js/background.js` | `<= 4 KB` | Guests see site defaults. Browser storage, URL fragments and terminal commands cannot override them. |
 | WebGL2 Core | `web/static/js/bg/core.js` | `<= 10 KB` | WebGL2 context, shader/VAO/VBO resource tracker, theme palette crossfade, context loss recovery, zero-leak `dispose()` |
 | Post & Export | `web/static/js/bg/post.js` | Included in `bg/` | Optional half-resolution FBO bloom and `1080p`/`1440p`/`4K` PNG export |
 | Input & Math | `web/static/js/bg/input.js`, `math.js` | Included in `bg/` | Pointer/touch, scroll velocity, keystroke impulse, optional accelerometer, deterministic PRNG |
-| HUD Panel | `web/static/js/bg/panel.js` | `<= 8 KB` | Lazy-loaded `[BG]` popover controls and share-link copy |
+| Admin preview | `web/static/js/bg/panel.js` | `<= 8 KB` | Only administrators can set the site theme, animations, background and permitted scenes. |
 | Manifest & Scenes | `web/static/js/bg/scenes.json`, `scenes/*.js` | `<= 6 KB` each | Scene registry and procedural WebGL2 + Canvas 2D shaders |
 
 All scripts conform strictly to CSP `script-src 'self'` with zero `eval`, zero inline `<script>` tags, and zero text rendered onto `<canvas>`.
@@ -57,18 +57,13 @@ Each built-in scene lives in `web/static/js/bg/scenes/` and ships 3 selectable p
 | `aizawa` | 3D Aizawa strange attractor integrated via RK2 into a toroidal plume | `torus-plume`, `polar-vortex`, `halo-drift` |
 | `pcb-growth` | Procedural orthogonal/45-degree PCB traces, pads, and data packets | `bus-matrix`, `signal-pulse`, `trace-minimal` |
 
-## 4. HUD Controls, Live Input & Sharing
+## 4. Appearance settings
 
-- **HUD Popover (`#bg-toggle`):** switches mode (`scene`, `rotate`, `static`, `off`), scene, preset, seed randomization, render style (`surface+wireframe`, `surface`, `wireframe`, `points`), blend mode (`normal`, `screen`, `add`, `overlay`, `difference`), bloom toggle, accelerometer opt-in, and PNG export (`1080p`, `1440p`, `4K`).
-- **Shareable URLs:** append a fragment hash `#bg=<scene>:<seed>[:<preset>]` to override the initial scene deterministically:
-
-```text
-#bg=lorenz:node42:classical
-```
-
+- Only administrators can set the site theme, animations, background and permitted scenes.
+- Signed-in users can choose a personal theme and an allowed background in `/me`. Select the site default to reset either preference.
+- Guests see site defaults. Browser storage, URL fragments and terminal commands cannot override them.
 - **Live Input Hub:** responds to pointer coordinates, scroll speed, click ripples, and typing bursts outside `<input>`/`<textarea>`/`[contenteditable]` editors.
-- **Application Event Effects (`effects.js` & `GET /api/sse/bg-events`):** optionally bridges enabled modules (`comments` flash, `reactions` color burst, `notifications` corner pulse targeted strictly to the authenticated recipient, `moderation` publish shimmer, and form validation micro-shake). Automatically attenuates on admin routes, skips disabled modules cleanly without errors, disables under `prefers-reduced-motion: reduce`, and toggles via HUD or `background_event_effects`.
-- **CLI & Profile Persistence:** run `bg status`, `bg scene <id>`, `bg mode <mode>`, `bg preset <id>`, or `bg seed <seed>` in the terminal HUD, or save preferences server-side via `POST /me/background` when `accounts` is enabled.
+- Admin preview (`#bg-toggle`) · PNG (`1080p`, `1440p`, `4K`) · `background_event_effects` · `prefers-reduced-motion`
 
 ## 5. How to Add a Custom Scene
 

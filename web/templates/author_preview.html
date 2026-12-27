@@ -18,6 +18,11 @@
         {{range .PreviewTags}}<span class="tag-chip">#{{.}}</span>{{end}}
       </div>
       {{end}}
+      {{if .PreviewCoverURL}}
+      <figure class="datalog-cover" style="margin:0.9rem 0;">
+        <img src="{{.PreviewCoverURL}}" alt="{{.PreviewTitle}}" loading="eager" decoding="async" style="max-width:100%; height:auto; display:block; border:1px solid var(--border);">
+      </figure>
+      {{end}}
       <hr style="border:none; border-top:1px solid var(--border); margin:0.9rem 0;">
       <div class="markdown-content">{{.PreviewBodyHTML}}</div>
       {{if or .PreviewRepoURL .PreviewLiveURL}}

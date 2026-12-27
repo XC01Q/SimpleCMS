@@ -17,13 +17,13 @@ import (
 )
 
 const (
-	settingCFMode         = "cf_mode"
-	settingCFOriginLock   = "cf_origin_lock"
-	settingCFTokenEnc     = "cf_api_token_enc"    // #nosec G101 -- setting key name
-	settingCFTokenMask    = "cf_api_token_mask"   // #nosec G101 -- setting key name
-	settingCFTokenStatus  = "cf_api_token_status" // #nosec G101 -- setting key name
-	settingCFZoneID       = "cf_zone_id"
-	settingCFAccountID    = "cf_account_id"
+	settingCFMode        = "cf_mode"
+	settingCFOriginLock  = "cf_origin_lock"
+	settingCFTokenEnc    = "cf_api_token_enc"    // #nosec G101 -- setting key name
+	settingCFTokenMask   = "cf_api_token_mask"   // #nosec G101 -- setting key name
+	settingCFTokenStatus = "cf_api_token_status" // #nosec G101 -- setting key name
+	settingCFZoneID      = "cf_zone_id"
+	settingCFAccountID   = "cf_account_id"
 )
 
 // CloudflareViewData holds the complete state rendered on /_sysadmin/cloudflare.
@@ -36,16 +36,16 @@ type CloudflareViewData struct {
 	OriginProtected bool
 	OriginWarning   string
 	VisibleIP       string
-	CFRay          string
-	CFIPCountry    string
-	RangesUpdated  string
-	RangesCount    int
-	VaultEnabled   bool
-	TokenConnected bool
-	TokenMask      string
-	TokenStatus    string
-	TurnstileCfg   turnstile.PublicConfig
-	HasStoredTSSec bool
+	CFRay           string
+	CFIPCountry     string
+	RangesUpdated   string
+	RangesCount     int
+	VaultEnabled    bool
+	TokenConnected  bool
+	TokenMask       string
+	TokenStatus     string
+	TurnstileCfg    turnstile.PublicConfig
+	HasStoredTSSec  bool
 
 	// Block 2 & 3: Plan / Apply & Capabilities
 	SiteDomain   string
@@ -223,17 +223,17 @@ func (h *CloudflareHandler) buildViewData(r *http.Request) CloudflareViewData {
 		OriginProtected: originProtected,
 		OriginWarning:   originWarning,
 		VisibleIP:       h.cfMgr.ClientIP(r),
-		CFRay:          strings.TrimSpace(r.Header.Get("CF-Ray")),
-		CFIPCountry:    strings.TrimSpace(r.Header.Get("CF-IPCountry")),
-		RangesUpdated:  snap.LastUpdated.UTC().Format("2006-01-02 15:04 UTC"),
-		RangesCount:    snap.RangeCount,
-		VaultEnabled:   h.vault != nil && h.vault.Enabled(),
-		TokenConnected: all[settingCFTokenEnc] != "",
-		TokenMask:      all[settingCFTokenMask],
-		TokenStatus:    fallbackStr(all[settingCFTokenStatus], "not_connected"),
-		TurnstileCfg:   tsCfg,
-		HasStoredTSSec: all[turnstile.SettingSecretEnc] != "",
-		SiteDomain:     domainVal,
+		CFRay:           strings.TrimSpace(r.Header.Get("CF-Ray")),
+		CFIPCountry:     strings.TrimSpace(r.Header.Get("CF-IPCountry")),
+		RangesUpdated:   snap.LastUpdated.UTC().Format("2006-01-02 15:04 UTC"),
+		RangesCount:     snap.RangeCount,
+		VaultEnabled:    h.vault != nil && h.vault.Enabled(),
+		TokenConnected:  all[settingCFTokenEnc] != "",
+		TokenMask:       all[settingCFTokenMask],
+		TokenStatus:     fallbackStr(all[settingCFTokenStatus], "not_connected"),
+		TurnstileCfg:    tsCfg,
+		HasStoredTSSec:  all[turnstile.SettingSecretEnc] != "",
+		SiteDomain:      domainVal,
 		PlanReq: cfapi.PlanRequest{
 			Domain:              domainVal,
 			Mode:                "tunnel",
@@ -415,11 +415,11 @@ func (h *CloudflareHandler) HandleTokenVerify(w http.ResponseWriter, r *http.Req
 // HandleTokenDisconnect erases the encrypted API token and token-derived secrets locally.
 func (h *CloudflareHandler) HandleTokenDisconnect(w http.ResponseWriter, r *http.Request) {
 	_ = h.settings.SetMany(r.Context(), map[string]string{
-		settingCFTokenEnc:        "",
-		settingCFTokenMask:       "",
-		settingCFTokenStatus:     "not_connected",
-		settingCFZoneID:          "",
-		settingCFAccountID:       "",
+		settingCFTokenEnc:          "",
+		settingCFTokenMask:         "",
+		settingCFTokenStatus:       "not_connected",
+		settingCFZoneID:            "",
+		settingCFAccountID:         "",
 		turnstile.SettingSecretEnc: "",
 		turnstile.SettingMode:      turnstile.ModeOff,
 	})

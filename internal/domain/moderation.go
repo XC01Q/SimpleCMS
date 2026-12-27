@@ -130,21 +130,21 @@ type ModerationReportFilter struct {
 
 // ModerationAction records a reversible moderation enforcement action and snapshot state.
 type ModerationAction struct {
-	ID              int64
-	ReportID        *int64
-	TargetType      string
-	TargetID        int64
-	ActionType      string // hide | delete | warn | mute | ban
-	ActorID         int64
-	ActorName       string
-	Reason          string
-	PreviousState   string // JSON snapshot for revert
-	ExpiresAt       *time.Time
-	RevertedAt      *time.Time
-	RevertedBy      int64
-	RevertedByName  string
-	RevertReason    string
-	CreatedAt       time.Time
+	ID             int64
+	ReportID       *int64
+	TargetType     string
+	TargetID       int64
+	ActionType     string // hide | delete | warn | mute | ban
+	ActorID        int64
+	ActorName      string
+	Reason         string
+	PreviousState  string // JSON snapshot for revert
+	ExpiresAt      *time.Time
+	RevertedAt     *time.Time
+	RevertedBy     int64
+	RevertedByName string
+	RevertReason   string
+	CreatedAt      time.Time
 }
 
 // DiffLine represents a single line inside a unified before/after diff view.

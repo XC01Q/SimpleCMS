@@ -35,6 +35,11 @@
     {{range .ActivePost.Tags}}<span class="tag-chip">#{{.}}</span>{{end}}
   </div>
   {{end}}
+  {{if .CoverImageURL}}
+  <figure class="datalog-cover">
+    <img src="{{.CoverImageURL}}" alt="{{.ActivePost.Title}}" loading="eager" decoding="async">
+  </figure>
+  {{end}}
   <hr style="border:none; border-top:1px solid var(--border); margin:0.9rem 0;">
   <div class="markdown-content">
     {{safeHTML .ActivePost.BodyHTML}}
@@ -69,7 +74,7 @@
   </details>
   {{end}}
   {{if not .IsPreview}}
-  {{slot "datalog.after_article" .}}
+  {{slot "datalog.after_article" .SlotData}}
   {{end}}
 </div>
 {{else}}

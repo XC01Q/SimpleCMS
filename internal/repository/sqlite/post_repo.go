@@ -56,17 +56,21 @@ func (r *PostRepo) hasColumn(ctx context.Context, col string) bool {
 	return cols[col]
 }
 
-func (r *PostRepo) selectColsSQL(ctx context.Context) (cols string, hasAuthor, hasMod bool) {
+func (r *PostRepo) selectColsSQL(ctx context.Context) (cols string, hasCover, hasAuthor, hasMod bool) {
+	hasCover = r.hasColumn(ctx, "cover_image_id")
 	hasAuthor = r.hasColumn(ctx, "author_id")
 	hasMod = r.hasColumn(ctx, "moderation_status") && r.hasColumn(ctx, "moderator_verified")
 	cols = `id, slug, title, summary, body_md, body_html, status, tags, reading_time_min, revision_sha, published_at, created_at, updated_at, seo_title, seo_description, canonical_url, og_image_id, noindex, lang, translation_group, excerpt`
+	if hasCover {
+		cols += `, COALESCE(cover_image_id, '')`
+	}
 	if hasAuthor {
 		cols += `, COALESCE(author_id, 0)`
 	}
 	if hasMod {
 		cols += `, COALESCE(moderation_status, ''), COALESCE(moderator_verified, 0)`
 	}
-	return cols, hasAuthor, hasMod
+	return cols, hasCover, hasAuthor, hasMod
 }
 
 func (r *PostRepo) Create(ctx context.Context, post *domain.Post) error {
@@ -84,6 +88,7 @@ func (r *PostRepo) Create(ctx context.Context, post *domain.Post) error {
 	if post.NoIndex {
 		noindex = 1
 	}
+	hasCover := r.hasColumn(ctx, "cover_image_id")
 	hasAuthor := r.hasColumn(ctx, "author_id")
 	hasMod := r.hasColumn(ctx, "moderation_status") && r.hasColumn(ctx, "moderator_verified")
 
@@ -91,6 +96,15 @@ func (r *PostRepo) Create(ctx context.Context, post *domain.Post) error {
 	var placeholders = `?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`
 	args := []any{
 		post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags), post.ReadingTimeMin, post.RevisionSHA, r.db.FormatNullTime(post.PublishedAt), r.db.FormatTime(now), r.db.FormatTime(now), post.SEOTitle, post.SEODescription, post.CanonicalURL, post.OGImageID, noindex, post.Lang, post.TranslationGroup, post.Excerpt,
+	}
+	if hasCover {
+		colNames += `, cover_image_id`
+		placeholders += `, ?`
+		if c := strings.TrimSpace(post.CoverImageID); c != "" {
+			args = append(args, c)
+		} else {
+			args = append(args, nil)
+		}
 	}
 	if hasAuthor {
 		colNames += `, author_id`
@@ -130,12 +144,21 @@ func (r *PostRepo) Update(ctx context.Context, post *domain.Post) error {
 	if post.NoIndex {
 		noindex = 1
 	}
+	hasCover := r.hasColumn(ctx, "cover_image_id")
 	hasAuthor := r.hasColumn(ctx, "author_id")
 	hasMod := r.hasColumn(ctx, "moderation_status") && r.hasColumn(ctx, "moderator_verified")
 
 	setClause := `slug = ?, title = ?, summary = ?, body_md = ?, body_html = ?, status = ?, tags = ?, reading_time_min = ?, revision_sha = ?, published_at = ?, updated_at = ?, seo_title = ?, seo_description = ?, canonical_url = ?, og_image_id = ?, noindex = ?, lang = ?, translation_group = ?, excerpt = ?`
 	args := []any{
 		post.Slug, post.Title, post.Summary, post.BodyMD, post.BodyHTML, string(post.Status), joinTags(post.Tags), post.ReadingTimeMin, post.RevisionSHA, r.db.FormatNullTime(post.PublishedAt), r.db.FormatTime(now), post.SEOTitle, post.SEODescription, post.CanonicalURL, post.OGImageID, noindex, post.Lang, post.TranslationGroup, post.Excerpt,
+	}
+	if hasCover {
+		setClause += `, cover_image_id = ?`
+		if c := strings.TrimSpace(post.CoverImageID); c != "" {
+			args = append(args, c)
+		} else {
+			args = append(args, nil)
+		}
 	}
 	if hasAuthor && post.AuthorID > 0 {
 		setClause += `, author_id = ?`
@@ -181,20 +204,20 @@ func (r *PostRepo) Delete(ctx context.Context, id int64) error {
 }
 
 func (r *PostRepo) GetByID(ctx context.Context, id int64) (*domain.Post, error) {
-	cols, hasAuthor, hasMod := r.selectColsSQL(ctx)
-	return r.scanPostCols(r.db.QueryRowContext(ctx, "SELECT "+cols+" FROM posts WHERE id = ?", id), hasAuthor, hasMod)
+	cols, hasCover, hasAuthor, hasMod := r.selectColsSQL(ctx)
+	return r.scanPostCols(r.db.QueryRowContext(ctx, "SELECT "+cols+" FROM posts WHERE id = ?", id), hasCover, hasAuthor, hasMod)
 }
 
 func (r *PostRepo) GetBySlug(ctx context.Context, slug string) (*domain.Post, error) {
-	cols, hasAuthor, hasMod := r.selectColsSQL(ctx)
-	return r.scanPostCols(r.db.QueryRowContext(ctx, "SELECT "+cols+" FROM posts WHERE slug = ?", slug), hasAuthor, hasMod)
+	cols, hasCover, hasAuthor, hasMod := r.selectColsSQL(ctx)
+	return r.scanPostCols(r.db.QueryRowContext(ctx, "SELECT "+cols+" FROM posts WHERE slug = ?", slug), hasCover, hasAuthor, hasMod)
 }
 
 type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-func (r *PostRepo) scanPostCols(row rowScanner, hasAuthor, hasMod bool) (*domain.Post, error) {
+func (r *PostRepo) scanPostCols(row rowScanner, hasCover, hasAuthor, hasMod bool) (*domain.Post, error) {
 	var p domain.Post
 	var status, tagsRaw string
 	var pubRaw, createdRaw, updatedRaw any
@@ -204,6 +227,9 @@ func (r *PostRepo) scanPostCols(row rowScanner, hasAuthor, hasMod bool) (*domain
 		&p.ID, &p.Slug, &p.Title, &p.Summary, &p.BodyMD, &p.BodyHTML, &status, &tagsRaw,
 		&p.ReadingTimeMin, &p.RevisionSHA, &pubRaw, &createdRaw, &updatedRaw,
 		&p.SEOTitle, &p.SEODescription, &p.CanonicalURL, &p.OGImageID, &noindexInt, &p.Lang, &p.TranslationGroup, &p.Excerpt,
+	}
+	if hasCover {
+		dest = append(dest, &p.CoverImageID)
 	}
 	if hasAuthor {
 		dest = append(dest, &p.AuthorID)
@@ -237,7 +263,7 @@ func (r *PostRepo) scanPostCols(row rowScanner, hasAuthor, hasMod bool) (*domain
 }
 
 func (r *PostRepo) List(ctx context.Context, filter domain.PostFilter) ([]domain.Post, error) {
-	cols, hasAuthor, hasMod := r.selectColsSQL(ctx)
+	cols, hasCover, hasAuthor, hasMod := r.selectColsSQL(ctx)
 	// #nosec G202 -- cols selects static schema columns; all filter values use ? placeholders
 	query := "SELECT " + cols + " FROM posts WHERE 1=1"
 	var args []any
@@ -295,7 +321,7 @@ func (r *PostRepo) List(ctx context.Context, filter domain.PostFilter) ([]domain
 
 	var posts []domain.Post
 	for rows.Next() {
-		p, err := r.scanPostCols(rows, hasAuthor, hasMod)
+		p, err := r.scanPostCols(rows, hasCover, hasAuthor, hasMod)
 		if err != nil {
 			return nil, err
 		}
@@ -309,7 +335,7 @@ func (r *PostRepo) ListByTranslationGroup(ctx context.Context, group string) ([]
 	if g == "" {
 		return nil, nil
 	}
-	cols, hasAuthor, hasMod := r.selectColsSQL(ctx)
+	cols, hasCover, hasAuthor, hasMod := r.selectColsSQL(ctx)
 	// #nosec G202 -- cols selects static schema columns; group value is bound via ?
 	rows, err := r.db.QueryContext(ctx,
 		"SELECT "+cols+" FROM posts WHERE translation_group = ? AND status = 'published' ORDER BY id ASC", g)
@@ -320,7 +346,7 @@ func (r *PostRepo) ListByTranslationGroup(ctx context.Context, group string) ([]
 
 	var posts []domain.Post
 	for rows.Next() {
-		p, err := r.scanPostCols(rows, hasAuthor, hasMod)
+		p, err := r.scanPostCols(rows, hasCover, hasAuthor, hasMod)
 		if err != nil {
 			return nil, err
 		}

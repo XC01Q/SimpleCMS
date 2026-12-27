@@ -23,27 +23,27 @@
         <div class="subpanel-body form-grid">
           <div class="field">
             <label for="s_site_name">{{T .Lang "admin.settings.site_name"}}</label>
-            <input type="text" id="s_site_name" name="site_name" value="{{index .Settings "site_name"}}" required>
+            <input type="text" id="s_site_name" name="site_name" value="{{index .Settings "site_name"}}" maxlength="120" required>
           </div>
           <div class="field">
             <label for="s_site_domain">{{T .Lang "admin.settings.domain"}}</label>
-            <input type="text" id="s_site_domain" name="site_domain" value="{{index .Settings "site_domain"}}">
+            <input type="text" id="s_site_domain" name="site_domain" value="{{index .Settings "site_domain"}}" maxlength="255">
           </div>
           <div class="field full">
             <label for="s_site_subtitle">{{T .Lang "admin.settings.subtitle"}}</label>
-            <input type="text" id="s_site_subtitle" name="site_subtitle" value="{{index .Settings "site_subtitle"}}">
+            <input type="text" id="s_site_subtitle" name="site_subtitle" value="{{index .Settings "site_subtitle"}}" maxlength="240">
           </div>
           <div class="field">
             <label for="s_owner_name">{{T .Lang "admin.settings.owner_name"}}</label>
-            <input type="text" id="s_owner_name" name="owner_name" value="{{index .Settings "owner_name"}}">
+            <input type="text" id="s_owner_name" name="owner_name" value="{{index .Settings "owner_name"}}" maxlength="80">
           </div>
           <div class="field">
             <label for="s_owner_role">{{T .Lang "admin.settings.owner_role"}}</label>
-            <input type="text" id="s_owner_role" name="owner_role" value="{{index .Settings "owner_role"}}">
+            <input type="text" id="s_owner_role" name="owner_role" value="{{index .Settings "owner_role"}}" maxlength="120">
           </div>
           <div class="field full">
             <label for="s_owner_bio">{{T .Lang "admin.settings.owner_bio"}}</label>
-            <textarea id="s_owner_bio" name="owner_bio" rows="3">{{index .Settings "owner_bio"}}</textarea>
+            <textarea id="s_owner_bio" name="owner_bio" rows="3" maxlength="1000">{{index .Settings "owner_bio"}}</textarea>
           </div>
           <div class="field">
             <label for="s_avatar_id">{{T .Lang "admin.settings.avatar_id"}}</label>
@@ -106,6 +106,7 @@
             </select>
           </div>
           <div class="field">
+            {{if .ModBackground}}<button type="button" id="bg-toggle" class="theme-select mono" aria-expanded="false" aria-label="{{T .Lang "hud.toggle_bg_aria"}}" data-label-scene="{{T .Lang "hud.bg_scene"}}" data-label-rotate="{{T .Lang "hud.bg_rotate"}}" data-label-static="{{T .Lang "hud.bg_static"}}" data-label-off="{{T .Lang "hud.bg_off"}}">{{T .Lang "hud.bg_static"}}</button>{{end}}
             <label for="s_bg">{{T .Lang "admin.settings.bg_label"}}</label>
             <select id="s_bg" name="default_background">
               <option value="scene" {{if or (eq (index .Settings "default_background") "scene") (eq (index .Settings "default_background") "generative")}}selected{{end}}>{{T .Lang "admin.settings.bg_scene"}}</option>

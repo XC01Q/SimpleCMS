@@ -10,11 +10,11 @@ Das HTML-Layout lädt lediglich `web/static/js/background.js` (`<= 4 KB`), sofer
 
 | Komponente | Pfad | Budget | Aufgabe |
 | :--- | :--- | :--- | :--- |
-| Loader | `web/static/js/background.js` | `<= 4 KB` | Wertet `localStorage`, `#bg=`-Hash, Standardwerte und Schutzregeln aus; lädt `core.js` nur bei `scene`/`rotate` |
+| Loader | `web/static/js/background.js` | `<= 4 KB` | Für Gäste gilt der Website-Standard. Browserspeicher, URL-Fragmente und Terminalbefehle ändern ihn nicht. |
 | WebGL2-Kern | `web/static/js/bg/core.js` | `<= 10 KB` | WebGL2-Kontext, GPU-Objekt-Tracking, Theme-Crossfade, Context-Loss-Recovery, leckfreies `dispose()` |
 | Post & Export | `web/static/js/bg/post.js` | In `bg/` enthalten | Optionaler Halb-Auflösungs-FBO-Bloom und PNG-Export (`1080p`/`1440p`/`4K`) |
 | Eingabe & Mathe | `web/static/js/bg/input.js`, `math.js` | In `bg/` enthalten | Maus/Touch, Scroll-Geschwindigkeit, Tastenimpulse, optionaler Beschleunigungssensor, PRNG |
-| HUD-Panel | `web/static/js/bg/panel.js` | `<= 8 KB` | Per Lazy-Load geladenes `[BG]`-Popover und Teilen-Button |
+| Admin-Vorschau | `web/static/js/bg/panel.js` | `<= 8 KB` | Nur Administratoren legen Design, Animationen, Hintergrund und erlaubte Szenen der Website fest. |
 | Manifest & Szenen | `web/static/js/bg/scenes.json`, `scenes/*.js` | Je `<= 6 KB` | Szenen-Manifest und prozedurale WebGL2- + Canvas-2D-Shader |
 
 Alle Skripte erfüllen strikt CSP `script-src 'self'` ohne `eval`, ohne Inline-Skripte und ohne Textzeichnung im `<canvas>`.
@@ -57,18 +57,13 @@ Jede Szene liegt in `web/static/js/bg/scenes/` und liefert 3 Presets in `scenes.
 | `aizawa` | 3D-Aizawa-Attraktor per RK2-Integration als toroidale Schleife | `torus-plume`, `polar-vortex`, `halo-drift` |
 | `pcb-growth` | Prozedurale Leiterbahnen im 45°/90°-Raster samt Pads und Datenpaketen | `bus-matrix`, `signal-pulse`, `trace-minimal` |
 
-## 4. HUD-Steuerung, Live-Eingabe & Teilen
+## 4. Darstellung
 
-- **HUD-Popover (`#bg-toggle`):** Modus (`scene`, `rotate`, `static`, `off`), Szene, Preset, Seed-Zufall, Darstellungsart (`surface+wireframe`, `surface`, `wireframe`, `points`), Blend-Modus (`normal`, `screen`, `add`, `overlay`, `difference`), Bloom, Sensor-Freigabe und PNG-Export (`1080p`, `1440p`, `4K`).
-- **Teilbare Links:** über Fragment `#bg=<scene>:<seed>[:<preset>]`:
-
-```text
-#bg=lorenz:node42:classical
-```
-
+- Nur Administratoren legen Design, Animationen, Hintergrund und erlaubte Szenen der Website fest.
+- In `/me` lassen sich ein persönliches Design und eine erlaubte Szene wählen. Der Website-Standard setzt die Auswahl zurück.
+- Für Gäste gilt der Website-Standard. Browserspeicher, URL-Fragmente und Terminalbefehle ändern ihn nicht.
 - **Live-Input-Hub:** reagiert auf Maus, Scrollen, Klickimpulse und Tastatur außerhalb von `<input>`/`<textarea>`/`[contenteditable]`.
-- **App-Ereignis-Effekte (`effects.js` & `GET /api/sse/bg-events`):** zeigen dezente Signale für aktive Module (`comments`, `reactions`, benutzerspezifische `notifications`, `moderation` sowie leichtes Formularfehler-Zittern). Im Admin-Bereich gedämpft, bei `prefers-reduced-motion: reduce` aus und über HUD oder `background_event_effects` abschaltbar.
-- **CLI & Profil:** Terminalbefehle `bg status`, `bg scene <id>`, `bg mode <mode>`, `bg preset <id>`, `bg seed <seed>` sowie Speicherung via `POST /me/background` bei aktivem `accounts`.
+- Admin-Vorschau (`#bg-toggle`) · PNG (`1080p`, `1440p`, `4K`) · `background_event_effects` · `prefers-reduced-motion`
 
 ## 5. Eigene Szene hinzufügen
 

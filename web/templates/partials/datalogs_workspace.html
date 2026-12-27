@@ -1,0 +1,72 @@
+{{define "datalogs_workspace"}}
+<div id="datalogs-workspace" class="datalogs-split">
+  <!-- Left: Archive + Search + Tags -->
+  <aside class="subpanel">
+    <div class="subpanel-header mono">DATALOGS // {{T .Lang "datalogs.archive"}}</div>
+    <div class="subpanel-body">
+      <div class="datalog-search-wrap">
+        <input
+          type="search"
+          name="q"
+          value="{{.Query}}"
+          class="datalog-search mono"
+          placeholder="{{T .Lang "datalogs.search_placeholder"}}"
+          hx-get="{{langPath .Lang .SiteLang "/datalogs"}}"
+          hx-trigger="keyup changed delay:250ms, search"
+          hx-target="#datalog-list-container"
+          hx-swap="innerHTML"
+          hx-include=".datalog-search-filter"
+          aria-label="{{T .Lang "datalogs.search_aria"}}"
+        >
+        {{if .ActiveTag}}<input type="hidden" class="datalog-search-filter" name="tag" value="{{.ActiveTag}}">{{end}}
+        {{if .LangParam}}<input type="hidden" class="datalog-search-filter" name="lang" value="{{.LangParam}}">{{end}}
+      </div>
+
+      {{if .TagChips}}
+      <div class="tag-cloud mono">
+        <a class="tag-chip {{if eq .ActiveTag ""}}active{{end}}"
+           href="{{.AllTagURL}}"
+           hx-get="{{.AllTagURL}}"
+           hx-target="#datalogs-workspace"
+           hx-swap="outerHTML"
+           hx-push-url="true">{{T .Lang "datalogs.all"}}</a>
+        {{range .TagChips}}
+        <a class="tag-chip {{if .Active}}active{{end}}"
+           href="{{.URL}}"
+           hx-get="{{.URL}}"
+           hx-target="#datalogs-workspace"
+           hx-swap="outerHTML"
+           hx-push-url="true">#{{.Name}} ({{.Count}})</a>
+        {{end}}
+      </div>
+      {{end}}
+
+      <div id="datalog-list-container">
+        {{template "datalog_list" .}}
+      </div>
+    </div>
+  </aside>
+
+  <!-- Center: Active Article -->
+  <article id="datalog-article-container">
+    {{template "datalog_article" .}}
+  </article>
+
+  <!-- Right: Metadata Sidebar -->
+  <aside class="subpanel">
+    <div class="subpanel-header mono">{{T .Lang "datalogs.meta_title"}}</div>
+    <div class="subpanel-body mono">
+      {{if .ActivePost}}
+      <div class="kv-list">
+        <span class="kv-key">{{T .Lang "datalogs.slug"}}</span><span class="kv-val">{{.ActivePost.Slug}}</span>
+        <span class="kv-key">{{T .Lang "datalogs.read"}}</span><span class="kv-val">{{Tn .Lang "datalogs.read_time" .ActivePost.ReadingTimeMin}}</span>
+        <span class="kv-key">{{T .Lang "datalogs.date"}}</span><span class="kv-val">{{formatDateLang .Lang .ActivePost.PublishedAt}}</span>
+        <span class="kv-key">{{T .Lang "datalogs.sha"}}</span><span class="kv-val">{{.ActivePost.RevisionSHA}}</span>
+      </div>
+      {{else}}
+      <div class="kv-key">{{T .Lang "datalogs.select_entry"}}</div>
+      {{end}}
+    </div>
+  </aside>
+</div>
+{{end}}

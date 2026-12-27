@@ -53,12 +53,12 @@
               {{end}}
             </select>
           </div>
-          <div class="field">
-            <label for="me_theme">{{T .Lang "setup.default_theme"}}</label>
-            <select id="me_theme" name="theme">
-              <option value="">—</option>
-              {{range .AllowedThemes}}
-              <option value="{{.}}" {{if eq $.AccountUser.Theme .}}selected{{end}}>{{.}}</option>
+          <div class="field full">
+            <label for="personal_theme">{{T .Lang "acct.appearance.theme"}}</label>
+            <select id="personal_theme" name="personal_theme">
+              <option value="">{{T .Lang "acct.appearance.inherit"}}</option>
+              {{range .Themes}}
+              <option value="{{.ID}}" {{if eq $.AccountUser.Theme .ID}}selected{{end}}>{{T $.Lang .NameKey}}</option>
               {{end}}
             </select>
           </div>

@@ -131,9 +131,24 @@ func (s *SetupService) CompleteSetup(ctx context.Context, input SetupInput) erro
 		return domain.ErrLocked
 	}
 
-	input.SiteName = strings.TrimSpace(input.SiteName)
-	input.SiteDomain = strings.TrimSpace(input.SiteDomain)
-	input.SiteSubtitle = strings.TrimSpace(input.SiteSubtitle)
+	siteName, err := domain.ValidateRequiredText("site_name", input.SiteName, domain.MaxSiteNameLen)
+	if err != nil {
+		return err
+	}
+	input.SiteName = siteName
+
+	siteDomain, err := domain.ValidateOptionalText("site_domain", input.SiteDomain, domain.MaxSiteDomainLen)
+	if err != nil {
+		return err
+	}
+	input.SiteDomain = siteDomain
+
+	siteSubtitle, err := domain.ValidateOptionalText("site_subtitle", input.SiteSubtitle, domain.MaxSiteSubtitleLen)
+	if err != nil {
+		return err
+	}
+	input.SiteSubtitle = siteSubtitle
+
 	if strings.TrimSpace(input.SiteLang) == "" {
 		input.SiteLang = "en"
 	} else {
@@ -145,14 +160,27 @@ func (s *SetupService) CompleteSetup(ctx context.Context, input SetupInput) erro
 		input.AdminLang = i18n.NormalizeLang(input.AdminLang)
 	}
 	input.DefaultTheme = strings.TrimSpace(input.DefaultTheme)
-	input.OwnerName = strings.TrimSpace(input.OwnerName)
-	input.OwnerRole = strings.TrimSpace(input.OwnerRole)
-	input.OwnerBio = strings.TrimSpace(input.OwnerBio)
+
+	ownerName, err := domain.ValidateOptionalText("owner_name", input.OwnerName, domain.MaxOwnerNameLen)
+	if err != nil {
+		return err
+	}
+	input.OwnerName = ownerName
+
+	ownerRole, err := domain.ValidateOptionalText("owner_role", input.OwnerRole, domain.MaxOwnerRoleLen)
+	if err != nil {
+		return err
+	}
+	input.OwnerRole = ownerRole
+
+	ownerBio, err := domain.ValidateOptionalText("owner_bio", input.OwnerBio, domain.MaxOwnerBioLen)
+	if err != nil {
+		return err
+	}
+	input.OwnerBio = ownerBio
+
 	input.AdminUser = strings.TrimSpace(input.AdminUser)
 
-	if input.SiteName == "" {
-		return fmt.Errorf("%w: site name is required", domain.ErrValidation)
-	}
 	if input.AdminUser == "" || len(input.AdminUser) < 3 {
 		return fmt.Errorf("%w: admin username must be at least 3 characters", domain.ErrValidation)
 	}

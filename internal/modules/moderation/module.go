@@ -40,6 +40,7 @@ type AuthorPortalHandler interface {
 	HandlePostWithdraw(w http.ResponseWriter, r *http.Request)
 	HandlePostPreview(w http.ResponseWriter, r *http.Request)
 	HandlePostMarkdownPreview(w http.ResponseWriter, r *http.Request)
+	HandlePostImageUpload(w http.ResponseWriter, r *http.Request)
 	HandleProjectNewGet(w http.ResponseWriter, r *http.Request)
 	HandleProjectEditGet(w http.ResponseWriter, r *http.Request)
 	HandleProjectSave(w http.ResponseWriter, r *http.Request)
@@ -100,11 +101,13 @@ func (m *Module) Routes(r module.Router) {
 		return
 	}
 	postLimiter := auth.NewRateLimiter(2.0, 20)
+	uploadLimiter := auth.NewRateLimiter(1.0, 10)
 	reportLimiter := auth.NewRateLimiter(0.5, 10)
 
 	r.Handle("GET /me/posts/new", ug.RequireUserAuth(http.HandlerFunc(ah.HandlePostNewGet)))
 	r.Handle("GET /me/posts/{id}/edit", ug.RequireUserAuth(http.HandlerFunc(ah.HandlePostEditGet)))
 	r.Handle("POST /me/posts/save", postLimiter.Middleware(ug.RequireUserAuth(ug.RequireUserCSRF(http.HandlerFunc(ah.HandlePostSave)))))
+	r.Handle("POST /me/posts/upload-image", uploadLimiter.Middleware(ug.RequireUserAuth(ug.RequireUserCSRF(http.HandlerFunc(ah.HandlePostImageUpload)))))
 	r.Handle("POST /me/posts/{id}/submit", postLimiter.Middleware(ug.RequireUserAuth(ug.RequireUserCSRF(http.HandlerFunc(ah.HandlePostSubmit)))))
 	r.Handle("POST /me/posts/{id}/withdraw", postLimiter.Middleware(ug.RequireUserAuth(ug.RequireUserCSRF(http.HandlerFunc(ah.HandlePostWithdraw)))))
 	r.Handle("GET /me/posts/{id}/preview", ug.RequireUserAuth(http.HandlerFunc(ah.HandlePostPreview)))

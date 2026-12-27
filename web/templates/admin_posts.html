@@ -45,17 +45,18 @@
           {{if .EditPost}}<span class="kv-key">{{T .Lang "datalogs.sha"}} {{.EditPost.RevisionSHA}}</span>{{end}}
         </div>
         <div class="subpanel-body">
-          <form method="POST" action="{{.AdminPath}}/posts/save" class="form-grid">
+          <form method="POST" action="{{.AdminPath}}/posts/save" enctype="multipart/form-data" class="form-grid" data-post-editor="true" data-format="{{T .Lang "editor.image.format"}}" data-uploading="{{T .Lang "editor.image.uploading"}}" data-inserted="{{T .Lang "editor.image.inserted"}}" data-failed="{{T .Lang "editor.image.failed"}}" data-oversized="{{T .Lang "editor.image.oversized"}}" data-image-upload-url="{{.AdminPath}}/posts/upload-image">
             <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
             <input type="hidden" name="id" value="{{if .EditPost}}{{.EditPost.ID}}{{end}}">
+            <input type="hidden" name="cover_image_id" value="{{if .EditPost}}{{.EditPost.CoverImageID}}{{end}}" data-cover-id>
 
             <div class="field">
               <label for="post_title">{{T .Lang "admin.posts.title_label"}}</label>
-              <input type="text" id="post_title" name="title" value="{{if .EditPost}}{{.EditPost.Title}}{{end}}" required>
+              <input type="text" id="post_title" name="title" maxlength="200" value="{{if .EditPost}}{{.EditPost.Title}}{{end}}" required>
             </div>
             <div class="field">
               <label for="post_slug">{{T .Lang "admin.posts.slug"}}</label>
-              <input type="text" id="post_slug" name="slug" value="{{if .EditPost}}{{.EditPost.Slug}}{{end}}" placeholder="{{T .Lang "admin.posts.slug_ph"}}">
+              <input type="text" id="post_slug" name="slug" maxlength="120" value="{{if .EditPost}}{{.EditPost.Slug}}{{end}}" placeholder="{{T .Lang "admin.posts.slug_ph"}}">
             </div>
             <div class="field">
               <label for="post_status">{{T .Lang "admin.posts.status"}}</label>
@@ -71,15 +72,36 @@
             </div>
             <div class="field full">
               <label for="post_tags">{{T .Lang "admin.posts.tags"}}</label>
-              <input type="text" id="post_tags" name="tags" value="{{if .EditPost}}{{join .EditPost.Tags ", "}}{{end}}" placeholder="go, sqlite, htmx">
+              <input type="text" id="post_tags" name="tags" maxlength="1000" value="{{if .EditPost}}{{join .EditPost.Tags ", "}}{{end}}" placeholder="go, sqlite, htmx">
             </div>
             <div class="field full">
               <label for="post_summary">{{T .Lang "admin.posts.summary"}}</label>
-              <input type="text" id="post_summary" name="summary" value="{{if .EditPost}}{{.EditPost.Summary}}{{end}}">
+              <input type="text" id="post_summary" name="summary" maxlength="500" value="{{if .EditPost}}{{.EditPost.Summary}}{{end}}">
             </div>
             <div class="field full">
-              <label for="post_body_md">{{T .Lang "admin.posts.body_md"}}</label>
-              <textarea id="post_body_md" name="body_md" rows="12" class="mono">{{if .EditPost}}{{.EditPost.BodyMD}}{{end}}</textarea>
+              <label for="post_cover_image">{{T .Lang "editor.image.cover"}} (PNG, JPEG, GIF)</label>
+              <input type="file" id="post_cover_image" name="cover_image" accept="image/png,image/jpeg,image/gif" data-cover-input>
+              <div class="kv-key mono" role="status" data-cover-status></div>
+              <div class="cover-preview" data-cover-preview {{if not (and .EditPost .EditPost.CoverImageID)}}hidden{{end}} style="margin-top:0.5rem;">
+                <img data-cover-preview-img alt="{{T .Lang "editor.image.preview"}}" style="max-width:100%; max-height:220px; border:1px solid var(--border); display:block;" {{if .EditCoverImageURL}}src="{{.EditCoverImageURL}}"{{end}}>
+              </div>
+              {{if and .EditPost .EditPost.CoverImageID}}
+              <label style="display:inline-flex; align-items:center; gap:0.4rem; margin-top:0.45rem; cursor:pointer;">
+                <input type="checkbox" name="remove_cover" value="true" data-cover-remove>
+                <span class="mono">{{T .Lang "editor.image.remove"}}</span>
+              </label>
+              {{end}}
+            </div>
+            <div class="field full">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.25rem;">
+                <label for="post_body_md">{{T .Lang "admin.posts.body_md"}}</label>
+                <div style="display:flex; align-items:center; gap:0.5rem;">
+                  <button type="button" class="btn btn-secondary mono" data-inline-image-btn style="padding:0.2rem 0.55rem; font-size:0.76rem;">{{T .Lang "editor.image.insert"}}</button>
+                  <input type="file" accept="image/png,image/jpeg,image/gif" data-inline-image-input hidden>
+                </div>
+              </div>
+              <div class="kv-key mono" role="status" data-inline-image-status style="margin-bottom:0.25rem;"></div>
+              <textarea id="post_body_md" name="body_md" rows="12" maxlength="200000" class="mono" data-editor-body>{{if .EditPost}}{{.EditPost.BodyMD}}{{end}}</textarea>
             </div>
 
             <div class="field full">
@@ -101,7 +123,7 @@
                   </div>
                   <div class="field">
                     <label for="post_tgroup">{{T .Lang "admin.posts.translation_group"}}</label>
-                    <input type="text" id="post_tgroup" name="translation_group" value="{{if .EditPost}}{{.EditPost.TranslationGroup}}{{end}}" placeholder="{{T .Lang "admin.posts.translation_group_ph"}}">
+                    <input type="text" id="post_tgroup" name="translation_group" maxlength="120" value="{{if .EditPost}}{{.EditPost.TranslationGroup}}{{end}}" placeholder="{{T .Lang "admin.posts.translation_group_ph"}}">
                   </div>
                   <div class="field full">
                     <label for="post_seo_desc">{{T .Lang "admin.posts.seo_desc"}} <span id="seo-desc-count" class="seo-char-counter mono"></span></label>
@@ -109,11 +131,11 @@
                   </div>
                   <div class="field full">
                     <label for="post_excerpt">{{T .Lang "admin.posts.excerpt"}}</label>
-                    <input type="text" id="post_excerpt" name="excerpt" value="{{if .EditPost}}{{.EditPost.Excerpt}}{{end}}">
+                    <input type="text" id="post_excerpt" name="excerpt" maxlength="500" value="{{if .EditPost}}{{.EditPost.Excerpt}}{{end}}">
                   </div>
                   <div class="field">
                     <label for="post_canonical_url">{{T .Lang "admin.posts.canonical"}}</label>
-                    <input type="text" id="post_canonical_url" name="canonical_url" value="{{if .EditPost}}{{.EditPost.CanonicalURL}}{{end}}" placeholder="{{T .Lang "admin.posts.canonical_ph"}}">
+                    <input type="text" id="post_canonical_url" name="canonical_url" maxlength="512" value="{{if .EditPost}}{{.EditPost.CanonicalURL}}{{end}}" placeholder="{{T .Lang "admin.posts.canonical_ph"}}">
                   </div>
                   <div class="field">
                     <label for="post_og_image_id">{{if .EditPost}}{{T $.Lang "admin.posts.og_image" "slug" .EditPost.Slug}}{{else}}{{T $.Lang "admin.posts.og_image" "slug" "slug"}}{{end}}</label>
@@ -173,4 +195,5 @@
     </div>
   </div>
 </section>
+<script src="/static/js/post-editor.js?v={{assetVer}}" defer></script>
 {{end}}

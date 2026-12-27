@@ -3,6 +3,7 @@ package cms
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,18 +24,22 @@ import (
 )
 
 const (
-	// MaxUploadBytes restricts uploaded images to 5 MB.
-	MaxUploadBytes = 5 << 20
-	maxImageWidth  = 1600
-	maxImageHeight = 1600
-	maxImageDim    = 8192
-	maxImagePixels = 25_000_000
+	// MaxUploadBytes restricts uploaded images to 5 MB by default.
+	MaxUploadBytes    = 5 << 20
+	minUploadBytes    = 64 << 10
+	maxUploadBytesCap = 50 << 20
+	maxImageWidth     = 1600
+	maxImageHeight    = 1600
+	maxImageDim       = 8192
+	maxImagePixels    = 25_000_000
 )
 
 // MediaService handles validated image uploads, resizing, and Floyd-Steinberg dithering.
 type MediaService struct {
-	repo     domain.MediaRepository
-	mediaDir string
+	repo           domain.MediaRepository
+	mediaDir       string
+	mu             sync.RWMutex
+	maxUploadBytes int64
 }
 
 // NewMediaService creates a MediaService and ensures mediaDir exists.
@@ -45,9 +51,34 @@ func NewMediaService(repo domain.MediaRepository, mediaDir string) (*MediaServic
 		return nil, fmt.Errorf("create media directory: %w", err)
 	}
 	return &MediaService{
-		repo:     repo,
-		mediaDir: mediaDir,
+		repo:           repo,
+		mediaDir:       mediaDir,
+		maxUploadBytes: MaxUploadBytes,
 	}, nil
+}
+
+// SetMaxUploadBytes configures the maximum upload size in bytes, clamped to [64 KiB, 50 MiB].
+func (s *MediaService) SetMaxUploadBytes(n int64) {
+	if n < minUploadBytes {
+		n = minUploadBytes
+	}
+	if n > maxUploadBytesCap {
+		n = maxUploadBytesCap
+	}
+	s.mu.Lock()
+	s.maxUploadBytes = n
+	s.mu.Unlock()
+}
+
+// MaxUploadBytes returns the configured maximum upload size in bytes.
+func (s *MediaService) MaxUploadBytes() int64 {
+	s.mu.RLock()
+	n := s.maxUploadBytes
+	s.mu.RUnlock()
+	if n <= 0 {
+		return MaxUploadBytes
+	}
+	return n
 }
 
 // MediaDir returns the configured media storage directory.
@@ -57,7 +88,13 @@ func (s *MediaService) MediaDir() string {
 
 // Upload validates magic bytes, decodes the image, resizes if oversized, and optionally generates a dithered PNG.
 func (s *MediaService) Upload(ctx context.Context, originalName string, r io.Reader, applyDither bool) (*domain.Media, error) {
-	limited := io.LimitReader(r, MaxUploadBytes+1)
+	return s.UploadForUser(ctx, originalName, r, applyDither, 0)
+}
+
+// UploadForUser records the authenticated uploader together with the file metadata.
+func (s *MediaService) UploadForUser(ctx context.Context, originalName string, r io.Reader, applyDither bool, uploaderID int64) (*domain.Media, error) {
+	limit := s.MaxUploadBytes()
+	limited := io.LimitReader(r, limit+1)
 	raw, err := io.ReadAll(limited)
 	if err != nil {
 		return nil, fmt.Errorf("read upload: %w", err)
@@ -65,8 +102,8 @@ func (s *MediaService) Upload(ctx context.Context, originalName string, r io.Rea
 	if len(raw) == 0 {
 		return nil, fmt.Errorf("%w: empty file", domain.ErrValidation)
 	}
-	if len(raw) > MaxUploadBytes {
-		return nil, fmt.Errorf("%w: file exceeds 5 MB limit", domain.ErrValidation)
+	if int64(len(raw)) > limit {
+		return nil, fmt.Errorf("%w: file exceeds %d-byte upload limit", domain.ErrValidation, limit)
 	}
 
 	mimeType := http.DetectContentType(raw)
@@ -134,6 +171,7 @@ func (s *MediaService) Upload(ctx context.Context, originalName string, r io.Rea
 	}
 
 	media := &domain.Media{
+		UploaderID:   uploaderID,
 		ID:           id,
 		OriginalName: filepath.Base(strings.TrimSpace(originalName)),
 		StoredName:   storedName,
@@ -164,9 +202,22 @@ func (s *MediaService) List(ctx context.Context) ([]domain.Media, error) {
 	return s.repo.List(ctx)
 }
 
+// ListByUploader limits the author picker to files uploaded by this account.
+func (s *MediaService) ListByUploader(ctx context.Context, userID int64) ([]domain.Media, error) {
+	if userID <= 0 {
+		return nil, domain.ErrForbidden
+	}
+	return s.repo.ListByUploader(ctx, userID)
+}
+
 // GetByID retrieves a media record by ID.
 func (s *MediaService) GetByID(ctx context.Context, id string) (*domain.Media, error) {
 	return s.repo.GetByID(ctx, id)
+}
+
+// IsMediaPubliclyAccessible reports whether mediaID may be served to anonymous visitors.
+func (s *MediaService) IsMediaPubliclyAccessible(ctx context.Context, mediaID string) (bool, error) {
+	return s.repo.IsMediaPubliclyAccessible(ctx, mediaID)
 }
 
 // Delete removes the media record and its files from disk.
@@ -183,6 +234,25 @@ func (s *MediaService) Delete(ctx context.Context, id string) error {
 	}
 	if m.DitheredName != "" {
 		_ = os.Remove(filepath.Join(s.mediaDir, filepath.Base(m.DitheredName)))
+	}
+	return nil
+}
+
+// DeleteIfUnreferenced removes the media record and its disk files only when nothing references mediaID.
+func (s *MediaService) DeleteIfUnreferenced(ctx context.Context, mediaID string) error {
+	mediaID = strings.TrimSpace(mediaID)
+	if mediaID == "" {
+		return nil
+	}
+	referenced, err := s.repo.IsMediaReferenced(ctx, mediaID)
+	if err != nil {
+		return err
+	}
+	if referenced {
+		return nil
+	}
+	if err := s.Delete(ctx, mediaID); err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return err
 	}
 	return nil
 }

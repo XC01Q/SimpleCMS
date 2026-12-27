@@ -46,6 +46,7 @@ type Config struct {
 	Addr                string
 	DBPath              string
 	MediaDir            string
+	MaxUploadBytes      int64
 	MetricsToken        string
 	BaseURL             string
 	SecureCookies       bool
@@ -94,11 +95,12 @@ type Config struct {
 // Load reads configuration from environment variables with safe defaults.
 func Load() Config {
 	return Config{
-		Addr:                getEnv("SIMPLECMS_ADDR", ":8080"),
-		DBPath:              getEnv("SIMPLECMS_DB_PATH", "./data/simplecms.db"),
-		MediaDir:            getEnv("SIMPLECMS_MEDIA_DIR", "./data/media"),
-		MetricsToken:        getEnv("SIMPLECMS_METRICS_TOKEN", ""),
-		BaseURL:             strings.TrimRight(getEnv("SIMPLECMS_BASE_URL", "http://localhost:8080"), "/"),
+		Addr:                     getEnv("SIMPLECMS_ADDR", ":8080"),
+		DBPath:                   getEnv("SIMPLECMS_DB_PATH", "./data/simplecms.db"),
+		MediaDir:                 getEnv("SIMPLECMS_MEDIA_DIR", "./data/media"),
+		MaxUploadBytes:           clampInt64(getEnvInt64("SIMPLECMS_MAX_UPLOAD_BYTES", 5<<20), 64<<10, 50<<20),
+		MetricsToken:             getEnv("SIMPLECMS_METRICS_TOKEN", ""),
+		BaseURL:                  strings.TrimRight(getEnv("SIMPLECMS_BASE_URL", "http://localhost:8080"), "/"),
 		SecureCookies:            getEnvBool("SIMPLECMS_SECURE_COOKIES", false),
 		HealthcheckInterval:      getEnvDuration("SIMPLECMS_HEALTHCHECK_INTERVAL", 5*time.Minute),
 		DisableHealthchecks:      getEnvBool("SIMPLECMS_DISABLE_HEALTHCHECKS", false),
@@ -122,14 +124,14 @@ func Load() Config {
 		Preset:                   strings.ToLower(getEnv("SIMPLECMS_PRESET", "")),
 		Modules:                  getEnv("SIMPLECMS_MODULES", ""),
 		AutoSetup:                getEnvBool("SIMPLECMS_AUTO_SETUP", false),
-		AutoAdminUser:       getEnv("SIMPLECMS_ADMIN_USER", ""),
-		AutoAdminPass:       getEnv("SIMPLECMS_ADMIN_PASS", ""),
-		AutoSiteName:        getEnv("SIMPLECMS_SITE_NAME", "SimpleCMS"),
-		SMTPHost:            getEnv("SIMPLECMS_SMTP_HOST", ""),
-		SMTPPort:            getEnvInt("SIMPLECMS_SMTP_PORT", 587),
-		SMTPUser:            getEnv("SIMPLECMS_SMTP_USER", ""),
-		SMTPPass:            getEnv("SIMPLECMS_SMTP_PASS", ""),
-		SMTPFrom:            getEnv("SIMPLECMS_SMTP_FROM", ""),
+		AutoAdminUser:            getEnv("SIMPLECMS_ADMIN_USER", ""),
+		AutoAdminPass:            getEnv("SIMPLECMS_ADMIN_PASS", ""),
+		AutoSiteName:             getEnv("SIMPLECMS_SITE_NAME", "SimpleCMS"),
+		SMTPHost:                 getEnv("SIMPLECMS_SMTP_HOST", ""),
+		SMTPPort:                 getEnvInt("SIMPLECMS_SMTP_PORT", 587),
+		SMTPUser:                 getEnv("SIMPLECMS_SMTP_USER", ""),
+		SMTPPass:                 getEnv("SIMPLECMS_SMTP_PASS", ""),
+		SMTPFrom:                 getEnv("SIMPLECMS_SMTP_FROM", ""),
 	}
 }
 
@@ -161,6 +163,26 @@ func getEnvInt(key string, fallback int) int {
 		}
 	}
 	return fallback
+}
+
+func getEnvInt64(key string, fallback int64) int64 {
+	if v, ok := os.LookupEnv(key); ok {
+		parsed, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		if err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return fallback
+}
+
+func clampInt64(v, minVal, maxVal int64) int64 {
+	if v < minVal {
+		return minVal
+	}
+	if v > maxVal {
+		return maxVal
+	}
+	return v
 }
 
 func getEnvDuration(key string, fallback time.Duration) time.Duration {

@@ -16,6 +16,7 @@ import (
 	"github.com/simplecms/simplecms/internal/config"
 	"github.com/simplecms/simplecms/internal/domain"
 	"github.com/simplecms/simplecms/internal/eventbus"
+	"github.com/simplecms/simplecms/internal/i18n"
 	"github.com/simplecms/simplecms/internal/repository/sqlite"
 	"github.com/simplecms/simplecms/internal/server"
 )
@@ -150,14 +151,15 @@ func TestSetupPublicPagesCLISeoAndEmbeddedStatic(t *testing.T) {
 		t.Fatalf("expected HTMX partial without layout wrapper, code=%d", recHTMX.Code)
 	}
 
-	// 8. CLI commands: help, theme blueprint-cyan, ls logs
+	// 8. CLI commands: help, theme blueprint-cyan (blocked admin-only), ls logs
 	for _, tc := range []struct {
-		cmd       string
-		wantSub   string
-		wantTheme string
+		cmd            string
+		wantSub        string
+		wantTheme      string
+		wantEmptyTheme bool
 	}{
 		{cmd: "help", wantSub: "whoami"},
-		{cmd: "theme blueprint-cyan", wantSub: "blueprint-cyan", wantTheme: "blueprint-cyan"},
+		{cmd: "theme blueprint-cyan", wantSub: i18n.T("ru", "cli.theme_admin_only"), wantEmptyTheme: true},
 		{cmd: "ls logs", wantSub: "pochemu-go-dlya-cms.md"},
 	} {
 		reqCLI := httptest.NewRequest(http.MethodPost, "/api/cli", strings.NewReader(`{"command":"`+tc.cmd+`"}`))
@@ -180,6 +182,9 @@ func TestSetupPublicPagesCLISeoAndEmbeddedStatic(t *testing.T) {
 		}
 		if tc.wantTheme != "" && resp.Theme != tc.wantTheme {
 			t.Errorf("CLI %q theme = %q, want %q", tc.cmd, resp.Theme, tc.wantTheme)
+		}
+		if tc.wantEmptyTheme && resp.Theme != "" {
+			t.Errorf("CLI %q theme = %q, want empty", tc.cmd, resp.Theme)
 		}
 	}
 

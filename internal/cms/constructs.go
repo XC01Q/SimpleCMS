@@ -64,17 +64,70 @@ func (s *ConstructService) Update(ctx context.Context, c *domain.Construct) erro
 }
 
 func prepareConstruct(c *domain.Construct, allowLocal bool) error {
-	c.Name = strings.TrimSpace(c.Name)
-	if c.Name == "" {
-		return fmt.Errorf("%w: construct name is required", domain.ErrValidation)
+	name, err := domain.ValidateRequiredText("name", c.Name, domain.MaxConstructNameLen)
+	if err != nil {
+		return err
 	}
-	if strings.TrimSpace(c.Slug) == "" {
+	c.Name = name
+
+	rawSlug, err := domain.ValidateOptionalText("slug", c.Slug, domain.MaxConstructSlugLen)
+	if err != nil {
+		return err
+	}
+	if rawSlug == "" {
 		c.Slug = Slugify(c.Name)
 	} else {
-		c.Slug = Slugify(c.Slug)
+		c.Slug = Slugify(rawSlug)
 	}
+	slug, err := domain.ValidateRequiredText("slug", c.Slug, domain.MaxConstructSlugLen)
+	if err != nil {
+		return err
+	}
+	c.Slug = slug
+
+	desc, err := domain.ValidateOptionalText("description", c.Description, domain.MaxConstructDescLen)
+	if err != nil {
+		return err
+	}
+	c.Description = desc
+
+	repoURL, err := domain.ValidateOptionalText("repo_url", c.RepoURL, domain.MaxConstructURLLen)
+	if err != nil {
+		return err
+	}
+	c.RepoURL = repoURL
+
+	liveURL, err := domain.ValidateOptionalText("live_url", c.LiveURL, domain.MaxConstructURLLen)
+	if err != nil {
+		return err
+	}
+	c.LiveURL = liveURL
+
+	healthcheckURL, err := domain.ValidateOptionalText("healthcheck_url", c.HealthcheckURL, domain.MaxConstructURLLen)
+	if err != nil {
+		return err
+	}
+	c.HealthcheckURL = healthcheckURL
+
+	seoTitle, err := domain.ValidateOptionalText("seo_title", c.SEOTitle, domain.MaxSEOTitleLen)
+	if err != nil {
+		return err
+	}
+	c.SEOTitle = seoTitle
+
+	seoDesc, err := domain.ValidateOptionalText("seo_description", c.SEODescription, domain.MaxSEODescriptionLen)
+	if err != nil {
+		return err
+	}
+	c.SEODescription = seoDesc
+
+	translationGroup, err := domain.ValidateOptionalText("translation_group", c.TranslationGroup, domain.MaxTranslationGroupLen)
+	if err != nil {
+		return err
+	}
+	c.TranslationGroup = translationGroup
+
 	for _, u := range []string{c.RepoURL, c.LiveURL, c.HealthcheckURL} {
-		u = strings.TrimSpace(u)
 		if u == "" {
 			continue
 		}
@@ -83,7 +136,7 @@ func prepareConstruct(c *domain.Construct, allowLocal bool) error {
 			return fmt.Errorf("%w: invalid URL %q", domain.ErrValidation, u)
 		}
 	}
-	if hc := strings.TrimSpace(c.HealthcheckURL); hc != "" && !allowLocal {
+	if hc := c.HealthcheckURL; hc != "" && !allowLocal {
 		if parsed, err := url.Parse(hc); err == nil {
 			if err := security.ValidatePublicHost(parsed.Hostname()); err != nil {
 				return fmt.Errorf("%w: disallowed healthcheck host: %v", domain.ErrValidation, err)

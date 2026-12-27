@@ -77,6 +77,8 @@ After startup, open `http://localhost:8080/setup` to complete the first-run wiza
 
 ## Configuration
 
+Administrators manage the site theme, background, allowed scenes and animations in settings. Signed-in users can override the theme and background for their own account in `/me`. Authors can create posts from `/me/posts/new` and submit drafts for review. Authors can upload a cover or paste and drop PNG, JPEG and GIF images into the Markdown editor. The default upload limit is 5 MiB per file. An author’s media picker lists their own uploads. Existing posts keep their images after an upgrade.
+
 Runtime options are configured via `SIMPLECMS_*` environment variables, `.env`, or the admin console. See [Configuration Reference](docs/en/CONFIGURATION.md) and [.env.example](.env.example).
 
 ## Database & Backups

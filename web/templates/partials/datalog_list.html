@@ -3,15 +3,37 @@
 <div class="datalog-list">
   {{range .Posts}}
   <a class="datalog-item {{if and $.ActivePost (eq $.ActivePost.ID .ID)}}active{{end}}"
-     href="{{langPath $.Lang $.SiteLang (printf "/datalogs/%s" .Slug)}}"
-     hx-get="{{langPath $.Lang $.SiteLang (printf "/datalogs/%s" .Slug)}}"
-     hx-target="#datalog-article-container"
+     href="{{langPath $.Lang $.SiteLang (printf "/datalogs/%s" .Slug)}}{{$.FilterQuery}}"
+     hx-get="{{langPath $.Lang $.SiteLang (printf "/datalogs/%s" .Slug)}}{{$.FilterQuery}}"
+     hx-target="#datalogs-workspace"
+     hx-swap="outerHTML"
      hx-push-url="true">
     <div class="datalog-item-title mono">{{.Title}}</div>
     <div class="datalog-item-meta mono">{{formatDateLang $.Lang .PublishedAt}} · {{Tn $.Lang "datalogs.read_time" .ReadingTimeMin}}{{if .Tags}} · {{join .Tags ", "}}{{end}}</div>
   </a>
   {{end}}
 </div>
+{{if or .HasPrev .HasNext}}
+<nav class="hud-nav mono datalog-pagination" aria-label="Pagination" style="margin-top:0.75rem; justify-content:center; align-items:center; gap:0.5rem;">
+  {{if .HasPrev}}
+  <a class="nav-pill" aria-label="Previous page"
+     href="{{.PrevPageURL}}"
+     hx-get="{{.PrevPageURL}}"
+     hx-target="#datalogs-workspace"
+     hx-swap="outerHTML"
+     hx-push-url="true">←</a>
+  {{end}}
+  <span class="kv-key">{{.CurrentPage}}</span>
+  {{if .HasNext}}
+  <a class="nav-pill" aria-label="Next page"
+     href="{{.NextPageURL}}"
+     hx-get="{{.NextPageURL}}"
+     hx-target="#datalogs-workspace"
+     hx-swap="outerHTML"
+     hx-push-url="true">→</a>
+  {{end}}
+</nav>
+{{end}}
 {{else}}
 <div class="kv-key mono">{{T .Lang "home.no_posts"}}</div>
 {{end}}

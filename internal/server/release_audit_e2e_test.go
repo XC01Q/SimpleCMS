@@ -157,9 +157,9 @@ func TestAllFourPresetsCleanBootE2E(t *testing.T) {
 
 func TestSecurityAuditCrossModuleMatrixE2E(t *testing.T) {
 	const (
-		adminPath      = "/_vault99"
-		masterSecret   = "release-audit-master-secret-key-0123456789"
-		turnstileSec   = "secret-turnstile-token-never-in-export"
+		adminPath    = "/_vault99"
+		masterSecret = "release-audit-master-secret-key-0123456789"
+		turnstileSec = "secret-turnstile-token-never-in-export"
 	)
 	db, srv, ts := newReleaseAuditServer(t, "full", adminPath, masterSecret, turnstileSec)
 	ctx := context.Background()
@@ -260,9 +260,9 @@ func TestSecurityAuditCrossModuleMatrixE2E(t *testing.T) {
 		{path: "/me", anon: 302, reader: 200, author: 200, mod: 200, admin: 302},
 		{path: "/me/export", anon: 302, reader: 200, author: 200, mod: 200, admin: 302},
 		{path: "/me/notifications", anon: 302, reader: 200, author: 200, mod: 200, admin: 302},
-		{path: adminPath + "/settings", anon: 302, reader: 302, author: 302, mod: 302, admin: 200},
-		{path: adminPath + "/moderation", anon: 302, reader: 302, author: 302, mod: 302, admin: 200},
-		{path: adminPath + "/comments", anon: 302, reader: 302, author: 302, mod: 302, admin: 200},
+		{path: adminPath + "/settings", anon: 302, reader: 403, author: 403, mod: 403, admin: 200},
+		{path: adminPath + "/moderation", anon: 302, reader: 403, author: 403, mod: 403, admin: 200},
+		{path: adminPath + "/comments", anon: 302, reader: 403, author: 403, mod: 403, admin: 200},
 	}
 	anonCl := newNoRedirectCookieClient()
 	for _, row := range matrix {

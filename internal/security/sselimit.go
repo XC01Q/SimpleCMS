@@ -6,11 +6,11 @@ import (
 
 // SSELimiter enforces bounded per-key (e.g., salted client IP hash) and global concurrent SSE connections.
 type SSELimiter struct {
-	mu      sync.Mutex
-	maxIP   int
-	maxAll  int
-	total   int
-	perKey  map[string]int
+	mu     sync.Mutex
+	maxIP  int
+	maxAll int
+	total  int
+	perKey map[string]int
 }
 
 // NewSSELimiter creates a concurrent SSE stream limiter.

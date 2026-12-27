@@ -22,10 +22,10 @@ const sitemapPageSize = 5000
 
 // SEOHandler serves /rss.xml, /atom.xml, /sitemap.xml, /robots.txt, /llms.txt, security.txt, and IndexNow keys.
 type SEOHandler struct {
-	cfg        config.Config
-	settings   domain.SettingsRepository
-	posts      *cms.PostService
-	constructs *cms.ConstructService
+	cfg          config.Config
+	settings     domain.SettingsRepository
+	posts        *cms.PostService
+	constructs   *cms.ConstructService
 	media        *cms.MediaService
 	adminPath    string
 	adminConceal atomic.Bool
@@ -96,12 +96,12 @@ type rssFeed struct {
 }
 
 type rssChannel struct {
-	Title         string       `xml:"title"`
-	Link          string       `xml:"link"`
-	Description   string       `xml:"description"`
-	LastBuildDate string       `xml:"lastBuildDate"`
-	AtomLink      rssAtomLink  `xml:"atom:link"`
-	Items         []rssItem    `xml:"item"`
+	Title         string      `xml:"title"`
+	Link          string      `xml:"link"`
+	Description   string      `xml:"description"`
+	LastBuildDate string      `xml:"lastBuildDate"`
+	AtomLink      rssAtomLink `xml:"atom:link"`
+	Items         []rssItem   `xml:"item"`
 }
 
 type rssAtomLink struct {
@@ -199,12 +199,12 @@ type atomAuthor struct {
 }
 
 type atomEntry struct {
-	Title   string      `xml:"title"`
-	ID      string      `xml:"id"`
-	Link    atomLink    `xml:"link"`
-	Updated string      `xml:"updated"`
-	Summary string      `xml:"summary,omitempty"`
-	Content *atomBody   `xml:"content,omitempty"`
+	Title   string    `xml:"title"`
+	ID      string    `xml:"id"`
+	Link    atomLink  `xml:"link"`
+	Updated string    `xml:"updated"`
+	Summary string    `xml:"summary,omitempty"`
+	Content *atomBody `xml:"content,omitempty"`
 }
 
 type atomBody struct {

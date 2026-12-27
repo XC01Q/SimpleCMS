@@ -72,10 +72,10 @@ type Registry struct {
 	lifecycleMu sync.Mutex
 	mu          sync.RWMutex
 	modules     map[string]Module
-	order    []string
-	resolved []Module
-	enabled  map[string]bool
-	active   string
+	order       []string
+	resolved    []Module
+	enabled     map[string]bool
+	active      string
 
 	settings domain.SettingsRepository
 	migrator domain.ModuleMigrator

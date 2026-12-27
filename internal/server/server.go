@@ -216,6 +216,8 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		mediaSvc, mErr := cms.NewMediaService(mediaRepo, mediaDir)
 		if mErr != nil {
 			logger.Error("failed to initialize media directory", "error", mErr)
+		} else if mediaSvc != nil && cfg.MaxUploadBytes > 0 {
+			mediaSvc.SetMaxUploadBytes(cfg.MaxUploadBytes)
 		}
 
 		s.settingsRepo = settingsRepo
@@ -407,7 +409,20 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 	if s.publicH != nil {
 		notFoundFn = s.publicH.RenderNotFound
 	}
-	coreHandler = AdminRouteMiddleware(
+	var adminOpts AdminRouteOptions
+	if s.accountsSvc != nil {
+		adminOpts.UserSessionFn = func(req *http.Request) (*domain.UserSession, *domain.User) {
+			sess, u, err := s.accountsSvc.Authenticate(req)
+			if err != nil {
+				return nil, nil
+			}
+			return sess, u
+		}
+	}
+	if s.adminH != nil {
+		adminOpts.CanAccessAdminPanel = s.adminH.CanAccessAdminPanel
+	}
+	coreHandler = AdminRouteMiddlewareWithOptions(
 		func() AdminRouteState {
 			if st := s.adminRouteState.Load(); st != nil {
 				return *st
@@ -418,6 +433,7 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 		s.authMgr,
 		s.auditRepo,
 		notFoundFn,
+		adminOpts,
 	)(coreHandler)
 	if s.redirectSvc != nil && s.publicH != nil {
 		redirMW := s.redirectSvc.Middleware(func(w http.ResponseWriter, r *http.Request) {
@@ -456,6 +472,9 @@ func New(cfg config.Config, db *sqlite.DB, bus *eventbus.Bus, logger *slog.Logge
 			notFoundFn = s.publicH.RenderNotFound
 		}
 		coreHandler = s.setupSvc.SetupGuardMiddlewareWithNotFound(notFoundFn)(coreHandler)
+	}
+	if s.authMgr != nil && s.adminH != nil {
+		coreHandler = AdminNavMiddleware(s.authMgr, adminOpts, s.ActiveAdminPath)(coreHandler)
 	}
 	if s.cfMgr != nil {
 		coreHandler = s.cfMgr.OriginLockMiddleware(coreHandler)
@@ -631,7 +650,7 @@ func (s *Server) registerRoutes() {
 
 	s.setupH = handler.NewSetupHandler(s.renderer, s.setupSvc, s.mediaSvc, s.csrfMgr, s.turnstileSvc)
 	s.setupH.SetDefaultDBPath(s.cfg.DBPath)
-	s.setupH.SetOnComplete(func(_ context.Context, input cms.SetupInput) {
+	s.setupH.SetOnComplete(func(setupCtx context.Context, input cms.SetupInput) {
 		nextPath := s.ActiveAdminPath()
 		if !s.adminPathEnvLocked && strings.TrimSpace(input.AdminPath) != "" {
 			if validated, err := config.ValidateAdminPath(input.AdminPath); err == nil {
@@ -643,6 +662,7 @@ func (s *Server) registerRoutes() {
 			nextConceal = input.AdminConceal
 		}
 		s.UpdateAdminRoute(nextPath, nextConceal)
+		s.syncRBACPermissions(setupCtx)
 	})
 
 	adminPath := s.ActiveAdminPath()
@@ -714,7 +734,33 @@ func (s *Server) registerRoutes() {
 	adminH.SetBaseURL(s.cfg.BaseURL)
 	adminH.SetTOTPService(s.totpSvc, s.cfg.SecureCookies)
 	adminH.SetOAuthService(s.oauthSvc)
+	if s.accountsSvc != nil {
+		adminH.SetUserSessionResolver(func(req *http.Request) (*domain.UserSession, *domain.User) {
+			sess, u, err := s.accountsSvc.Authenticate(req)
+			if err != nil {
+				return nil, nil
+			}
+			return sess, u
+		})
+	}
+	adminH.SetOnSync(s.syncRBACPermissions)
 	s.adminH = adminH
+
+	adminSessFn := func(req *http.Request) (*domain.Session, *domain.User) {
+		if s.authMgr == nil || !s.authMgr.HasSessionCookie(req) {
+			return nil, nil
+		}
+		sess, u, err := s.authMgr.Authenticate(req)
+		if err != nil {
+			return nil, nil
+		}
+		return sess, u
+	}
+	adminPanelFn := s.adminH.CanAccessAdminPanel
+	if s.publicH != nil {
+		s.publicH.SetAdminSessionResolver(adminSessFn)
+		s.publicH.SetAdminPanelChecker(adminPanelFn)
+	}
 
 	s.securityAdmH = handler.NewSecurityAdminHandler(
 		s.renderer,
@@ -771,6 +817,7 @@ func (s *Server) registerRoutes() {
 	s.rbacAdminH.SetAdminPath(adminPath)
 
 	s.accountsPubH = handler.NewAccountsPublicHandler(s.renderer, s.settingsRepo, s.accountsSvc, s.rbacSvc, s.mediaSvc, s.csrfMgr, s.turnstileSvc)
+	s.accountsPubH.SetAdminSessionEnd(s.adminH.EndSession)
 	s.accountsPubH.SetAdminPath(adminPath)
 	s.accountsPubH.SetNotFound(publicH.RenderNotFound)
 
@@ -816,6 +863,8 @@ func (s *Server) registerRoutes() {
 				return sess, u
 			})
 		}
+		s.commentsH.SetAdminSessionResolver(adminSessFn)
+		s.commentsH.SetAdminPanelChecker(adminPanelFn)
 	}
 	if s.reactionsSvc != nil {
 		s.reactionsH = handler.NewReactionsHandler(s.renderer, s.settingsRepo, s.reactionsSvc)
@@ -839,6 +888,7 @@ func (s *Server) registerRoutes() {
 			})
 		}
 		publicH.SetBackgroundPrefs(s.bgPrefsRepo)
+		s.accountsPubH.SetBackgroundPrefs(s.bgPrefsRepo)
 	}
 
 	// Cloudflare & Turnstile Control Center

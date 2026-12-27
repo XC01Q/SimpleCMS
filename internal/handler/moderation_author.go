@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"html/template"
@@ -22,20 +23,22 @@ import (
 type AuthorEditorViewData struct {
 	AccountViewData
 
-	EditPost          *domain.Post
-	EditProject       *domain.Construct
-	MediaList         []domain.Media
-	ActiveSubmission  *domain.ModerationSubmission
-	CanPublishDirect  bool
-	PreviewHTML       template.HTML
-	PreviewKind       string
-	PreviewTitle      string
-	PreviewMeta       string
-	PreviewBodyHTML   template.HTML
-	PreviewTags       []string
-	PreviewVerified   bool
-	PreviewRepoURL    string
-	PreviewLiveURL    string
+	EditPost         *domain.Post
+	CoverImageURL    string
+	EditProject      *domain.Construct
+	MediaList        []domain.Media
+	ActiveSubmission *domain.ModerationSubmission
+	CanPublishDirect bool
+	PreviewHTML      template.HTML
+	PreviewKind      string
+	PreviewTitle     string
+	PreviewMeta      string
+	PreviewCoverURL  string
+	PreviewBodyHTML  template.HTML
+	PreviewTags      []string
+	PreviewVerified  bool
+	PreviewRepoURL   string
+	PreviewLiveURL   string
 }
 
 // ModerationAuthorHandler registers /me author slots and handles /me/posts/*, /me/projects/*, and /reports.
@@ -293,8 +296,8 @@ func (h *ModerationAuthorHandler) baseAccountData(r *http.Request, titleKey stri
 	}
 
 	var mediaList []domain.Media
-	if h.media != nil {
-		mediaList, _ = h.media.List(ctx)
+	if h.media != nil && user != nil {
+		mediaList, _ = h.media.ListByUploader(ctx, user.ID)
 	}
 
 	return AuthorEditorViewData{
@@ -308,6 +311,21 @@ func (h *ModerationAuthorHandler) baseAccountData(r *http.Request, titleKey stri
 		},
 		MediaList:        mediaList,
 		CanPublishDirect: h.authz != nil && user != nil && h.authz.Can(ctx, user, rbac.PermPostPublishDirect, nil),
+	}
+}
+
+// Keep the current selection when editing a post that predates uploader tracking.
+func (h *ModerationAuthorHandler) includeSelectedMedia(ctx context.Context, data *AuthorEditorViewData, id string) {
+	if id == "" || h.media == nil {
+		return
+	}
+	for _, m := range data.MediaList {
+		if m.ID == id {
+			return
+		}
+	}
+	if m, err := h.media.GetByID(ctx, id); err == nil {
+		data.MediaList = append(data.MediaList, *m)
 	}
 }
 
@@ -342,6 +360,8 @@ func (h *ModerationAuthorHandler) HandlePostEditGet(w http.ResponseWriter, r *ht
 
 	data := h.baseAccountData(r, "mod.me.edit_post")
 	data.EditPost = post
+	h.includeSelectedMedia(r.Context(), &data, post.OGImageID)
+	data.CoverImageURL = h.mediaURL(r.Context(), post.CoverImageID)
 	subs, _ := h.modSvc.ListMySubmissions(r.Context(), user)
 	for i := range subs {
 		if subs[i].TargetType == domain.ModTargetPost && subs[i].TargetID == post.ID {
@@ -358,12 +378,43 @@ func (h *ModerationAuthorHandler) HandlePostEditGet(w http.ResponseWriter, r *ht
 	h.renderer.RenderPage(w, http.StatusOK, "author_post_editor.html", data)
 }
 
+func (h *ModerationAuthorHandler) mediaURL(ctx context.Context, mediaID string) string {
+	mediaID = strings.TrimSpace(mediaID)
+	if mediaID == "" || h.media == nil {
+		return ""
+	}
+	m, err := h.media.GetByID(ctx, mediaID)
+	if err != nil || m == nil || m.StoredName == "" {
+		return ""
+	}
+	return "/media/" + m.StoredName
+}
+
+func (h *ModerationAuthorHandler) uploadLimit() int64 {
+	if h.media != nil {
+		return h.media.MaxUploadBytes()
+	}
+	return cms.MaxUploadBytes
+}
+
 // HandlePostSave handles POST /me/posts/save (draft save, submit-for-review, or publish_direct when permitted).
+// Supports multipart cover image upload (`cover_image`), retention (`cover_image_id`), and removal (`remove_cover`).
 func (h *ModerationAuthorHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 	_, user := currentAccountSession(r)
 	if user == nil {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
+	}
+	if isMultipartRequest(r) {
+		limit := h.uploadLimit()
+		r.Body = http.MaxBytesReader(w, r.Body, limit+(2<<20))
+		// #nosec G120 -- request body bounded by MaxBytesReader above
+		if err := r.ParseMultipartForm(limit + (1 << 20)); err != nil {
+			data := h.baseAccountData(r, "mod.me.edit_post")
+			data.Error = "Invalid multipart upload: " + err.Error()
+			h.renderer.RenderPage(w, uploadHTTPStatus(err), "author_post_editor.html", data)
+			return
+		}
 	}
 	var postID int64
 	if rawID := strings.TrimSpace(r.FormValue("id")); rawID != "" {
@@ -382,6 +433,29 @@ func (h *ModerationAuthorHandler) HandlePostSave(w http.ResponseWriter, r *http.
 		}
 	}
 
+	removeCover := r.FormValue("remove_cover") == "true" || r.FormValue("remove_cover") == "on" || r.FormValue("remove_cover") == "1"
+	submittedCoverID := strings.TrimSpace(r.FormValue("cover_image_id"))
+	_, coverFieldPresent := r.Form["cover_image_id"]
+
+	var oldCoverID, uploadedCoverID string
+	var existingPost *domain.Post
+	if postID > 0 && h.posts != nil {
+		if ex, gErr := h.posts.GetByID(r.Context(), postID); gErr == nil && ex != nil {
+			if ex.AuthorID == user.ID || (h.authz != nil && h.authz.Can(r.Context(), user, rbac.PermPostPublishDirect, nil)) {
+				existingPost = ex
+				oldCoverID = ex.CoverImageID
+			}
+		}
+	}
+
+	if postID > 0 && existingPost == nil {
+		h.renderNotFound(w, r)
+		return
+	}
+	if submittedCoverID != "" && submittedCoverID != oldCoverID {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
 	intent := strings.TrimSpace(r.FormValue("intent"))
 	in := moderation.AuthorPostInput{
 		ID:             postID,
@@ -393,11 +467,58 @@ func (h *ModerationAuthorHandler) HandlePostSave(w http.ResponseWriter, r *http.
 		SEOTitle:       r.FormValue("seo_title"),
 		SEODescription: r.FormValue("seo_description"),
 		OGImageID:      r.FormValue("og_image_id"),
+		CoverImageID:   submittedCoverID,
 		PublishDirect:  intent == "publish",
 	}
 
+	newCoverID := submittedCoverID
+	if removeCover {
+		newCoverID = ""
+	} else if isMultipartRequest(r) && h.media != nil {
+		file, hdr, fErr := r.FormFile("cover_image")
+		if fErr == nil {
+			defer file.Close()
+			if hdr.Size > 0 {
+				m, upErr := h.media.UploadForUser(r.Context(), hdr.Filename, file, false, user.ID)
+				if upErr != nil {
+					data := h.baseAccountData(r, "mod.me.edit_post")
+					data.Error = upErr.Error()
+					data.EditPost = &domain.Post{
+						ID:             postID,
+						Slug:           in.Slug,
+						Title:          in.Title,
+						Summary:        in.Summary,
+						BodyMD:         in.BodyMD,
+						Tags:           tags,
+						SEOTitle:       in.SEOTitle,
+						SEODescription: in.SEODescription,
+						OGImageID:      in.OGImageID,
+						CoverImageID:   oldCoverID,
+					}
+					data.CoverImageURL = h.mediaURL(r.Context(), oldCoverID)
+					h.renderer.RenderPage(w, uploadHTTPStatus(upErr), "author_post_editor.html", data)
+					return
+				}
+				uploadedCoverID = m.ID
+				newCoverID = m.ID
+			}
+		} else if !errors.Is(fErr, http.ErrMissingFile) {
+			data := h.baseAccountData(r, "mod.me.edit_post")
+			data.Error = "Invalid cover image upload"
+			h.renderer.RenderPage(w, http.StatusBadRequest, "author_post_editor.html", data)
+			return
+		}
+	}
+	if !removeCover && uploadedCoverID == "" && existingPost != nil && submittedCoverID == "" && !coverFieldPresent {
+		newCoverID = existingPost.CoverImageID
+	}
+	in.CoverImageID = newCoverID
+
 	post, revSub, err := h.modSvc.SaveAuthorPost(r.Context(), user, in)
 	if err != nil {
+		if uploadedCoverID != "" && h.media != nil {
+			_ = h.media.DeleteIfUnreferenced(r.Context(), uploadedCoverID)
+		}
 		if err == domain.ErrNotFound {
 			h.renderNotFound(w, r)
 			return
@@ -414,7 +535,9 @@ func (h *ModerationAuthorHandler) HandlePostSave(w http.ResponseWriter, r *http.
 			SEOTitle:       in.SEOTitle,
 			SEODescription: in.SEODescription,
 			OGImageID:      in.OGImageID,
+			CoverImageID:   oldCoverID,
 		}
+		data.CoverImageURL = h.mediaURL(r.Context(), oldCoverID)
 		status := http.StatusUnprocessableEntity
 		if err == domain.ErrForbidden {
 			status = http.StatusForbidden
@@ -424,9 +547,15 @@ func (h *ModerationAuthorHandler) HandlePostSave(w http.ResponseWriter, r *http.
 	}
 
 	if revSub != nil {
+		// Staged revision stores CoverImageID in submission metadata; keep newly uploaded file until review.
 		redirectModeration(w, r, fmt.Sprintf("/me/posts/%d/edit?staged=1", post.ID))
 		return
 	}
+
+	if oldCoverID != "" && oldCoverID != post.CoverImageID && h.media != nil {
+		_ = h.media.DeleteIfUnreferenced(r.Context(), oldCoverID)
+	}
+
 	if intent == "submit" && post.Status != domain.PostStatusPublished {
 		if _, sErr := h.modSvc.SubmitPostForReview(r.Context(), user, post.ID); sErr != nil {
 			redirectModeration(w, r, fmt.Sprintf("/me/posts/%d/edit?err=%s", post.ID, url.QueryEscape(sErr.Error())))
@@ -434,6 +563,30 @@ func (h *ModerationAuthorHandler) HandlePostSave(w http.ResponseWriter, r *http.
 		}
 	}
 	redirectModeration(w, r, fmt.Sprintf("/me/posts/%d/edit?saved=1", post.ID))
+}
+
+// HandlePostImageUpload handles POST /me/posts/upload-image for inline Markdown image insertion.
+func (h *ModerationAuthorHandler) HandlePostImageUpload(w http.ResponseWriter, r *http.Request) {
+	_, user := currentAccountSession(r)
+	if user == nil {
+		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+	if h.authz == nil || !h.authz.Can(r.Context(), user, rbac.PermPostSubmit, nil) {
+		writeJSONError(w, http.StatusForbidden, "Forbidden")
+		return
+	}
+	if h.modSvc != nil {
+		if warns, err := h.modSvc.ListActiveWarningsForUser(r.Context(), user.ID); err == nil {
+			for _, act := range warns {
+				if act.ActionType == domain.ModActionMute || act.ActionType == domain.ModActionBan {
+					writeJSONError(w, http.StatusForbidden, "Account is restricted from uploading images")
+					return
+				}
+			}
+		}
+	}
+	handleInlineImageUpload(w, r, h.media, user.ID)
 }
 
 // HandlePostSubmit handles POST /me/posts/{id}/submit.
@@ -501,6 +654,8 @@ func (h *ModerationAuthorHandler) HandlePostPreview(w http.ResponseWriter, r *ht
 	data.PreviewKind = domain.ModTargetPost
 	data.PreviewTitle = post.Title
 	data.PreviewMeta = fmt.Sprintf("/datalogs/%s · %s", post.Slug, fallbackStr(post.ModerationStatus, string(post.Status)))
+	data.PreviewCoverURL = h.mediaURL(r.Context(), post.CoverImageID)
+	data.CoverImageURL = data.PreviewCoverURL
 	// #nosec G203 -- sanitized with bluemonday.UGCPolicy()
 	data.PreviewBodyHTML = template.HTML(post.BodyHTML)
 	data.PreviewTags = post.Tags
@@ -562,6 +717,7 @@ func (h *ModerationAuthorHandler) HandleProjectEditGet(w http.ResponseWriter, r 
 	}
 	data := h.baseAccountData(r, "mod.me.edit_project")
 	data.EditProject = proj
+	h.includeSelectedMedia(r.Context(), &data, proj.OGImageID)
 	data.CanPublishDirect = h.authz != nil && h.authz.Can(r.Context(), user, rbac.PermProjectPublishDirect, nil)
 	subs, _ := h.modSvc.ListMySubmissions(r.Context(), user)
 	for i := range subs {

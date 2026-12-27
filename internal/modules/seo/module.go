@@ -41,11 +41,13 @@ func New(deps Deps) *Module {
 	return &Module{deps: deps}
 }
 
-func (m *Module) ID() string             { return "seo" }
-func (m *Module) Version() string        { return "1.0.0" }
-func (m *Module) Deps() []string         { return []string{"core"} }
-func (m *Module) OptionalDeps() []string { return []string{"datalogs", "constructs", "i18n", "cloudflare"} }
-func (m *Module) Migrations() fs.FS      { return migrationsFS }
+func (m *Module) ID() string      { return "seo" }
+func (m *Module) Version() string { return "1.0.0" }
+func (m *Module) Deps() []string  { return []string{"core"} }
+func (m *Module) OptionalDeps() []string {
+	return []string{"datalogs", "constructs", "i18n", "cloudflare"}
+}
+func (m *Module) Migrations() fs.FS { return migrationsFS }
 
 func (m *Module) Permissions() []module.Permission {
 	return []module.Permission{

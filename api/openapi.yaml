@@ -219,7 +219,7 @@ paths:
 
   /llms.txt:
     get:
-      summary: AI-crawler markdown summary of public datalogs and constructs
+      summary: Markdown summary of public datalogs and constructs for crawlers
       operationId: getLLMsTxt
       responses:
         "200":

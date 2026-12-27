@@ -11,6 +11,7 @@ SimpleCMS configures runtime infrastructure through environment variables (loade
 | `SIMPLECMS_ADDR` | `:8080` | HTTP listen address (`127.0.0.1:8080` recommended outside container bridges). |
 | `SIMPLECMS_DB_PATH` | `./data/simplecms.db` | SQLite WAL database file path (`/data/simplecms.db` inside container). |
 | `SIMPLECMS_MEDIA_DIR` | `./data/media` | Uploaded and dithered media storage directory. |
+| `SIMPLECMS_MAX_UPLOAD_BYTES` | `5242880` (`5 MiB`) | Maximum upload size in bytes, clamped to `65536..52428800` (`64 KiB..50 MiB`). |
 | `SIMPLECMS_BACKUP_DIR` | `./data/backups` | Managed backup archive directory created with `0o750` permissions. |
 | `SIMPLECMS_DB_ENGINE` | `sqlite` | Database engine selector: `sqlite` (default), `postgres`, or `mysql`. |
 | `SIMPLECMS_DB_HOST` | `""` | Database server host (required for `postgres` and `mysql`). |
@@ -83,3 +84,18 @@ make quickstart
 make scripts-check
 make ci
 ```
+
+## Content limits in Unicode code points
+
+| | Max |
+|---|---:|
+| Post title | 200 |
+| Slug | 120 |
+| Summary | 500 |
+| Body | 200000 |
+| Tags | 20 × 48 |
+| Project name | 120 |
+| Description | 2000 |
+| Comment | 2000 (50–10000) |
+| Profile name | 64 |
+| Bio | 500 |

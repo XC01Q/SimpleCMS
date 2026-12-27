@@ -40,10 +40,10 @@ func DialectFor(engine Engine) Dialect {
 
 type sqliteDialect struct{}
 
-func (sqliteDialect) Engine() Engine                  { return EngineSQLite }
-func (sqliteDialect) Rebind(query string) string      { return query }
-func (sqliteDialect) TranslateDDL(sql string) string  { return sql }
-func (sqliteDialect) SupportsReturningID() bool       { return false }
+func (sqliteDialect) Engine() Engine                 { return EngineSQLite }
+func (sqliteDialect) Rebind(query string) string     { return query }
+func (sqliteDialect) TranslateDDL(sql string) string { return sql }
+func (sqliteDialect) SupportsReturningID() bool      { return false }
 func (sqliteDialect) TableExistsQuery() string {
 	return "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?"
 }

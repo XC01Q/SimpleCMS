@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"html/template"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,23 +26,25 @@ import (
 
 // PublicHandler serves public pages (/, /datalogs, /constructs, /media/*, /og/*.png).
 type PublicHandler struct {
-	renderer   *TemplateRenderer
-	settings   domain.SettingsRepository
-	posts      *cms.PostService
-	constructs *cms.ConstructService
-	media      *cms.MediaService
-	metrics    *metrics.Collector
-	turnstile  *turnstile.Service
-	ogGen      *seo.OGGenerator
-	notFound   *seo.NotFoundTracker
-	seoH       *SEOHandler
-	userFn     func(*http.Request) *domain.User
-	userSessFn func(*http.Request) (*domain.UserSession, *domain.User)
-	adminAuth  *auth.Manager
-	authorizer domain.Authorizer
-	bgPrefs    domain.BackgroundPrefsRepository
-	adminPath  string
-	modCheck   func(string) bool
+	renderer     *TemplateRenderer
+	settings     domain.SettingsRepository
+	posts        *cms.PostService
+	constructs   *cms.ConstructService
+	media        *cms.MediaService
+	metrics      *metrics.Collector
+	turnstile    *turnstile.Service
+	ogGen        *seo.OGGenerator
+	notFound     *seo.NotFoundTracker
+	seoH         *SEOHandler
+	userFn       func(*http.Request) *domain.User
+	userSessFn   func(*http.Request) (*domain.UserSession, *domain.User)
+	adminSessFn  func(*http.Request) (*domain.Session, *domain.User)
+	adminPanelFn func(context.Context, *domain.User) bool
+	adminAuth    *auth.Manager
+	authorizer   domain.Authorizer
+	bgPrefs      domain.BackgroundPrefsRepository
+	adminPath    string
+	modCheck     func(string) bool
 }
 
 // SetCurrentUserResolver attaches a callback to resolve the active end-user account for HUD navigation.
@@ -51,6 +55,16 @@ func (h *PublicHandler) SetCurrentUserResolver(fn func(*http.Request) *domain.Us
 // SetUserSessionResolver attaches a callback to resolve end-user session and CSRF token for public report forms.
 func (h *PublicHandler) SetUserSessionResolver(fn func(*http.Request) (*domain.UserSession, *domain.User)) {
 	h.userSessFn = fn
+}
+
+// SetAdminSessionResolver attaches a callback to resolve authenticated admin panel sessions.
+func (h *PublicHandler) SetAdminSessionResolver(fn func(*http.Request) (*domain.Session, *domain.User)) {
+	h.adminSessFn = fn
+}
+
+// SetAdminPanelChecker attaches a callback checking whether a user is authorized to access the admin panel.
+func (h *PublicHandler) SetAdminPanelChecker(fn func(context.Context, *domain.User) bool) {
+	h.adminPanelFn = fn
 }
 
 // SetModerationAuth wires admin session & RBAC authorizer for authenticated ?preview=1 checks.
@@ -129,16 +143,7 @@ func (h *PublicHandler) siteContextWithSettings(r *http.Request) (SiteContext, s
 	} else if h.userFn != nil && sc.ModAccounts {
 		sc.CurrentUser = h.userFn(r)
 	}
-	if sc.CurrentUser != nil && sc.ModBackground && h.bgPrefs != nil {
-		if pref, err := h.bgPrefs.GetByUser(r.Context(), sc.CurrentUser.ID); err == nil && pref != nil {
-			if pref.Mode != "" {
-				sc.UserBgMode = NormalizeBackgroundMode(pref.Mode)
-			}
-			sc.UserBgScene = pref.Scene
-			sc.UserBgPreset = pref.Preset
-			sc.UserBgSeed = pref.Seed
-		}
-	}
+	sc.applyAppearance(r.Context(), sc.CurrentUser, h.bgPrefs)
 	if h.turnstile != nil {
 		cliTS := h.turnstile.PublicConfig(r.Context(), "cli")
 		sc.TurnstileAnyEnabled = h.turnstile.IsAnyEnabled(r.Context())
@@ -496,11 +501,187 @@ func (h *PublicHandler) HandleHome(w http.ResponseWriter, r *http.Request) {
 		RecentPosts:     recentPosts,
 		Constructs:      constructs,
 	}
+	setDualResponseVary(w)
+	if sc.CurrentUser != nil {
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
 	h.renderer.RenderPageWithETag(w, r, http.StatusOK, "home.html", data)
 }
 
-// HandleDatalogs renders 01 // DATALOGS archive or HTMX search/filter partial.
+const datalogsPageSize = 20
+
+type datalogTagChip struct {
+	Name   string
+	Count  int64
+	Active bool
+	URL    string
+}
+
+type datalogPageData struct {
+	PageViewData
+	SlotData      PageViewData
+	CoverImageURL string
+	FilterQuery   string
+	CurrentPage   int
+	HasPrev       bool
+	HasNext       bool
+	PrevPageURL   string
+	NextPageURL   string
+	AllTagURL     string
+	TagChips      []datalogTagChip
+	LangParam     string
+}
+
+func setDualResponseVary(w http.ResponseWriter) {
+	w.Header().Set("Vary", "HX-Request, HX-Target, Cookie, Accept-Language")
+}
+
+func parsePageParam(raw string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || n < 1 {
+		return 1
+	}
+	if n > 10000 {
+		return 10000
+	}
+	return n
+}
+
+func encodeDatalogQuery(tag, q, langParam string, page int) string {
+	vals := url.Values{}
+	if tag != "" {
+		vals.Set("tag", tag)
+	}
+	if q != "" {
+		vals.Set("q", q)
+	}
+	if langParam != "" {
+		vals.Set("lang", langParam)
+	}
+	if page > 1 {
+		vals.Set("page", strconv.Itoa(page))
+	}
+	if enc := vals.Encode(); enc != "" {
+		return "?" + enc
+	}
+	return ""
+}
+
+func buildTagChips(basePath string, tags []domain.NameCount, activeTag, q, langParam string) (string, []datalogTagChip) {
+	allURL := basePath + encodeDatalogQuery("", q, langParam, 1)
+	if len(tags) == 0 {
+		return allURL, nil
+	}
+	chips := make([]datalogTagChip, 0, len(tags))
+	for _, t := range tags {
+		chips = append(chips, datalogTagChip{
+			Name:   t.Name,
+			Count:  t.Count,
+			Active: strings.EqualFold(activeTag, t.Name),
+			URL:    basePath + encodeDatalogQuery(t.Name, q, langParam, 1),
+		})
+	}
+	return allURL, chips
+}
+
+func (h *PublicHandler) resolveCoverImageURL(ctx context.Context, post *domain.Post) string {
+	if post == nil || strings.TrimSpace(post.CoverImageID) == "" || h.media == nil {
+		return ""
+	}
+	m, err := h.media.GetByID(ctx, post.CoverImageID)
+	if err != nil || m == nil || strings.TrimSpace(m.StoredName) == "" {
+		return ""
+	}
+	return "/media/" + filepath.Base(m.StoredName)
+}
+
+func (h *PublicHandler) isAuthorizedAdminUser(ctx context.Context, user *domain.User) bool {
+	if user == nil {
+		return false
+	}
+	if h.adminPanelFn != nil {
+		return h.adminPanelFn(ctx, user)
+	}
+	if h.authorizer != nil {
+		return h.authorizer.Can(ctx, user, rbac.PermModerationReview, nil)
+	}
+	return false
+}
+
+func (h *PublicHandler) resolveAdminSession(r *http.Request) (*domain.Session, *domain.User) {
+	if r == nil {
+		return nil, nil
+	}
+	if h.adminSessFn != nil {
+		if sess, user := h.adminSessFn(r); sess != nil && user != nil && h.isAuthorizedAdminUser(r.Context(), user) {
+			return sess, user
+		}
+	}
+	if h.adminAuth != nil {
+		if sess, user, err := h.adminAuth.Authenticate(r); err == nil && sess != nil && user != nil && h.isAuthorizedAdminUser(r.Context(), user) {
+			return sess, user
+		}
+	}
+	return nil, nil
+}
+
+func (h *PublicHandler) buildDatalogViewData(r *http.Request, base PageViewData, tag, q, langParam string, page int, hasNext bool) datalogPageData {
+	archivePath := LangPath(base.Lang, base.SiteLang, "/datalogs")
+	allTagURL, chips := buildTagChips(archivePath, base.AllTags, tag, q, langParam)
+	slotData := base
+	if slotData.CurrentUser == nil {
+		if admSess, admUser := h.resolveAdminSession(r); admSess != nil && admUser != nil {
+			slotData.CurrentUser = admUser
+			slotData.UserCSRFToken = admSess.CSRFToken
+		}
+	}
+	hasPrev := page > 1
+	prevURL := ""
+	if hasPrev {
+		prevURL = archivePath + encodeDatalogQuery(tag, q, langParam, page-1)
+	}
+	nextURL := ""
+	if hasNext {
+		nextURL = archivePath + encodeDatalogQuery(tag, q, langParam, page+1)
+	}
+	return datalogPageData{
+		PageViewData:  base,
+		SlotData:      slotData,
+		CoverImageURL: h.resolveCoverImageURL(r.Context(), base.ActivePost),
+		FilterQuery:   encodeDatalogQuery(tag, q, langParam, page),
+		CurrentPage:   page,
+		HasPrev:       hasPrev,
+		HasNext:       hasNext,
+		PrevPageURL:   prevURL,
+		NextPageURL:   nextURL,
+		AllTagURL:     allTagURL,
+		TagChips:      chips,
+		LangParam:     langParam,
+	}
+}
+
+func (h *PublicHandler) listPublishedDatalogPage(ctx context.Context, tag, q, langParam string, page int) ([]domain.Post, bool, error) {
+	offset := (page - 1) * datalogsPageSize
+	fetched, err := h.posts.List(ctx, domain.PostFilter{
+		Status: domain.PostStatusPublished,
+		Tag:    tag,
+		Query:  q,
+		Lang:   langParam,
+		Limit:  datalogsPageSize + 1,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if len(fetched) > datalogsPageSize {
+		return fetched[:datalogsPageSize], true, nil
+	}
+	return fetched, false, nil
+}
+
+// HandleDatalogs renders 01 // DATALOGS archive or HTMX workspace/list partial.
 func (h *PublicHandler) HandleDatalogs(w http.ResponseWriter, r *http.Request) {
+	setDualResponseVary(w)
 	sc, gs := h.siteContextWithSettings(r)
 	if !sc.FeatureDatalogs {
 		h.RenderErrorStatus(w, r, http.StatusNotFound, "404 // DATALOGS_DISABLED", "Datalogs module is disabled on this node.")
@@ -509,17 +690,17 @@ func (h *PublicHandler) HandleDatalogs(w http.ResponseWriter, r *http.Request) {
 
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	tag := strings.TrimSpace(r.URL.Query().Get("tag"))
-	filtered := q != "" || tag != ""
+	langParam := strings.TrimSpace(r.URL.Query().Get("lang"))
+	if langParam != "" && !i18n.IsSupported(langParam) {
+		langParam = ""
+	}
+	page := parsePageParam(r.URL.Query().Get("page"))
+	filtered := q != "" || tag != "" || langParam != "" || page > 1
 	if filtered {
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	}
 
-	posts, err := h.posts.List(r.Context(), domain.PostFilter{
-		Status: domain.PostStatusPublished,
-		Tag:    tag,
-		Query:  q,
-		Limit:  50,
-	})
+	posts, hasNext, err := h.listPublishedDatalogPage(r.Context(), tag, q, langParam, page)
 	if err != nil {
 		http.Error(w, "Failed to load datalogs", http.StatusInternalServerError)
 		return
@@ -544,7 +725,7 @@ func (h *PublicHandler) HandleDatalogs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	data := PageViewData{
+	pv := PageViewData{
 		SiteContext:     sc,
 		HeadSEO:         hs,
 		PageTitle:       "01 // DATALOGS",
@@ -559,17 +740,33 @@ func (h *PublicHandler) HandleDatalogs(w http.ResponseWriter, r *http.Request) {
 		Query:           q,
 		Breadcrumbs:     crumbs,
 	}
+	data := h.buildDatalogViewData(r, pv, tag, q, langParam, page, hasNext)
 
-	if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "datalog-list-container" {
-		h.renderer.RenderPartial(w, http.StatusOK, "datalog_list", data)
-		return
+	if r.Header.Get("HX-Request") == "true" {
+		target := r.Header.Get("HX-Target")
+		if target == "datalogs-workspace" {
+			w.Header().Set("Cache-Control", "no-store")
+			h.renderer.RenderPartial(w, http.StatusOK, "datalogs_workspace", data)
+			return
+		}
+		if target == "datalog-list-container" {
+			w.Header().Set("Cache-Control", "no-store")
+			h.renderer.RenderPartial(w, http.StatusOK, "datalog_list", data)
+			return
+		}
 	}
 
+	if data.SlotData.CurrentUser != nil {
+		w.Header().Set("Cache-Control", "private, no-store")
+		h.renderer.RenderPage(w, http.StatusOK, "datalogs.html", data)
+		return
+	}
 	h.renderer.RenderPageWithETag(w, r, http.StatusOK, "datalogs.html", data)
 }
 
-// HandleDatalogDetail renders a specific published datalog entry or its HTMX article partial.
+// HandleDatalogDetail renders a specific published datalog entry or its HTMX workspace/article partial.
 func (h *PublicHandler) HandleDatalogDetail(w http.ResponseWriter, r *http.Request) {
+	setDualResponseVary(w)
 	sc, gs := h.siteContextWithSettings(r)
 	if !sc.FeatureDatalogs {
 		h.RenderErrorStatus(w, r, http.StatusNotFound, "404 // DATALOGS_DISABLED", "Datalogs module is disabled on this node.")
@@ -655,7 +852,15 @@ func (h *PublicHandler) HandleDatalogDetail(w http.ResponseWriter, r *http.Reque
 	))
 	hs.JSONLDScripts = appendJSONLD(hs.JSONLDScripts, seo.BuildBreadcrumbJSONLD(crumbs))
 
-	data := PageViewData{
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	tag := strings.TrimSpace(r.URL.Query().Get("tag"))
+	langParam := strings.TrimSpace(r.URL.Query().Get("lang"))
+	if langParam != "" && !i18n.IsSupported(langParam) {
+		langParam = ""
+	}
+	page := parsePageParam(r.URL.Query().Get("page"))
+
+	pv := PageViewData{
 		SiteContext:        sc,
 		HeadSEO:            hs,
 		PageTitle:          post.Title,
@@ -664,6 +869,8 @@ func (h *PublicHandler) HandleDatalogDetail(w http.ResponseWriter, r *http.Reque
 		CanonicalURL:       canonical,
 		ActiveNav:          "datalogs",
 		ActivePost:         post,
+		ActiveTag:          tag,
+		Query:              q,
 		IsPreview:          isPreview,
 		Breadcrumbs:        crumbs,
 		TranslationLinks:   transLinks,
@@ -673,19 +880,30 @@ func (h *PublicHandler) HandleDatalogDetail(w http.ResponseWriter, r *http.Reque
 	}
 
 	if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "datalog-article-container" {
+		w.Header().Set("Cache-Control", "no-store")
+		data := h.buildDatalogViewData(r, pv, tag, q, langParam, page, false)
 		h.renderer.RenderPartial(w, http.StatusOK, "datalog_article", data)
 		return
 	}
 
-	posts, _ := h.posts.List(r.Context(), domain.PostFilter{
-		Status: domain.PostStatusPublished,
-		Limit:  50,
-	})
+	posts, hasNext, _ := h.listPublishedDatalogPage(r.Context(), tag, q, langParam, page)
 	tags, _ := h.posts.ListAllTags(r.Context())
-	data.Posts = posts
-	data.AllTags = tags
+	pv.Posts = posts
+	pv.AllTags = tags
+	data := h.buildDatalogViewData(r, pv, tag, q, langParam, page, hasNext)
+
+	if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "datalogs-workspace" {
+		w.Header().Set("Cache-Control", "no-store")
+		h.renderer.RenderPartial(w, http.StatusOK, "datalogs_workspace", data)
+		return
+	}
 
 	if isPreview {
+		h.renderer.RenderPage(w, http.StatusOK, "datalogs.html", data)
+		return
+	}
+	if data.SlotData.CurrentUser != nil {
+		w.Header().Set("Cache-Control", "private, no-store")
 		h.renderer.RenderPage(w, http.StatusOK, "datalogs.html", data)
 		return
 	}
@@ -706,12 +924,8 @@ func (h *PublicHandler) canPreviewUnpublishedPost(r *http.Request, post *domain.
 			}
 		}
 	}
-	if h.adminAuth != nil {
-		if _, admUser, err := h.adminAuth.Authenticate(r); err == nil && admUser != nil {
-			if h.authorizer == nil || h.authorizer.Can(r.Context(), admUser, rbac.PermModerationReview, nil) {
-				return true
-			}
-		}
+	if _, admUser := h.resolveAdminSession(r); admUser != nil {
+		return true
 	}
 	return false
 }
@@ -777,6 +991,10 @@ func (h *PublicHandler) HandleConstructs(w http.ResponseWriter, r *http.Request)
 		ActiveNav:       "constructs",
 		ConstructCards:  cards,
 	}
+	setDualResponseVary(w)
+	if sc.CurrentUser != nil {
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
 	h.renderer.RenderPageWithETag(w, r, http.StatusOK, "constructs.html", data)
 }
 
@@ -834,7 +1052,80 @@ func (h *PublicHandler) HandleOGImage(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(pngBytes) // #nosec G705 -- binary PNG output with fixed image/png Content-Type
 }
 
-// HandleMedia serves stored uploaded media files safely without path traversal.
+func (h *PublicHandler) lookupMediaByFilename(ctx context.Context, clean string) *domain.Media {
+	if h.media == nil || clean == "" {
+		return nil
+	}
+	base := strings.TrimSuffix(clean, filepath.Ext(clean))
+	base = strings.TrimSuffix(base, "_dither")
+	if base != "" {
+		if m, err := h.media.GetByID(ctx, base); err == nil && m != nil {
+			if m.StoredName == clean || m.DitheredName == clean {
+				return m
+			}
+		}
+	}
+	list, err := h.media.List(ctx)
+	if err != nil {
+		return nil
+	}
+	for i := range list {
+		if list[i].StoredName == clean || list[i].DitheredName == clean {
+			return &list[i]
+		}
+	}
+	return nil
+}
+
+func (h *PublicHandler) userOwnsPostWithMedia(ctx context.Context, userID int64, m *domain.Media) bool {
+	if h.posts == nil || userID <= 0 || m == nil {
+		return false
+	}
+	posts, err := h.posts.List(ctx, domain.PostFilter{
+		AuthorID: userID,
+		Limit:    200,
+	})
+	if err != nil {
+		return false
+	}
+	for _, p := range posts {
+		if p.CoverImageID == m.ID || p.OGImageID == m.ID {
+			return true
+		}
+		if m.StoredName != "" && strings.Contains(p.BodyMD, "/media/"+m.StoredName) {
+			return true
+		}
+		if m.DitheredName != "" && strings.Contains(p.BodyMD, "/media/"+m.DitheredName) {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *PublicHandler) canViewPrivateMedia(r *http.Request, m *domain.Media) bool {
+	if r == nil {
+		return false
+	}
+	if _, admUser := h.resolveAdminSession(r); admUser != nil {
+		return true
+	}
+	if h.userSessFn != nil {
+		if _, u := h.userSessFn(r); u != nil {
+			if h.authorizer != nil && h.authorizer.Can(r.Context(), u, rbac.PermModerationReview, nil) {
+				return true
+			}
+			if m != nil && (u.ID > 0 && m.UploaderID == u.ID || u.AvatarID != "" && u.AvatarID == m.ID) {
+				return true
+			}
+			if m != nil && h.userOwnsPostWithMedia(r.Context(), u.ID, m) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// HandleMedia serves stored uploaded media files safely without path traversal, gating non-public assets.
 func (h *PublicHandler) HandleMedia(w http.ResponseWriter, r *http.Request) {
 	if h.media == nil {
 		http.NotFound(w, r)
@@ -842,7 +1133,7 @@ func (h *PublicHandler) HandleMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	filename := r.PathValue("filename")
 	clean := filepath.Base(filename)
-	if clean == "." || clean == ".." || clean == "" || clean != filename {
+	if clean == "." || clean == ".." || clean == "" || clean != filename || strings.ContainsAny(filename, "/\\\x00") {
 		http.NotFound(w, r)
 		return
 	}
@@ -850,6 +1141,29 @@ func (h *PublicHandler) HandleMedia(w http.ResponseWriter, r *http.Request) {
 	info, err := fs.Stat(fsys, clean)
 	if err != nil {
 		http.NotFound(w, r)
+		return
+	}
+
+	mediaRec := h.lookupMediaByFilename(r.Context(), clean)
+	if mediaRec == nil || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	isPublic, err := h.media.IsMediaPubliclyAccessible(r.Context(), mediaRec.ID)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !isPublic {
+		if !h.canViewPrivateMedia(r, mediaRec) {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Vary", "Cookie")
+		http.ServeFileFS(w, r, fsys, clean)
 		return
 	}
 

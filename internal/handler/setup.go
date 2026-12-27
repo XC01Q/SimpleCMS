@@ -265,6 +265,8 @@ func (h *SetupHandler) HandlePost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Run onComplete after preset/module sync so runtime admin route and RBAC permissions
+	// reflect newly enabled modules on fresh community/full installs.
 	if h.onComplete != nil {
 		h.onComplete(r.Context(), input)
 	}
@@ -391,8 +393,23 @@ func (h *SetupHandler) HandleTestDB(w http.ResponseWriter, r *http.Request) {
 }
 
 func validateSetupInputPreUpload(input cms.SetupInput) error {
-	if strings.TrimSpace(input.SiteName) == "" {
-		return fmt.Errorf("%w: site name is required", domain.ErrValidation)
+	if _, err := domain.ValidateRequiredText("site_name", input.SiteName, domain.MaxSiteNameLen); err != nil {
+		return err
+	}
+	if _, err := domain.ValidateOptionalText("site_domain", input.SiteDomain, domain.MaxSiteDomainLen); err != nil {
+		return err
+	}
+	if _, err := domain.ValidateOptionalText("site_subtitle", input.SiteSubtitle, domain.MaxSiteSubtitleLen); err != nil {
+		return err
+	}
+	if _, err := domain.ValidateOptionalText("owner_name", input.OwnerName, domain.MaxOwnerNameLen); err != nil {
+		return err
+	}
+	if _, err := domain.ValidateOptionalText("owner_role", input.OwnerRole, domain.MaxOwnerRoleLen); err != nil {
+		return err
+	}
+	if _, err := domain.ValidateOptionalText("owner_bio", input.OwnerBio, domain.MaxOwnerBioLen); err != nil {
+		return err
 	}
 	if len(strings.TrimSpace(input.AdminUser)) < 3 {
 		return fmt.Errorf("%w: admin username must be at least 3 characters", domain.ErrValidation)
@@ -450,7 +467,7 @@ func (h *SetupHandler) resolveAllowedSQLiteProbePath(rawPath string) (safePath s
 		return ":memory:", "", nil
 	}
 	lower := strings.ToLower(p)
-	if strings.HasPrefix(lower, "file:") || strings.ContainsAny(p, "?#\x00\r\n") || strings.Contains(p, "..") {
+	if strings.HasPrefix(lower, "file:") || strings.Contains(filepath.Base(p), "#") || strings.ContainsAny(p, "?\x00\r\n") || strings.Contains(p, "..") {
 		return "", "", errors.New("disallowed sqlite URI or traversal")
 	}
 	if h.defaultDBPath == "" || h.defaultDBPath == ":memory:" || strings.HasPrefix(strings.ToLower(h.defaultDBPath), "file::memory:") {
@@ -474,11 +491,15 @@ func (h *SetupHandler) resolveAllowedSQLiteProbePath(rawPath string) (safePath s
 		return "", "", errors.New("sqlite path outside configured data directory")
 	}
 	// #nosec G703 -- absTarget is cleaned and constrained to filepath.Dir(absDefault) above.
-	if info, statErr := os.Lstat(absTarget); statErr == nil {
+	info, statErr := os.Lstat(absTarget)
+	if statErr == nil {
 		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 			return "", "", errors.New("sqlite probe path must be a regular file")
 		}
 		return absTarget, "", nil
+	}
+	if !errors.Is(statErr, os.ErrNotExist) {
+		return "", "", statErr
 	}
 	return absTarget, absTarget, nil
 }

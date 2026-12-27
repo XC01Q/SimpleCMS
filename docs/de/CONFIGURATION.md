@@ -11,6 +11,7 @@ SimpleCMS konfiguriert Infrastruktur über Umgebungsvariablen (`.env` in Docker 
 | `SIMPLECMS_ADDR` | `:8080` | HTTP-Listen-Adresse (`127.0.0.1:8080` außerhalb von Container-Bridges empfohlen). |
 | `SIMPLECMS_DB_PATH` | `./data/simplecms.db` | Pfad zur SQLite-WAL-Datenbank (`/data/simplecms.db` im Container). |
 | `SIMPLECMS_MEDIA_DIR` | `./data/media` | Speicherverzeichnis für hochgeladene und gerasterte Medien. |
+| `SIMPLECMS_MAX_UPLOAD_BYTES` | `5242880` (`5 MiB`) | Maximale Upload-Größe in Bytes, begrenzt auf `65536..52428800` (`64 KiB..50 MiB`). |
 | `SIMPLECMS_BACKUP_DIR` | `./data/backups` | Verzeichnis für verwaltete Backup-Archive (`0o750`-Rechte). |
 | `SIMPLECMS_DB_ENGINE` | `sqlite` | Datenbank-Engine: `sqlite` (Standard), `postgres` oder `mysql`. |
 | `SIMPLECMS_DB_HOST` | `""` | Datenbank-Server-Host (erforderlich für `postgres` und `mysql`). |
@@ -83,3 +84,18 @@ make quickstart
 make scripts-check
 make ci
 ```
+
+## Grenzen in Unicode-Codepunkten
+
+| | Max |
+|---|---:|
+| Beitragstitel | 200 |
+| URL-Kürzel | 120 |
+| Kurzfassung | 500 |
+| Text | 200000 |
+| Schlagwörter | 20 × 48 |
+| Projektname | 120 |
+| Beschreibung | 2000 |
+| Kommentar | 2000 (50–10000) |
+| Anzeigename | 64 |
+| Biografie | 500 |

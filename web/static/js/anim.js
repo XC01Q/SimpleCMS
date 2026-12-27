@@ -34,22 +34,6 @@
     return (window.SimpleCMSI18n && window.SimpleCMSI18n[key]) || fallback;
   }
 
-  function setAnimState(enabled, persist, silent) {
-    var val = enabled ? "on" : "off";
-    document.documentElement.setAttribute("data-anim", val);
-    if (persist) {
-      try { localStorage.setItem("simplecms_anim", val); } catch (e) {}
-    }
-    var btn = document.getElementById("anim-toggle");
-    if (btn) {
-      var lblOn = btn.getAttribute("data-label-on") || tr("hud.anim_on", "[ANIM: ON]");
-      var lblOff = btn.getAttribute("data-label-off") || tr("hud.anim_off", "[ANIM: OFF]");
-      btn.textContent = enabled ? lblOn : lblOff;
-      btn.setAttribute("aria-pressed", enabled ? "true" : "false");
-    }
-    if (!silent) showToast(enabled ? tr("js.anim_enabled", "Animations enabled") : tr("js.anim_disabled", "Animations disabled"));
-  }
-
   function decryptText(el) {
     var orig = el.textContent;
     if (!orig || orig.length > 48) return;
@@ -156,8 +140,6 @@
       topoRaf = requestAnimationFrame(tick);
     }
     document.addEventListener("visibilitychange", schedule);
-    var animBtn = document.getElementById("anim-toggle");
-    if (animBtn) animBtn.addEventListener("click", function () { setTimeout(schedule, 0); });
     if (typeof IntersectionObserver !== "undefined") {
       var io = new IntersectionObserver(function (es) {
         inView = !es.length || es[0].isIntersecting;
@@ -169,16 +151,6 @@
   }
 
   document.addEventListener("DOMContentLoaded", function () {
-    // Sync HUD toggle button
-    setAnimState(document.documentElement.getAttribute("data-anim") !== "off", false, true);
-    var toggle = document.getElementById("anim-toggle");
-    if (toggle) {
-      toggle.addEventListener("click", function () {
-        var next = document.documentElement.getAttribute("data-anim") === "off";
-        setAnimState(next, true, false);
-      });
-    }
-
     // Boot indicator once per session on public pages
     if (animOn() && !isAdmin()) {
       try {
@@ -199,25 +171,6 @@
 
       // Brief title decrypt on public headers
       document.querySelectorAll(".window-title, [data-decrypt]").forEach(decryptText);
-    }
-
-    // Theme glitch & toast on theme selector change
-    var sel = document.getElementById("theme-switcher");
-    var glitchTimer = 0;
-    if (sel) {
-      sel.addEventListener("change", function () {
-        if (animOn() && !isAdmin()) {
-          document.body.classList.remove("sc-theme-glitch");
-          if (glitchTimer) clearTimeout(glitchTimer);
-          requestAnimationFrame(function () {
-            requestAnimationFrame(function () {
-              document.body.classList.add("sc-theme-glitch");
-              glitchTimer = setTimeout(function () { document.body.classList.remove("sc-theme-glitch"); }, 240);
-            });
-          });
-        }
-        showToast(tr("js.theme_toast", "Theme: {name}").replace("{name}", sel.value));
-      });
     }
 
     // Button & pill pointer ripple
@@ -270,7 +223,6 @@
   window.addEventListener("pagereveal", handleVT);
 
   window.SimpleCMSAnim = {
-    toast: showToast,
-    setEnabled: function (v) { setAnimState(!!v, true, false); }
+    toast: showToast
   };
 })();

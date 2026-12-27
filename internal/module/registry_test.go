@@ -32,13 +32,13 @@ type stubModule struct {
 	jobs       []module.Job
 }
 
-func (s stubModule) ID() string              { return s.id }
-func (s stubModule) Version() string         { return s.version }
-func (s stubModule) Deps() []string          { return s.deps }
-func (s stubModule) Migrations() fs.FS       { return s.migrations }
-func (s stubModule) Assets() fs.FS           { return s.assets }
+func (s stubModule) ID() string                 { return s.id }
+func (s stubModule) Version() string            { return s.version }
+func (s stubModule) Deps() []string             { return s.deps }
+func (s stubModule) Migrations() fs.FS          { return s.migrations }
+func (s stubModule) Assets() fs.FS              { return s.assets }
 func (s stubModule) NavItems() []module.NavItem { return s.navs }
-func (s stubModule) Jobs() []module.Job      { return s.jobs }
+func (s stubModule) Jobs() []module.Job         { return s.jobs }
 func (s stubModule) Routes(r module.Router) {
 	if s.routePath == "" {
 		return

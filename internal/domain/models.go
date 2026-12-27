@@ -40,6 +40,7 @@ type Session struct {
 
 // Media represents an uploaded asset and its optional Floyd-Steinberg dithered variant.
 type Media struct {
+	UploaderID   int64 `json:"-"`
 	ID           string
 	OriginalName string
 	StoredName   string
@@ -77,10 +78,11 @@ type Post struct {
 	UpdatedAt      time.Time
 
 	// SEO fields
-	SEOTitle       string
-	SEODescription string
-	CanonicalURL   string
-	OGImageID      string
+	SEOTitle         string
+	SEODescription   string
+	CanonicalURL     string
+	OGImageID        string
+	CoverImageID     string
 	NoIndex          bool
 	Lang             string
 	TranslationGroup string

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -18,6 +19,54 @@ import (
 // ErrMuted indicates an account has an active moderation mute preventing new submissions or reports.
 var ErrMuted = errors.New("account is temporarily muted from submitting content")
 
+// Uploaded filenames use the media UUID, optionally followed by _dither.
+var localMediaRef = regexp.MustCompile(`(?i)/media/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:_dither)?[.](?:jpg|png|gif)`)
+
+func (s *Service) checkAuthorMedia(ctx context.Context, userID int64, id, previous string) error {
+	id = strings.TrimSpace(id)
+	if id == "" || id == previous {
+		return nil
+	}
+	if s.media == nil || userID <= 0 {
+		return domain.ErrForbidden
+	}
+	m, err := s.media.GetByID(ctx, id)
+	if err != nil {
+		return domain.ErrForbidden
+	}
+	if m.UploaderID == userID {
+		return nil
+	}
+	public, err := s.media.IsMediaPubliclyAccessible(ctx, id)
+	if err != nil || !public {
+		return domain.ErrForbidden
+	}
+	return nil
+}
+
+func (s *Service) checkPostMedia(ctx context.Context, userID int64, in AuthorPostInput, previous domain.Post) error {
+	if err := s.checkAuthorMedia(ctx, userID, in.OGImageID, previous.OGImageID); err != nil {
+		return err
+	}
+	if err := s.checkAuthorMedia(ctx, userID, in.CoverImageID, previous.CoverImageID); err != nil {
+		return err
+	}
+	seen := make(map[string]bool)
+	for _, ref := range localMediaRef.FindAllStringSubmatch(previous.BodyMD, -1) {
+		seen[strings.ToLower(ref[1])] = true
+	}
+	for _, ref := range localMediaRef.FindAllStringSubmatch(in.BodyMD, -1) {
+		id := strings.ToLower(ref[1])
+		if !seen[id] {
+			if err := s.checkAuthorMedia(ctx, userID, id, ""); err != nil {
+				return err
+			}
+			seen[id] = true
+		}
+	}
+	return nil
+}
+
 // AuthorPostInput contains fields editable by an author in the /me portal.
 type AuthorPostInput struct {
 	ID             int64
@@ -29,6 +78,7 @@ type AuthorPostInput struct {
 	SEOTitle       string
 	SEODescription string
 	OGImageID      string
+	CoverImageID   string
 	PublishDirect  bool
 }
 
@@ -53,6 +103,7 @@ type submissionMeta struct {
 	SEOTitle       string `json:"seo_title,omitempty"`
 	SEODescription string `json:"seo_description,omitempty"`
 	OGImageID      string `json:"og_image_id,omitempty"`
+	CoverImageID   string `json:"cover_image_id,omitempty"`
 }
 
 type actionUserSnapshot struct {
@@ -71,20 +122,20 @@ type actionConstructSnapshot struct {
 
 // Service implements moderation lifecycle, queue review, auto-trust promotion, reports, and reversible actions.
 type Service struct {
-	repo       domain.ModerationRepository
-	posts      *cms.PostService
-	constructs *cms.ConstructService
-	media      *cms.MediaService
+	repo          domain.ModerationRepository
+	posts         *cms.PostService
+	constructs    *cms.ConstructService
+	media         *cms.MediaService
 	mdRenderer    *cms.MarkdownRenderer
 	accounts      domain.AccountsRepository
 	adminSessions domain.SessionRepository
 	rbacSvc       *rbac.Service
-	authz      domain.Authorizer
-	settings   domain.SettingsRepository
-	audit      domain.AuditRepository
-	bus        *eventbus.Bus
-	enabled    func() bool
-	onPublish  func(context.Context, *domain.Post)
+	authz         domain.Authorizer
+	settings      domain.SettingsRepository
+	audit         domain.AuditRepository
+	bus           *eventbus.Bus
+	enabled       func() bool
+	onPublish     func(context.Context, *domain.Post)
 }
 
 // SetAdminSessionRepo attaches the admin session store so banning a user revokes active admin sessions.
@@ -231,10 +282,65 @@ func (s *Service) SaveAuthorPost(ctx context.Context, user *domain.User, in Auth
 		return nil, nil, domain.ErrForbidden
 	}
 
-	title := strings.TrimSpace(in.Title)
-	if title == "" {
-		return nil, nil, fmt.Errorf("%w: title is required", domain.ErrValidation)
+	title, err := domain.ValidateRequiredText("title", in.Title, domain.MaxPostTitleLen)
+	if err != nil {
+		return nil, nil, err
 	}
+	slug, err := domain.ValidateOptionalText("slug", in.Slug, domain.MaxPostSlugLen)
+	if err != nil {
+		return nil, nil, err
+	}
+	if slug != "" {
+		slug, err = domain.ValidateRequiredText("slug", cms.Slugify(slug), domain.MaxPostSlugLen)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	summary, err := domain.ValidateOptionalText("summary", in.Summary, domain.MaxPostSummaryLen)
+	if err != nil {
+		return nil, nil, err
+	}
+	bodyMD, err := domain.ValidateOptionalText("body_md", in.BodyMD, domain.MaxPostBodyLen)
+	if err != nil {
+		return nil, nil, err
+	}
+	var cleanTags []string
+	if len(in.Tags) > 0 {
+		cleanTags = make([]string, 0, len(in.Tags))
+		for _, rawTag := range in.Tags {
+			tag, tErr := domain.ValidateOptionalText("tag", rawTag, domain.MaxPostTagLen)
+			if tErr != nil {
+				return nil, nil, tErr
+			}
+			if tag == "" {
+				continue
+			}
+			cleanTags = append(cleanTags, tag)
+		}
+		if len(cleanTags) > domain.MaxPostTagsCount {
+			return nil, nil, &domain.FieldValidationError{
+				Field:  "tags",
+				Code:   "too_many",
+				Max:    domain.MaxPostTagsCount,
+				Actual: len(cleanTags),
+			}
+		}
+	}
+	seoTitle, err := domain.ValidateOptionalText("seo_title", in.SEOTitle, domain.MaxSEOTitleLen)
+	if err != nil {
+		return nil, nil, err
+	}
+	seoDesc, err := domain.ValidateOptionalText("seo_description", in.SEODescription, domain.MaxSEODescriptionLen)
+	if err != nil {
+		return nil, nil, err
+	}
+	in.Title = title
+	in.Slug = slug
+	in.Summary = summary
+	in.BodyMD = bodyMD
+	in.Tags = cleanTags
+	in.SEOTitle = seoTitle
+	in.SEODescription = seoDesc
 
 	if in.ID > 0 {
 		existing, err := s.posts.GetByID(ctx, in.ID)
@@ -245,6 +351,9 @@ func (s *Service) SaveAuthorPost(ctx context.Context, user *domain.User, in Auth
 			return nil, nil, domain.ErrNotFound
 		}
 
+		if err := s.checkPostMedia(ctx, user.ID, in, *existing); err != nil {
+			return nil, nil, err
+		}
 		// Live published post edited by an ordinary author -> keep live post intact and stage revision.
 		if existing.Status == domain.PostStatusPublished && !s.can(ctx, user, rbac.PermPostPublishDirect, nil) {
 			return s.stagePostRevision(ctx, user, existing, in)
@@ -260,6 +369,7 @@ func (s *Service) SaveAuthorPost(ctx context.Context, user *domain.User, in Auth
 		existing.SEOTitle = strings.TrimSpace(in.SEOTitle)
 		existing.SEODescription = strings.TrimSpace(in.SEODescription)
 		existing.OGImageID = strings.TrimSpace(in.OGImageID)
+		existing.CoverImageID = strings.TrimSpace(in.CoverImageID)
 		if in.PublishDirect {
 			existing.Status = domain.PostStatusPublished
 			existing.ModerationStatus = domain.ModStatusApproved
@@ -278,6 +388,9 @@ func (s *Service) SaveAuthorPost(ctx context.Context, user *domain.User, in Auth
 		return existing, nil, nil
 	}
 
+	if err := s.checkPostMedia(ctx, user.ID, in, domain.Post{}); err != nil {
+		return nil, nil, err
+	}
 	post := &domain.Post{
 		Slug:             in.Slug,
 		Title:            title,
@@ -287,6 +400,7 @@ func (s *Service) SaveAuthorPost(ctx context.Context, user *domain.User, in Auth
 		SEOTitle:         strings.TrimSpace(in.SEOTitle),
 		SEODescription:   strings.TrimSpace(in.SEODescription),
 		OGImageID:        strings.TrimSpace(in.OGImageID),
+		CoverImageID:     strings.TrimSpace(in.CoverImageID),
 		AuthorID:         user.ID,
 		Status:           domain.PostStatusDraft,
 		ModerationStatus: domain.ModStatusDraft,
@@ -318,6 +432,7 @@ func (s *Service) stagePostRevision(ctx context.Context, user *domain.User, exis
 		SEOTitle:       strings.TrimSpace(in.SEOTitle),
 		SEODescription: strings.TrimSpace(in.SEODescription),
 		OGImageID:      strings.TrimSpace(in.OGImageID),
+		CoverImageID:   strings.TrimSpace(in.CoverImageID),
 	})
 	slug := existing.Slug
 	if sTrim := strings.TrimSpace(in.Slug); sTrim != "" {
@@ -383,6 +498,7 @@ func (s *Service) SubmitPostForReview(ctx context.Context, user *domain.User, po
 		SEOTitle:       post.SEOTitle,
 		SEODescription: post.SEODescription,
 		OGImageID:      post.OGImageID,
+		CoverImageID:   post.CoverImageID,
 	})
 
 	sub := &domain.ModerationSubmission{
@@ -458,10 +574,47 @@ func (s *Service) SaveAuthorProject(ctx context.Context, user *domain.User, in A
 		return nil, nil, domain.ErrForbidden
 	}
 
-	name := strings.TrimSpace(in.Name)
-	if name == "" {
-		return nil, nil, fmt.Errorf("%w: project name is required", domain.ErrValidation)
+	name, err := domain.ValidateRequiredText("name", in.Name, domain.MaxConstructNameLen)
+	if err != nil {
+		return nil, nil, err
 	}
+	slug, err := domain.ValidateOptionalText("slug", in.Slug, domain.MaxConstructSlugLen)
+	if err != nil {
+		return nil, nil, err
+	}
+	if slug != "" {
+		slug, err = domain.ValidateRequiredText("slug", cms.Slugify(slug), domain.MaxConstructSlugLen)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	desc, err := domain.ValidateOptionalText("description", in.Description, domain.MaxConstructDescLen)
+	if err != nil {
+		return nil, nil, err
+	}
+	repoURL, err := domain.ValidateOptionalText("repo_url", in.RepoURL, domain.MaxConstructURLLen)
+	if err != nil {
+		return nil, nil, err
+	}
+	liveURL, err := domain.ValidateOptionalText("live_url", in.LiveURL, domain.MaxConstructURLLen)
+	if err != nil {
+		return nil, nil, err
+	}
+	seoTitle, err := domain.ValidateOptionalText("seo_title", in.SEOTitle, domain.MaxSEOTitleLen)
+	if err != nil {
+		return nil, nil, err
+	}
+	seoDesc, err := domain.ValidateOptionalText("seo_description", in.SEODescription, domain.MaxSEODescriptionLen)
+	if err != nil {
+		return nil, nil, err
+	}
+	in.Name = name
+	in.Slug = slug
+	in.Description = desc
+	in.RepoURL = repoURL
+	in.LiveURL = liveURL
+	in.SEOTitle = seoTitle
+	in.SEODescription = seoDesc
 
 	if in.ID > 0 {
 		existing, err := s.constructs.GetByID(ctx, in.ID)
@@ -470,6 +623,9 @@ func (s *Service) SaveAuthorProject(ctx context.Context, user *domain.User, in A
 		}
 		if existing.AuthorID != user.ID && !s.can(ctx, user, rbac.PermProjectPublishDirect, &domain.Resource{Type: domain.ModTargetProject, ID: existing.ID, OwnerID: existing.AuthorID}) {
 			return nil, nil, domain.ErrNotFound
+		}
+		if err := s.checkAuthorMedia(ctx, user.ID, in.OGImageID, existing.OGImageID); err != nil {
+			return nil, nil, err
 		}
 		if existing.PublishStatus == domain.PublishStatusPublished && !s.can(ctx, user, rbac.PermProjectPublishDirect, nil) {
 			return s.stageProjectRevision(ctx, user, existing, in)
@@ -497,6 +653,9 @@ func (s *Service) SaveAuthorProject(ctx context.Context, user *domain.User, in A
 		return existing, nil, nil
 	}
 
+	if err := s.checkAuthorMedia(ctx, user.ID, in.OGImageID, ""); err != nil {
+		return nil, nil, err
+	}
 	c := &domain.Construct{
 		Slug:           in.Slug,
 		Name:           name,
@@ -754,6 +913,7 @@ func (s *Service) ApproveSubmission(ctx context.Context, reviewer *domain.User, 
 			post.SEOTitle = meta.SEOTitle
 			post.SEODescription = meta.SEODescription
 			post.OGImageID = meta.OGImageID
+			post.CoverImageID = meta.CoverImageID
 		}
 		post.Status = domain.PostStatusPublished
 		if post.PublishedAt == nil {
@@ -1000,17 +1160,19 @@ func (s *Service) CreateReport(ctx context.Context, reporter *domain.User, targe
 		return nil, err
 	}
 
+	cleanDetails, err := domain.ValidateOptionalText("details", details, domain.MaxReportDetailsLen)
+	if err != nil {
+		return nil, err
+	}
+
 	rep := &domain.ModerationReport{
 		TargetType:  targetType,
 		TargetID:    targetID,
 		TargetLabel: label,
 		ReporterID:  reporter.ID,
 		ReasonCode:  strings.ToLower(strings.TrimSpace(reasonCode)),
-		Details:     strings.TrimSpace(details),
+		Details:     cleanDetails,
 		Status:      domain.ReportStatusOpen,
-	}
-	if len([]rune(rep.Details)) > 1000 {
-		rep.Details = string([]rune(rep.Details)[:1000])
 	}
 	if err := s.repo.CreateReport(ctx, rep); err != nil {
 		return nil, err
@@ -1041,13 +1203,17 @@ func (s *Service) IngestExternalReport(ctx context.Context, ev eventbus.ReportEv
 	if targetType != domain.ModTargetPost && targetType != domain.ModTargetProject && targetType != domain.ModTargetComment && targetType != domain.ModTargetUser {
 		return nil
 	}
+	cleanDetails, err := domain.ValidateOptionalText("details", ev.Details, domain.MaxReportDetailsLen)
+	if err != nil {
+		return err
+	}
 	rep := &domain.ModerationReport{
 		TargetType:  targetType,
 		TargetID:    ev.TargetID,
 		TargetLabel: strings.TrimSpace(ev.TargetLabel),
 		ReporterID:  ev.ReporterID,
 		ReasonCode:  reason,
-		Details:     strings.TrimSpace(ev.Details),
+		Details:     cleanDetails,
 		Status:      domain.ReportStatusOpen,
 	}
 	return s.repo.CreateReport(ctx, rep)

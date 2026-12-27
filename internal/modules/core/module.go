@@ -167,6 +167,9 @@ func (m *Module) AdminRoutes(r module.Router) {
 	r.Handle("POST /login", loginLimiter.Middleware(postLogin))
 	r.HandleFunc("GET /login/2fa", adm.HandleLogin2FAGet)
 	r.Handle("POST /login/2fa", loginLimiter.Middleware(http.HandlerFunc(adm.HandleLogin2FAPost)))
+	r.Handle("HEAD /session", adm.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})))
 	r.Handle("POST /logout", adm.RequireAuth(adm.RequireCSRF(http.HandlerFunc(adm.HandleLogout))))
 
 	r.Handle("GET /", adm.RequireAuth(http.HandlerFunc(adm.HandleDashboard)))
@@ -182,44 +185,6 @@ func (m *Module) AdminRoutes(r module.Router) {
 		r.Handle("GET /modules", adm.RequireAuth(adm.RequirePermission("module.manage", http.HandlerFunc(modH.HandlePage))))
 		r.Handle("POST /modules/toggle", modLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("module.manage", http.HandlerFunc(modH.HandleToggle))))))
 		r.Handle("POST /modules/preset", modLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("module.manage", http.HandlerFunc(modH.HandlePreset))))))
-	}
-
-	if secH := m.deps.SecurityH; secH != nil {
-		secLimiter := auth.NewRateLimiter(1.0, 15)
-		guard := func(h http.HandlerFunc) http.Handler {
-			return adm.RequireAuth(adm.RequirePermission("core.admin", h))
-		}
-		guardMut := func(h http.HandlerFunc) http.Handler {
-			return secLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("core.admin", h))))
-		}
-		r.Handle("GET /security", guard(secH.HandlePage))
-		r.Handle("POST /security/admin-path", guardMut(secH.HandleAdminPathSave))
-		r.Handle("POST /security/ip-allowlist", guardMut(secH.HandleIPAllowlistSave))
-		r.Handle("POST /security/2fa/begin", guardMut(secH.Handle2FABegin))
-		r.Handle("POST /security/2fa/confirm", guardMut(secH.Handle2FAConfirm))
-		r.Handle("POST /security/2fa/recovery-regen", guardMut(secH.Handle2FARegenRecovery))
-		r.Handle("POST /security/2fa/disable", guardMut(secH.Handle2FADisable))
-		r.Handle("POST /security/2fa/policy", guardMut(secH.Handle2FAPolicy))
-		r.Handle("POST /security/oauth/save", guardMut(secH.HandleOAuthSave))
-		r.Handle("POST /security/oauth/test", guardMut(secH.HandleOAuthTest))
-		r.Handle("POST /security/oauth/unlink", guardMut(secH.HandleOAuthUnlink))
-		r.Handle("GET /security/oauth/link/{provider}", guard(secH.HandleOAuthLinkRedirect))
-	}
-
-	if bakH := m.deps.BackupH; bakH != nil {
-		bakLimiter := auth.NewRateLimiter(0.5, 10)
-		guard := func(h http.HandlerFunc) http.Handler {
-			return adm.RequireAuth(adm.RequirePermission("core.backup", h))
-		}
-		guardMut := func(h http.HandlerFunc) http.Handler {
-			return bakLimiter.Middleware(adm.RequireAuth(adm.RequireCSRF(adm.RequirePermission("core.backup", h))))
-		}
-		r.Handle("GET /backups", guard(bakH.HandlePage))
-		r.Handle("POST /backups/create", guardMut(bakH.HandleCreate))
-		r.Handle("GET /backups/{id}/download", guard(bakH.HandleDownload))
-		r.Handle("POST /backups/{id}/delete", guardMut(bakH.HandleDelete))
-		r.Handle("POST /backups/{id}/restore", guardMut(bakH.HandleRestore))
-		r.Handle("POST /backups/settings", guardMut(bakH.HandleSettingsSave))
 	}
 
 	r.Handle("GET /backup.zip", adm.RequireAuth(adm.RequirePermission("core.backup", http.HandlerFunc(adm.HandleBackupZip))))

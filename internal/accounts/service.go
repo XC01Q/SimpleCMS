@@ -217,7 +217,10 @@ func (s *Service) Register(ctx context.Context, r *http.Request, input RegisterI
 		return nil, nil, err
 	}
 
-	displayName := strings.TrimSpace(input.DisplayName)
+	displayName, err := domain.ValidateOptionalText("display_name", input.DisplayName, domain.MaxUserDisplayNameLen)
+	if err != nil {
+		return nil, nil, err
+	}
 	if displayName == "" {
 		displayName = username
 	}
@@ -392,6 +395,11 @@ func (s *Service) Logout(ctx context.Context, w http.ResponseWriter, r *http.Req
 
 // LogoutAll revokes all active user sessions for userID and clears the cookie.
 func (s *Service) LogoutAll(ctx context.Context, w http.ResponseWriter, userID int64) error {
+	if s.adminSessions != nil {
+		if err := s.adminSessions.DeleteByUserID(ctx, userID); err != nil {
+			return err
+		}
+	}
 	if err := s.repo.DeleteAllUserSessions(ctx, userID); err != nil {
 		return err
 	}
@@ -491,15 +499,15 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, user *domain.User
 
 // UpdateProfile updates user display name, bio, language, theme, and optional avatar media ID.
 func (s *Service) UpdateProfile(ctx context.Context, userID int64, displayName, bio, lang, theme, avatarID string) error {
-	displayName = strings.TrimSpace(displayName)
-	bio = strings.TrimSpace(bio)
-	if len([]rune(displayName)) > 64 {
-		return fmt.Errorf("%w: display name too long", domain.ErrValidation)
+	cleanDisplayName, err := domain.ValidateOptionalText("display_name", displayName, domain.MaxUserDisplayNameLen)
+	if err != nil {
+		return err
 	}
-	if len([]rune(bio)) > 500 {
-		return fmt.Errorf("%w: bio exceeds 500 characters", domain.ErrValidation)
+	cleanBio, err := domain.ValidateOptionalText("bio", bio, domain.MaxUserBioLen)
+	if err != nil {
+		return err
 	}
-	return s.repo.UpdateProfile(ctx, userID, displayName, bio, strings.TrimSpace(lang), strings.TrimSpace(theme), strings.TrimSpace(avatarID))
+	return s.repo.UpdateProfile(ctx, userID, cleanDisplayName, cleanBio, strings.TrimSpace(lang), strings.TrimSpace(theme), strings.TrimSpace(avatarID))
 }
 
 // UpdatePrivacy updates whether userID appears publicly on /u/{username}.

@@ -48,9 +48,9 @@ func newSEOTestServer(t *testing.T) (*Server, *sqlite.DB, func()) {
 	bus := eventbus.New()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{
-		Addr:    ":0",
-		Secret:  "test-secret-key-at-least-32-bytes-long",
-		BaseURL: "https://example.test",
+		Addr:     ":0",
+		Secret:   "test-secret-key-at-least-32-bytes-long",
+		BaseURL:  "https://example.test",
 		MediaDir: t.TempDir(),
 	}
 	srv := New(cfg, db, bus, logger)
@@ -268,9 +268,9 @@ func TestSEOEndToEndFlows(t *testing.T) {
 
 	// 7. Atom, security.txt, llms.txt, and IndexNow key file
 	for path, needle := range map[string]string{
-		"/atom.xml":                 "<feed",
-		"/.well-known/security.txt": "Contact: mailto:sec@example.test",
-		"/llms.txt":                 "cyrillic-go-cms",
+		"/atom.xml":                             "<feed",
+		"/.well-known/security.txt":             "Contact: mailto:sec@example.test",
+		"/llms.txt":                             "cyrillic-go-cms",
 		"/0123456789abcdef0123456789abcdef.txt": "0123456789abcdef0123456789abcdef",
 	} {
 		r, err := noRedirectClient.Get(ts.URL + path)

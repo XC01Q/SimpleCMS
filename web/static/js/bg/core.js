@@ -72,7 +72,7 @@ export function createEngine(opts={}){
     raf=requestAnimationFrame(frame);
   }
   function applyEff(){const em=eff();doc?.documentElement.setAttribute("data-bg-effective",em);if((em!=="scene"&&em!=="rotate")||doc?.hidden||inp.hiddenView){if(raf){cancelAnimationFrame(raf);raf=0;}if(gl){gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);}if(c2d)c2d.clearRect(0,0,w,h);}else if(!raf&&!disp&&!exp){last=0;raf=requestAnimationFrame(frame);}return em;}
-  function setMode(m,p=true){const v=String(m||"static").toLowerCase().replace("generative","scene");st.mode=MODES.includes(v)?v:"static";doc?.documentElement.setAttribute("data-bg",st.mode);if(p)try{localStorage.setItem("simplecms_bg",st.mode);}catch{}return applyEff();}
+  function setMode(m){const v=String(m||"static").toLowerCase().replace("generative","scene");st.mode=MODES.includes(v)?v:"static";doc?.documentElement.setAttribute("data-bg",st.mode);return applyEff();}
   async function initGL(){if(!cv||opts.noWebGL)return;try{gl=cv.getContext("webgl2",{alpha:true,antialias:true,preserveDrawingBuffer:false,powerPreference:"low-power"});}catch{gl=null;}if(gl){st.backend="webgl2";resize();await ensurePost();return;}try{c2d=cv.getContext("2d",{alpha:true});}catch{c2d=null;}if(c2d){st.backend="canvas2d";resize();}}
   const hub=bindInputHub(cv,st,inp,ev=>{if(ev==="resize")reqResize();else if(ev==="lost"){lost=true;if(raf){cancelAnimationFrame(raf);raf=0;}}else if(ev==="restored"){lost=false;post=null;objs.clear();for(const m of mods.values()){if(m._r)m._r=null;if(m._res)m._res=null;}initGL().then(()=>{if(!disp)return setScene(st.scene,st.preset);}).then(()=>{if(!disp)applyEff();});}else applyEff();},()=>{pPal=pal;pal=readPal();bl=0;syncPal();});
   return{

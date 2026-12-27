@@ -35,14 +35,11 @@ Thumbs.db
 *.swp
 *~
 
-# AI tooling & local agent state
-.cursor/
-.claude/
-.gemini/
-.agent/
-.agents/
-.swarm/
-.antigravity/
+# Local workspace settings
+/.*/
+!/.github/
+!/.devcontainer/
+!/.well-known/
 
 # Test, profiling & backup artifacts
 coverage/

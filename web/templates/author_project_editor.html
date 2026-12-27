@@ -30,27 +30,27 @@
 
       <div class="field">
         <label for="apr_name">{{T .Lang "admin.constructs.name"}}</label>
-        <input type="text" id="apr_name" name="name" value="{{if .EditProject}}{{.EditProject.Name}}{{end}}" required>
+        <input type="text" id="apr_name" name="name" maxlength="120" value="{{if .EditProject}}{{.EditProject.Name}}{{end}}" required>
       </div>
       <div class="field">
         <label for="apr_slug">{{T .Lang "admin.constructs.slug"}}</label>
-        <input type="text" id="apr_slug" name="slug" value="{{if .EditProject}}{{.EditProject.Slug}}{{end}}">
+        <input type="text" id="apr_slug" name="slug" maxlength="120" value="{{if .EditProject}}{{.EditProject.Slug}}{{end}}">
       </div>
       <div class="field full">
         <label for="apr_tags">{{T .Lang "admin.constructs.stack"}}</label>
-        <input type="text" id="apr_tags" name="stack_tags" value="{{if .EditProject}}{{join .EditProject.StackTags ", "}}{{end}}" placeholder="Go, SQLite">
+        <input type="text" id="apr_tags" name="stack_tags" maxlength="1000" value="{{if .EditProject}}{{join .EditProject.StackTags ", "}}{{end}}" placeholder="Go, SQLite">
       </div>
       <div class="field">
         <label for="apr_repo">{{T .Lang "admin.constructs.repo_url"}}</label>
-        <input type="url" id="apr_repo" name="repo_url" value="{{if .EditProject}}{{.EditProject.RepoURL}}{{end}}">
+        <input type="url" id="apr_repo" name="repo_url" maxlength="512" value="{{if .EditProject}}{{.EditProject.RepoURL}}{{end}}">
       </div>
       <div class="field">
         <label for="apr_live">{{T .Lang "admin.constructs.live_url"}}</label>
-        <input type="url" id="apr_live" name="live_url" value="{{if .EditProject}}{{.EditProject.LiveURL}}{{end}}">
+        <input type="url" id="apr_live" name="live_url" maxlength="512" value="{{if .EditProject}}{{.EditProject.LiveURL}}{{end}}">
       </div>
       <div class="field full">
         <label for="apr_desc">{{T .Lang "admin.constructs.desc"}}</label>
-        <textarea id="apr_desc" name="description" rows="6" class="mono">{{if .EditProject}}{{.EditProject.Description}}{{end}}</textarea>
+        <textarea id="apr_desc" name="description" rows="6" maxlength="2000" class="mono">{{if .EditProject}}{{.EditProject.Description}}{{end}}</textarea>
       </div>
 
       <div class="field full">

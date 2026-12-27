@@ -102,7 +102,11 @@
       currentCommentsUrl = url;
       commentsSource = new EventSource(url);
       commentsSource.addEventListener('comment', () => {
-        if (window.htmx && currentCommentsId && document.getElementById(currentCommentsId)) {
+        const thread = document.getElementById(currentCommentsId);
+        if (thread && (thread.querySelector('.htmx-request, .comment-edit-form:not(.hidden), [data-reply-banner]:not(.hidden)') ||
+            thread.querySelector('.comment-form textarea')?.value || thread.querySelector('[name="guest_name"]')?.value ||
+            thread.dataset.expanded)) return;
+        if (window.htmx && thread && url === currentCommentsUrl) {
           window.htmx.ajax('GET', currentCommentsReload, { target: '#' + currentCommentsId, swap: 'outerHTML' });
         }
       });
@@ -120,10 +124,42 @@
     wireCommentsSSE();
   }
 
+  const ALLOWED_COMMENT_ERROR_STATUSES = new Set([400, 403, 409, 422, 429]);
+
   document.addEventListener('DOMContentLoaded', init);
   window.addEventListener('pagehide', closeAllSSE);
-  document.addEventListener('htmx:afterSwap', (ev) => {
-    wireCommentControls(ev.detail && ev.detail.target ? ev.detail.target : document);
+  document.addEventListener('htmx:beforeSwap', (ev) => {
+    const detail = ev.detail;
+    if (!detail || !detail.xhr) return;
+    if (!ALLOWED_COMMENT_ERROR_STATUSES.has(detail.xhr.status)) return;
+    const target = detail.target;
+    if (!target || typeof target.closest !== 'function') return;
+    if (target.classList.contains('comments-section') || target.closest('.comments-section')) {
+      // Preserve the current form and its draft on validation or permission errors.
+      const thread = target.closest('.comments-section');
+      const response = new DOMParser().parseFromString(detail.xhr.responseText, 'text/html');
+      const message = response.querySelector('.flash-err')?.textContent || response.body.textContent;
+      let alert = thread.querySelector('.flash-err');
+      if (!alert) {
+        alert = document.createElement('div');
+        alert.className = 'flash-err';
+        alert.setAttribute('role', 'alert');
+        thread.prepend(alert);
+      }
+      alert.textContent = message;
+      detail.shouldSwap = false;
+      detail.isError = false;
+    }
+  });
+  document.addEventListener('htmx:beforeSwap', (ev) => {
+    const target = ev.detail?.target;
+    if (target?.classList.contains('comments-more') && ev.detail.shouldSwap) {
+      target.closest('.comments-section').dataset.expanded = 'true';
+    }
+  });
+  window.addEventListener('pageshow', init);
+  document.addEventListener('htmx:afterSwap', () => {
+    wireCommentControls(document);
     wireCommentsSSE();
   });
 })();

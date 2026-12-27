@@ -55,11 +55,11 @@ var defaultCloudflareCIDRs = []string{
 
 // StatusSnapshot describes runtime Cloudflare networking configuration.
 type StatusSnapshot struct {
-	Mode          string
-	OriginLock    bool
-	LastUpdated   time.Time
-	RangeCount    int
-	TrustedCount  int
+	Mode         string
+	OriginLock   bool
+	LastUpdated  time.Time
+	RangeCount   int
+	TrustedCount int
 }
 
 // Manager tracks Cloudflare IP ranges, resolves real client IPs, and enforces origin lock.

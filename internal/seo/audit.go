@@ -11,13 +11,13 @@ import (
 
 // AuditIssue describes a single SEO warning or error on a post or construct.
 type AuditIssue struct {
-	Kind       string // "post" or "construct"
-	ID         int64
-	Title      string
-	Slug       string
-	Severity   string // "HIGH", "MEDIUM", "LOW"
-	Message    string
-	EditURL    string
+	Kind     string // "post" or "construct"
+	ID       int64
+	Title    string
+	Slug     string
+	Severity string // "HIGH", "MEDIUM", "LOW"
+	Message  string
+	EditURL  string
 }
 
 // AuditReport summarizes overall site SEO health and prioritized fixes.
@@ -30,11 +30,11 @@ type AuditReport struct {
 }
 
 var (
-	reMDImage       = regexp.MustCompile(`!\[([^\]]*)\]\([^)]+\)`)
-	reHTMLImg       = regexp.MustCompile(`(?i)<img\b[^>]*>`)
-	reHTMLImgAlt    = regexp.MustCompile(`(?i)\balt\s*=\s*["'][^"']+["']`)
-	reInternalLink  = regexp.MustCompile(`\]\((/datalogs/([a-z0-9-]+)|/constructs|/)\)`)
-	reNonASCII      = regexp.MustCompile(`[^\x00-\x7F]`)
+	reMDImage      = regexp.MustCompile(`!\[([^\]]*)\]\([^)]+\)`)
+	reHTMLImg      = regexp.MustCompile(`(?i)<img\b[^>]*>`)
+	reHTMLImgAlt   = regexp.MustCompile(`(?i)\balt\s*=\s*["'][^"']+["']`)
+	reInternalLink = regexp.MustCompile(`\]\((/datalogs/([a-z0-9-]+)|/constructs|/)\)`)
+	reNonASCII     = regexp.MustCompile(`[^\x00-\x7F]`)
 )
 
 // RunAudit inspects all posts and constructs for SEO defects and computes an overall 0-100 score.

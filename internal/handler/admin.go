@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,6 +77,8 @@ type AdminHandler struct {
 	sseLimit          *security.SSELimiter
 	baseURL           string
 	modCheck          func(string) bool
+	userSessFn        func(*http.Request) (*domain.UserSession, *domain.User)
+	onSync            func(context.Context)
 	adminPath         string
 	mountPath         string
 	totpSvc           *auth.TOTPService
@@ -192,23 +195,86 @@ func (h *AdminHandler) SetAuditRepo(repo domain.AuditRepository) {
 	h.audit = repo
 }
 
-// RequireAuth enforces valid signed admin session cookies.
+// SetUserSessionResolver attaches a callback to resolve end-user sessions so ordinary
+// logged-in users receive 403 Forbidden instead of admin login redirects.
+func (h *AdminHandler) SetUserSessionResolver(fn func(*http.Request) (*domain.UserSession, *domain.User)) {
+	h.userSessFn = fn
+}
+
+// SetOnSync attaches a callback invoked after module states change (e.g. to resync RBAC permissions).
+func (h *AdminHandler) SetOnSync(fn func(context.Context)) {
+	h.onSync = fn
+}
+
+func (h *AdminHandler) hasNonAdminUserSession(r *http.Request) bool {
+	if h.userSessFn == nil {
+		return false
+	}
+	_, u := h.userSessFn(r)
+	return u != nil && !h.canAccessAdminPanel(r.Context(), u)
+}
+
+func (h *AdminHandler) isAPIOrNonNavRequest(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return true
+	}
+	if strings.EqualFold(r.Header.Get("HX-Request"), "true") {
+		return true
+	}
+	if sub, ok := h.adminSubpath(r.URL.Path); ok && strings.HasPrefix(sub, "/sse/") {
+		return true
+	}
+	lowerPath := strings.ToLower(r.URL.Path)
+	if strings.HasSuffix(lowerPath, ".json") || strings.HasSuffix(lowerPath, ".zip") {
+		return true
+	}
+	accept := strings.ToLower(r.Header.Get("Accept"))
+	if strings.Contains(accept, "application/json") && !strings.Contains(accept, "text/html") {
+		return true
+	}
+	return false
+}
+
+func (h *AdminHandler) uploadLimit() int64 {
+	if h.media != nil {
+		return h.media.MaxUploadBytes()
+	}
+	return cms.MaxUploadBytes
+}
+
+func (h *AdminHandler) can(ctx context.Context, user *domain.User, perm string) bool {
+	if user == nil || h.authorizer == nil {
+		return false
+	}
+	return h.authorizer.Can(ctx, user, perm, nil)
+}
+
+// RequireAuth enforces valid signed admin session cookies and re-validates admin panel access.
 func (h *AdminHandler) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sess, user, err := h.authMgr.Authenticate(r)
 		if err != nil {
-			if sub, ok := h.adminSubpath(r.URL.Path); ok && strings.HasPrefix(sub, "/sse/") {
+			if h.hasNonAdminUserSession(r) {
+				http.Error(w, "Forbidden", http.StatusForbidden)
+				return
+			}
+			if h.isAPIOrNonNavRequest(r) {
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return
 			}
 			http.Redirect(w, r, h.adminBase()+"/login", http.StatusFound)
 			return
 		}
+		if !h.canAccessAdminPanel(r.Context(), user) {
+			_ = h.authMgr.DestroySession(r.Context(), w, r)
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
 		ctx := context.WithValue(r.Context(), ctxSessionKey, sess)
 		ctx = context.WithValue(ctx, ctxUserKey, user)
 		if h.totpSvc != nil && h.totpSvc.IsAdmin2FARequired(r.Context()) && !h.totpSvc.IsUser2FAEnabled(r.Context(), user.ID) {
 			if !h.isAllowedDuring2FAEnrollment(r.URL.Path) {
-				if sub, ok := h.adminSubpath(r.URL.Path); ok && strings.HasPrefix(sub, "/sse/") {
+				if h.isAPIOrNonNavRequest(r) {
 					http.Error(w, "Two-factor authentication enrollment required", http.StatusForbidden)
 					return
 				}
@@ -244,10 +310,11 @@ func (h *AdminHandler) SetAuthorizer(authz domain.Authorizer) {
 }
 
 // RequirePermission enforces that the authenticated admin user holds perm via the unified Authorizer.
+// When no authorizer is configured, it fails closed to role == "admin" only.
 func (h *AdminHandler) RequirePermission(perm string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, user := currentSession(r)
-		if h.authorizer != nil && !h.authorizer.Can(r.Context(), user, perm, nil) {
+		if !h.can(r.Context(), user, perm) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
@@ -311,8 +378,12 @@ func (h *AdminHandler) SetModuleRegistry(reg *module.Registry) {
 
 // HandleLoginGet renders the admin login gate.
 func (h *AdminHandler) HandleLoginGet(w http.ResponseWriter, r *http.Request) {
-	if _, _, err := h.authMgr.Authenticate(r); err == nil {
+	if _, u, err := h.authMgr.Authenticate(r); err == nil && h.canAccessAdminPanel(r.Context(), u) {
 		http.Redirect(w, r, h.adminBase(), http.StatusFound)
+		return
+	}
+	if h.hasNonAdminUserSession(r) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
 
@@ -328,6 +399,7 @@ func (h *AdminHandler) HandleLoginGet(w http.ResponseWriter, r *http.Request) {
 
 	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
+	sc.ShowAdminNav = false
 	ApplyModuleChecker(&sc, h.modCheck)
 	if h.turnstile != nil {
 		tsCfg := h.turnstile.PublicConfig(r.Context(), "login")
@@ -404,7 +476,7 @@ func (h *AdminHandler) HandleLoginPost(w http.ResponseWriter, r *http.Request) {
 		h.renderLoginError(w, r, "Invalid username or password")
 		return
 	}
-	if h.authorizer != nil && !h.canAccessAdminPanel(r.Context(), user) {
+	if !h.canAccessAdminPanel(r.Context(), user) {
 		if h.loginLimiter != nil {
 			h.loginLimiter.RecordFailure(r, username)
 		}
@@ -424,8 +496,8 @@ func (h *AdminHandler) CanAccessAdminPanel(ctx context.Context, user *domain.Use
 }
 
 func (h *AdminHandler) canAccessAdminPanel(ctx context.Context, user *domain.User) bool {
-	if h.authorizer == nil {
-		return true
+	if user == nil || h.authorizer == nil {
+		return false
 	}
 	panelPerms := []string{
 		"core.admin",
@@ -469,6 +541,9 @@ func (h *AdminHandler) CompleteAuthenticatedLogin(w http.ResponseWriter, r *http
 		return
 	}
 
+	if !h.EndSession(w, r) {
+		return
+	}
 	if _, err := h.authMgr.CreateSession(r.Context(), w, user.ID); err != nil {
 		http.Error(w, "Failed to create session", http.StatusInternalServerError)
 		return
@@ -536,8 +611,12 @@ func (h *AdminHandler) DefaultAdminDest(ctx context.Context, user *domain.User) 
 // HandleLogin2FAGet renders the TOTP / recovery code verification challenge step.
 func (h *AdminHandler) HandleLogin2FAGet(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if _, _, err := h.authMgr.Authenticate(r); err == nil {
+	if _, u, err := h.authMgr.Authenticate(r); err == nil && h.canAccessAdminPanel(r.Context(), u) {
 		http.Redirect(w, r, h.adminBase(), http.StatusFound)
+		return
+	}
+	if h.hasNonAdminUserSession(r) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
 	if _, err := h.readChallengeCookie(r); err != nil {
@@ -557,6 +636,7 @@ func (h *AdminHandler) HandleLogin2FAGet(w http.ResponseWriter, r *http.Request)
 
 	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
+	sc.ShowAdminNav = false
 	ApplyModuleChecker(&sc, h.modCheck)
 	h.renderer.RenderPage(w, http.StatusOK, "admin_login_2fa.html", AdminViewData{
 		SiteContext: sc,
@@ -614,7 +694,7 @@ func (h *AdminHandler) HandleLogin2FAPost(w http.ResponseWriter, r *http.Request
 		http.Redirect(w, r, h.adminBase()+"/login?err=2fa_expired", http.StatusSeeOther)
 		return
 	}
-	if h.authorizer != nil && !h.canAccessAdminPanel(r.Context(), user) {
+	if !h.canAccessAdminPanel(r.Context(), user) {
 		h.clearChallengeCookie(w)
 		http.Redirect(w, r, h.adminBase()+"/login?err=2fa_expired", http.StatusSeeOther)
 		return
@@ -623,8 +703,10 @@ func (h *AdminHandler) HandleLogin2FAPost(w http.ResponseWriter, r *http.Request
 	if h.loginLimiter != nil {
 		h.loginLimiter.RecordSuccess("2fa:" + challengeID[:min(12, len(challengeID))])
 	}
-	h.clearChallengeCookie(w)
 
+	if !h.EndSession(w, r) {
+		return
+	}
 	if _, err := h.authMgr.CreateSession(r.Context(), w, user.ID); err != nil {
 		http.Error(w, "Failed to create session", http.StatusInternalServerError)
 		return
@@ -653,6 +735,7 @@ func (h *AdminHandler) render2FAError(w http.ResponseWriter, r *http.Request, ms
 	_ = h.csrfMgr.SetFormCookie(r.Context(), w, tok)
 	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
+	sc.ShowAdminNav = false
 	ApplyModuleChecker(&sc, h.modCheck)
 	h.renderer.RenderPage(w, http.StatusUnauthorized, "admin_login_2fa.html", AdminViewData{
 		SiteContext: sc,
@@ -767,6 +850,7 @@ func (h *AdminHandler) renderLoginError(w http.ResponseWriter, r *http.Request, 
 	_ = h.csrfMgr.SetFormCookie(r.Context(), w, tok)
 	sc := LoadSiteContextForRequest(r.Context(), r, h.settings, nil, "", true)
 	sc.AdminPath = h.adminBase()
+	sc.ShowAdminNav = false
 	ApplyModuleChecker(&sc, h.modCheck)
 	if h.turnstile != nil {
 		tsCfg := h.turnstile.PublicConfig(r.Context(), "login")
@@ -790,18 +874,32 @@ func (h *AdminHandler) renderLoginError(w http.ResponseWriter, r *http.Request, 
 	})
 }
 
-// HandleLogout destroys the current session and redirects to /.
+// EndSession also cancels pending two-factor login on a public account change.
+func (h *AdminHandler) EndSession(w http.ResponseWriter, r *http.Request) bool {
+	if _, err := r.Cookie(TwoFactorChallengeCookieName); err == nil {
+		h.clearChallengeCookie(w)
+	}
+	if h.authMgr.HasSessionCookie(r) {
+		if err := h.authMgr.DestroySession(r.Context(), w, r); err != nil {
+			http.Error(w, "Failed to end admin session", http.StatusInternalServerError)
+			return false
+		}
+	}
+	return true
+}
+
 func (h *AdminHandler) HandleLogout(w http.ResponseWriter, r *http.Request) {
-	h.clearChallengeCookie(w)
-	_ = h.authMgr.DestroySession(r.Context(), w, r)
+	if !h.EndSession(w, r) {
+		return
+	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 // HandleDashboard renders /_sysadmin with analytics SVG chart, telemetry, and SSE log stream.
 func (h *AdminHandler) HandleDashboard(w http.ResponseWriter, r *http.Request) {
 	_, user := currentSession(r)
-	if h.authorizer != nil && !h.authorizer.Can(r.Context(), user, "core.admin", nil) {
-		if h.authorizer.Can(r.Context(), user, rbac.PermModerationReview, nil) {
+	if !h.can(r.Context(), user, "core.admin") {
+		if h.can(r.Context(), user, rbac.PermModerationReview) {
 			http.Redirect(w, r, h.adminBase()+"/moderation", http.StatusSeeOther)
 			return
 		}
@@ -841,6 +939,7 @@ func (h *AdminHandler) HandlePosts(w http.ResponseWriter, r *http.Request) {
 		if id, err := strconv.ParseInt(idStr, 10, 64); err == nil && id > 0 {
 			if p, err := h.posts.GetByID(r.Context(), id); err == nil {
 				data.EditPost = p
+				data.EditCoverImageURL = findMediaURL(data.MediaList, p.CoverImageID)
 				revs, _ := h.posts.ListRevisions(r.Context(), p.ID)
 				data.Revisions = revs
 			}
@@ -852,16 +951,25 @@ func (h *AdminHandler) HandlePosts(w http.ResponseWriter, r *http.Request) {
 	h.renderer.RenderPage(w, http.StatusOK, "admin_posts.html", data)
 }
 
-// HandlePostSave creates or updates a datalog post.
+// HandlePostSave creates or updates a datalog post (supports multipart cover image upload).
 func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 	_, user := currentSession(r)
-	if h.authorizer != nil && !h.authorizer.Can(r.Context(), user, rbac.PermPostSubmit, nil) {
+	if !h.can(r.Context(), user, rbac.PermPostSubmit) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
+	if isMultipartRequest(r) {
+		limit := h.uploadLimit()
+		r.Body = http.MaxBytesReader(w, r.Body, limit+(2<<20))
+		// #nosec G120 -- request body bounded by MaxBytesReader above
+		if err := r.ParseMultipartForm(limit + (1 << 20)); err != nil {
+			h.renderPostSaveError(w, r, nil, uploadHTTPStatus(err), "Invalid multipart upload: "+err.Error())
+			return
+		}
+	}
 	reqStatus := domain.PostStatus(r.FormValue("status"))
 	if (reqStatus == domain.PostStatusPublished || reqStatus == domain.PostStatusScheduled) &&
-		h.authorizer != nil && !h.authorizer.Can(r.Context(), user, rbac.PermPostPublishDirect, nil) {
+		!h.can(r.Context(), user, rbac.PermPostPublishDirect) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -892,6 +1000,9 @@ func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 		baseDomain = h.baseURL
 	}
 	noIndexVal := r.FormValue("noindex") == "true" || r.FormValue("noindex") == "on"
+	removeCover := r.FormValue("remove_cover") == "true" || r.FormValue("remove_cover") == "on" || r.FormValue("remove_cover") == "1"
+	submittedCoverID := strings.TrimSpace(r.FormValue("cover_image_id"))
+	_, coverFieldPresent := r.Form["cover_image_id"]
 
 	post := &domain.Post{
 		Slug:             r.FormValue("slug"),
@@ -905,6 +1016,7 @@ func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 		SEODescription:   strings.TrimSpace(r.FormValue("seo_description")),
 		CanonicalURL:     canonicalURL,
 		OGImageID:        strings.TrimSpace(r.FormValue("og_image_id")),
+		CoverImageID:     submittedCoverID,
 		NoIndex:          noIndexVal,
 		Lang:             i18n.NormalizeLang(fallbackStr(r.FormValue("lang"), allSettings["site_lang"])),
 		TranslationGroup: strings.TrimSpace(r.FormValue("translation_group")),
@@ -914,47 +1026,82 @@ func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 		post.Lang = ""
 	}
 
+	var uploadedCoverID, oldCoverID string
 	var err error
-	if err = seo.ValidateSafeURL(canonicalURL, baseDomain); err == nil {
-		if idStr != "" {
-			id, pErr := strconv.ParseInt(idStr, 10, 64)
-			if pErr != nil || id <= 0 {
-				err = domain.ErrValidation
-			} else {
-				existingPost, gErr := h.posts.GetByID(r.Context(), id)
-				if gErr != nil {
-					err = gErr
-				} else {
-					post.ID = id
-					post.AuthorID = existingPost.AuthorID
-					post.ModerationStatus = existingPost.ModerationStatus
-					post.ModeratorVerified = existingPost.ModeratorVerified
-					if h.authorizer != nil && (user == nil || (existingPost.AuthorID != user.ID &&
-						!h.authorizer.Can(r.Context(), user, rbac.PermPostPublishDirect, nil))) {
-						http.NotFound(w, r)
-						return
-					}
-					err = h.posts.Update(r.Context(), post)
-				}
-			}
+	var errStatus = http.StatusUnprocessableEntity
+
+	// Resolve existing post authorization before saving any uploaded cover image.
+	var existingPost *domain.Post
+	if idStr != "" {
+		id, pErr := strconv.ParseInt(idStr, 10, 64)
+		if pErr != nil || id <= 0 {
+			err = domain.ErrValidation
 		} else {
-			if user != nil {
-				post.AuthorID = user.ID
+			existingPost, err = h.posts.GetByID(r.Context(), id)
+			if err == nil {
+				if user == nil || (existingPost.AuthorID != user.ID && !h.can(r.Context(), user, rbac.PermPostPublishDirect)) {
+					http.NotFound(w, r)
+					return
+				}
+				oldCoverID = existingPost.CoverImageID
 			}
-			err = h.posts.Create(r.Context(), post)
+		}
+	}
+
+	if err == nil {
+		if removeCover {
+			post.CoverImageID = ""
+		} else if isMultipartRequest(r) && h.media != nil {
+			file, hdr, fErr := r.FormFile("cover_image")
+			if fErr == nil {
+				defer file.Close()
+				if hdr.Size > 0 {
+					m, upErr := h.media.Upload(r.Context(), hdr.Filename, file, false)
+					if upErr != nil {
+						err = upErr
+						errStatus = uploadHTTPStatus(upErr)
+					} else {
+						uploadedCoverID = m.ID
+						post.CoverImageID = m.ID
+					}
+				}
+			} else if !errors.Is(fErr, http.ErrMissingFile) {
+				err = fErr
+				errStatus = http.StatusBadRequest
+			}
+		}
+		if err == nil && !removeCover && uploadedCoverID == "" && existingPost != nil && submittedCoverID == "" && !coverFieldPresent {
+			post.CoverImageID = existingPost.CoverImageID
+		}
+	}
+
+	if err == nil {
+		if err = seo.ValidateSafeURL(canonicalURL, baseDomain); err == nil {
+			if existingPost != nil {
+				post.ID = existingPost.ID
+				post.AuthorID = existingPost.AuthorID
+				post.ModerationStatus = existingPost.ModerationStatus
+				post.ModeratorVerified = existingPost.ModeratorVerified
+				err = h.posts.Update(r.Context(), post)
+			} else {
+				if user != nil {
+					post.AuthorID = user.ID
+				}
+				err = h.posts.Create(r.Context(), post)
+			}
 		}
 	}
 
 	if err != nil {
-		data := h.baseData(r, "posts", "03 // DATALOGS_EDITOR")
-		data.Posts, _ = h.posts.List(r.Context(), domain.PostFilter{Limit: 100})
-		if h.media != nil {
-			data.MediaList, _ = h.media.List(r.Context())
+		if uploadedCoverID != "" && h.media != nil {
+			_ = h.media.DeleteIfUnreferenced(r.Context(), uploadedCoverID)
 		}
-		data.EditPost = post
-		data.Error = err.Error()
-		h.renderer.RenderPage(w, http.StatusUnprocessableEntity, "admin_posts.html", data)
+		h.renderPostSaveError(w, r, post, errStatus, err.Error())
 		return
+	}
+
+	if oldCoverID != "" && oldCoverID != post.CoverImageID && h.media != nil {
+		_ = h.media.DeleteIfUnreferenced(r.Context(), oldCoverID)
 	}
 
 	postPayload := eventbus.PostEventPayload{
@@ -992,6 +1139,132 @@ func (h *AdminHandler) HandlePostSave(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, fmt.Sprintf("%s/posts?id=%d&saved=1", h.adminBase(), post.ID), http.StatusSeeOther)
 }
 
+func (h *AdminHandler) renderPostSaveError(w http.ResponseWriter, r *http.Request, post *domain.Post, status int, msg string) {
+	data := h.baseData(r, "posts", "03 // DATALOGS_EDITOR")
+	data.Posts, _ = h.posts.List(r.Context(), domain.PostFilter{Limit: 100})
+	if h.media != nil {
+		data.MediaList, _ = h.media.List(r.Context())
+	}
+	data.EditPost = post
+	if post != nil {
+		data.EditCoverImageURL = findMediaURL(data.MediaList, post.CoverImageID)
+	}
+	data.Error = msg
+	if status <= 0 {
+		status = http.StatusUnprocessableEntity
+	}
+	h.renderer.RenderPage(w, status, "admin_posts.html", data)
+}
+
+func findMediaURL(list []domain.Media, id string) string {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ""
+	}
+	for _, m := range list {
+		if m.ID == id && m.StoredName != "" {
+			return "/media/" + filepath.Base(m.StoredName)
+		}
+	}
+	return ""
+}
+
+// HandlePostImageUpload handles POST <admin>/posts/upload-image for inline Markdown image insertion.
+func (h *AdminHandler) HandlePostImageUpload(w http.ResponseWriter, r *http.Request) {
+	_, user := currentSession(r)
+	if !h.can(r.Context(), user, "datalogs.write") && !h.can(r.Context(), user, rbac.PermPostSubmit) {
+		writeJSONError(w, http.StatusForbidden, "Forbidden")
+		return
+	}
+	handleInlineImageUpload(w, r, h.media, 0)
+}
+
+func handleInlineImageUpload(w http.ResponseWriter, r *http.Request, media *cms.MediaService, uploaderID int64) {
+	w.Header().Set("Cache-Control", "no-store")
+	if media == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "Media service unavailable")
+		return
+	}
+	limit := media.MaxUploadBytes()
+	r.Body = http.MaxBytesReader(w, r.Body, limit+(1<<20))
+	// #nosec G120 -- request body bounded by MaxBytesReader above
+	if err := r.ParseMultipartForm(limit + (1 << 20)); err != nil {
+		writeJSONError(w, uploadHTTPStatus(err), "Invalid image upload")
+		return
+	}
+	file, hdr, err := r.FormFile("image")
+	if errors.Is(err, http.ErrMissingFile) {
+		file, hdr, err = r.FormFile("file")
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Image file is required")
+		return
+	}
+	defer file.Close()
+
+	m, err := media.UploadForUser(r.Context(), hdr.Filename, file, false, uploaderID)
+	if err != nil {
+		writeJSONError(w, uploadHTTPStatus(err), err.Error())
+		return
+	}
+	mediaURL := "/media/" + m.StoredName
+	alt := markdownAltFromFilename(hdr.Filename)
+	writeJSON(w, http.StatusOK, map[string]string{
+		"id":       m.ID,
+		"url":      mediaURL,
+		"markdown": fmt.Sprintf("![%s](%s)", alt, mediaURL),
+	})
+}
+
+func isMultipartRequest(r *http.Request) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "multipart/form-data")
+}
+
+func uploadHTTPStatus(err error) int {
+	if err == nil {
+		return http.StatusOK
+	}
+	var maxBytesErr *http.MaxBytesError
+	if errors.As(err, &maxBytesErr) {
+		return http.StatusRequestEntityTooLarge
+	}
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "exceeds") && strings.Contains(msg, "limit") {
+		return http.StatusRequestEntityTooLarge
+	}
+	if strings.Contains(msg, "unsupported file type") {
+		return http.StatusUnsupportedMediaType
+	}
+	return http.StatusBadRequest
+}
+
+func markdownAltFromFilename(name string) string {
+	base := filepath.Base(strings.TrimSpace(name))
+	if ext := filepath.Ext(base); ext != "" {
+		base = strings.TrimSuffix(base, ext)
+	}
+	base = strings.NewReplacer("-", " ", "_", " ", "[", "", "]", "", "(", "", ")", "", "\r", " ", "\n", " ", "`", "").Replace(base)
+	base = strings.Join(strings.Fields(base), " ")
+	runes := []rune(base)
+	if len(runes) > 80 {
+		base = string(runes[:80])
+	}
+	if base == "" {
+		return "image"
+	}
+	return base
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
 // HandlePostDelete deletes a post by ID.
 func (h *AdminHandler) HandlePostDelete(w http.ResponseWriter, r *http.Request) {
 	_, user := currentSession(r)
@@ -1005,13 +1278,16 @@ func (h *AdminHandler) HandlePostDelete(w http.ResponseWriter, r *http.Request) 
 		http.NotFound(w, r)
 		return
 	}
-	if h.authorizer != nil && (user == nil || (existing.AuthorID != user.ID && !h.authorizer.Can(r.Context(), user, rbac.PermPostPublishDirect, nil))) {
+	if user == nil || (existing.AuthorID != user.ID && !h.can(r.Context(), user, rbac.PermPostPublishDirect)) {
 		http.NotFound(w, r)
 		return
 	}
 	if err := h.posts.Delete(r.Context(), id); err != nil && !errors.Is(err, domain.ErrNotFound) {
 		http.Error(w, "Delete failed", http.StatusInternalServerError)
 		return
+	}
+	if existing.CoverImageID != "" && h.media != nil {
+		_ = h.media.DeleteIfUnreferenced(r.Context(), existing.CoverImageID)
 	}
 	if existing != nil {
 		eventbus.PublishTyped(h.bus, eventbus.EventPostDeleted, eventbus.PostEventPayload{
@@ -1057,7 +1333,7 @@ func (h *AdminHandler) HandleConstructs(w http.ResponseWriter, r *http.Request) 
 // HandleConstructSave creates or updates a construct.
 func (h *AdminHandler) HandleConstructSave(w http.ResponseWriter, r *http.Request) {
 	_, user := currentSession(r)
-	if h.authorizer != nil && !h.authorizer.Can(r.Context(), user, rbac.PermProjectSubmit, nil) {
+	if !h.can(r.Context(), user, rbac.PermProjectSubmit) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -1095,7 +1371,7 @@ func (h *AdminHandler) HandleConstructSave(w http.ResponseWriter, r *http.Reques
 			if getErr != nil {
 				err = getErr
 			} else {
-				if h.authorizer != nil && (user == nil || (existing.AuthorID != user.ID && !h.authorizer.Can(r.Context(), user, rbac.PermProjectPublishDirect, nil))) {
+				if user == nil || (existing.AuthorID != user.ID && !h.can(r.Context(), user, rbac.PermProjectPublishDirect)) {
 					http.NotFound(w, r)
 					return
 				}
@@ -1114,7 +1390,7 @@ func (h *AdminHandler) HandleConstructSave(w http.ResponseWriter, r *http.Reques
 		if user != nil {
 			c.AuthorID = user.ID
 		}
-		if h.authorizer == nil || h.authorizer.Can(r.Context(), user, rbac.PermProjectPublishDirect, nil) {
+		if h.can(r.Context(), user, rbac.PermProjectPublishDirect) {
 			c.PublishStatus = domain.PublishStatusPublished
 		} else {
 			c.PublishStatus = domain.PublishStatusDraft
@@ -1147,7 +1423,7 @@ func (h *AdminHandler) HandleConstructProbe(w http.ResponseWriter, r *http.Reque
 		http.NotFound(w, r)
 		return
 	}
-	if h.authorizer != nil && (user == nil || (c.AuthorID != user.ID && !h.authorizer.Can(r.Context(), user, rbac.PermProjectPublishDirect, nil))) {
+	if user == nil || (c.AuthorID != user.ID && !h.can(r.Context(), user, rbac.PermProjectPublishDirect)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -1168,7 +1444,7 @@ func (h *AdminHandler) HandleConstructDelete(w http.ResponseWriter, r *http.Requ
 		http.NotFound(w, r)
 		return
 	}
-	if h.authorizer != nil && (user == nil || (existing.AuthorID != user.ID && !h.authorizer.Can(r.Context(), user, rbac.PermProjectPublishDirect, nil))) {
+	if user == nil || (existing.AuthorID != user.ID && !h.can(r.Context(), user, rbac.PermProjectPublishDirect)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -1188,9 +1464,10 @@ func (h *AdminHandler) HandleMedia(w http.ResponseWriter, r *http.Request) {
 
 // HandleMediaUpload validates, resizes, optionally dithers, and stores an uploaded image.
 func (h *AdminHandler) HandleMediaUpload(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+	limit := h.uploadLimit()
+	r.Body = http.MaxBytesReader(w, r.Body, limit+(2<<20))
 	// #nosec G120 -- request body bounded by MaxBytesReader above
-	if err := r.ParseMultipartForm(8 << 20); err != nil {
+	if err := r.ParseMultipartForm(limit + (1 << 20)); err != nil {
 		h.renderMediaError(w, r, "Invalid multipart upload")
 		return
 	}
@@ -1314,8 +1591,12 @@ func (h *AdminHandler) HandleSettingsPost(w http.ResponseWriter, r *http.Request
 	if defScene := strings.ToLower(strings.TrimSpace(r.FormValue("background_default_scene"))); IsValidBackgroundScene(defScene) {
 		updates["background_default_scene"] = defScene
 	}
-	if allowed := strings.TrimSpace(r.FormValue("background_allowed_scenes")); allowed != "" {
-		updates["background_allowed_scenes"] = allowed
+	if r.PostForm.Has("background_allowed_scenes") {
+		allowed := allowedScenes(r.PostForm.Get("background_allowed_scenes"))
+		updates["background_allowed_scenes"] = strings.Join(allowed, ",")
+		if !sceneAllowed(updates["background_allowed_scenes"], updates["background_default_scene"]) {
+			updates["background_default_scene"] = allowed[0]
+		}
 	}
 	if rotSec := strings.TrimSpace(r.FormValue("background_rotate_interval_sec")); rotSec != "" {
 		updates["background_rotate_interval_sec"] = clampIntStr(rotSec, 10, 600, "45")
@@ -1329,6 +1610,16 @@ func (h *AdminHandler) HandleSettingsPost(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if h.registry != nil {
+		modStates := map[string]bool{
+			"datalogs":   r.FormValue("feature_datalogs") == "true",
+			"constructs": r.FormValue("feature_constructs") == "true",
+			"analytics":  analyticsEnabled,
+		}
+		if err := h.registry.SyncModuleStates(r.Context(), modStates); err != nil {
+			slog.Error("sync module states after settings save", "error", err)
+		} else if h.onSync != nil {
+			h.onSync(r.Context())
+		}
 		for _, grp := range h.extraSettingGroups(r.Context()) {
 			for _, f := range grp.Fields {
 				formKey := "mod_setting_" + f.Def.Key
@@ -1427,12 +1718,18 @@ func (h *AdminHandler) HandleSSELogs(w http.ResponseWriter, r *http.Request) {
 	defer release()
 
 	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
 	ch, unsub := h.bus.Subscribe("logs", 64)
 	defer unsub()
+	flusher.Flush()
+
+	authorized := func() bool {
+		_, user, err := h.authMgr.Authenticate(r)
+		return err == nil && h.can(r.Context(), user, "core.admin")
+	}
 
 	keepAlive := time.NewTicker(15 * time.Second)
 	defer keepAlive.Stop()
@@ -1442,10 +1739,13 @@ func (h *AdminHandler) HandleSSELogs(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-keepAlive.C:
+			if !authorized() {
+				return
+			}
 			_, _ = fmt.Fprint(w, ": ping\n\n")
 			flusher.Flush()
 		case ev, open := <-ch:
-			if !open {
+			if !open || !authorized() {
 				return
 			}
 			b, err := json.Marshal(ev.Payload)

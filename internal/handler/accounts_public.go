@@ -22,6 +22,7 @@ type acctCtxKey int
 const (
 	acctCtxSessionKey acctCtxKey = iota + 1
 	acctCtxUserKey
+	acctCtxBackgroundKey
 )
 
 // AccountViewData holds template state for /login, /register, /recover, /me, and /u/{username}.
@@ -55,16 +56,30 @@ type AccountViewData struct {
 // AccountsPublicHandler serves end-user authentication, /me portal, GDPR export/delete, and /u/{username}.
 // Security boundary: it NEVER exposes, checks, or redirects toward AdminPath.
 type AccountsPublicHandler struct {
-	renderer  *TemplateRenderer
-	settings  domain.SettingsRepository
-	accounts  *accounts.Service
-	rbacSvc   *rbac.Service
-	media     *cms.MediaService
-	csrf      *auth.CSRFManager
-	turnstile *turnstile.Service
-	modCheck  func(string) bool
-	adminPath string
-	notFound  http.HandlerFunc
+	bgPrefs         domain.BackgroundPrefsRepository
+	renderer        *TemplateRenderer
+	settings        domain.SettingsRepository
+	accounts        *accounts.Service
+	rbacSvc         *rbac.Service
+	media           *cms.MediaService
+	csrf            *auth.CSRFManager
+	turnstile       *turnstile.Service
+	modCheck        func(string) bool
+	adminPath       string
+	notFound        http.HandlerFunc
+	endAdminSession func(http.ResponseWriter, *http.Request) bool
+}
+
+func (h *AccountsPublicHandler) SetAdminSessionEnd(fn func(http.ResponseWriter, *http.Request) bool) {
+	h.endAdminSession = fn
+}
+
+func (h *AccountsPublicHandler) endAdminAccess(w http.ResponseWriter, r *http.Request) bool {
+	return h.endAdminSession == nil || h.endAdminSession(w, r)
+}
+
+func (h *AccountsPublicHandler) SetBackgroundPrefs(repo domain.BackgroundPrefsRepository) {
+	h.bgPrefs = repo
 }
 
 // NewAccountsPublicHandler constructs an AccountsPublicHandler.
@@ -115,7 +130,11 @@ func (h *AccountsPublicHandler) RequireUserAuth(next http.Handler) http.Handler 
 			http.Redirect(w, r, "/login?next="+url.QueryEscape(safeAccountRedirect(r.URL.Path, h.adminPath)), http.StatusFound)
 			return
 		}
+		w.Header().Set("Cache-Control", "private, no-store")
 		ctx := context.WithValue(r.Context(), acctCtxSessionKey, sess)
+		if h.bgPrefs != nil && r.Method == http.MethodGet && (h.modCheck == nil || h.modCheck("background")) {
+			ctx = context.WithValue(ctx, acctCtxBackgroundKey, h.bgPrefs)
+		}
 		ctx = context.WithValue(ctx, acctCtxUserKey, user)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
@@ -144,6 +163,8 @@ func (h *AccountsPublicHandler) baseView(r *http.Request, scope, titleKey string
 	ApplyModuleChecker(&sc, h.modCheck)
 	// Never expose hidden AdminPath from public account screens.
 	sc.AdminPath = "/me"
+	sc.ShowAdminNav = false
+	sc.HideAdminNav = true
 
 	if h.turnstile != nil {
 		sc.TurnstileAnyEnabled = h.turnstile.IsAnyEnabled(ctx)
@@ -257,12 +278,18 @@ func (h *AccountsPublicHandler) HandleLoginPost(w http.ResponseWriter, r *http.R
 		h.renderer.RenderPage(w, status, "account_login.html", data)
 		return
 	}
+	if !h.endAdminAccess(w, r) {
+		return
+	}
 	// #nosec G710 -- nextPath is sanitized as a same-origin relative path by safeAccountRedirect
 	http.Redirect(w, r, nextPath, http.StatusSeeOther)
 }
 
 // HandleLogout terminates the active user session cookie.
 func (h *AccountsPublicHandler) HandleLogout(w http.ResponseWriter, r *http.Request) {
+	if !h.endAdminAccess(w, r) {
+		return
+	}
 	_ = h.accounts.Logout(r.Context(), w, r)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
@@ -314,6 +341,9 @@ func (h *AccountsPublicHandler) HandleRegisterPost(w http.ResponseWriter, r *htt
 		return
 	}
 
+	if !h.endAdminAccess(w, r) {
+		return
+	}
 	sess, _ := h.accounts.CreateSession(r.Context(), w, user.ID, "Web Browser")
 	data := h.baseView(r, "", "acct.me.title")
 	data.AccountUser = user
@@ -394,22 +424,50 @@ func (h *AccountsPublicHandler) HandleMe(w http.ResponseWriter, r *http.Request)
 	h.renderer.RenderPage(w, http.StatusOK, "account_me.html", data)
 }
 
-// HandleProfileSave updates display name, bio, language, and theme on /me.
+// HandleProfileSave updates profile fields and the signed-in account’s theme.
 func (h *AccountsPublicHandler) HandleProfileSave(w http.ResponseWriter, r *http.Request) {
 	_, user := currentAccountSession(r)
+	displayName, err := domain.ValidateOptionalText("display_name", r.FormValue("display_name"), domain.MaxUserDisplayNameLen)
+	if err != nil {
+		data := h.baseView(r, "", "acct.me.title")
+		data.Error = err.Error()
+		h.populateMeState(r.Context(), &data, user.ID)
+		h.renderer.RenderPage(w, http.StatusBadRequest, "account_me.html", data)
+		return
+	}
+	bio, err := domain.ValidateOptionalText("bio", r.FormValue("bio"), domain.MaxUserBioLen)
+	if err != nil {
+		data := h.baseView(r, "", "acct.me.title")
+		data.Error = err.Error()
+		h.populateMeState(r.Context(), &data, user.ID)
+		h.renderer.RenderPage(w, http.StatusBadRequest, "account_me.html", data)
+		return
+	}
+	theme := user.Theme
+	if r.PostForm.Has("personal_theme") {
+		theme = strings.TrimSpace(r.PostForm.Get("personal_theme"))
+		if theme != "" && !cms.IsValidTheme(theme) {
+			http.Error(w, "Invalid theme", http.StatusUnprocessableEntity)
+			return
+		}
+	}
 	if err := h.accounts.UpdateProfile(
 		r.Context(),
 		user.ID,
-		r.FormValue("display_name"),
-		r.FormValue("bio"),
+		displayName,
+		bio,
 		r.FormValue("lang"),
-		r.FormValue("theme"),
+		theme,
 		user.AvatarID,
 	); err != nil {
 		data := h.baseView(r, "", "acct.me.title")
 		data.Error = err.Error()
 		h.populateMeState(r.Context(), &data, user.ID)
-		h.renderer.RenderPage(w, http.StatusUnprocessableEntity, "account_me.html", data)
+		status := http.StatusUnprocessableEntity
+		if errors.Is(err, domain.ErrValidation) {
+			status = http.StatusBadRequest
+		}
+		h.renderer.RenderPage(w, status, "account_me.html", data)
 		return
 	}
 	http.Redirect(w, r, "/me?msg=profile", http.StatusSeeOther)
@@ -509,7 +567,13 @@ func (h *AccountsPublicHandler) HandleSessionRevoke(w http.ResponseWriter, r *ht
 // HandleSessionRevokeAll revokes all sessions of the authenticated user and redirects to /login.
 func (h *AccountsPublicHandler) HandleSessionRevokeAll(w http.ResponseWriter, r *http.Request) {
 	_, user := currentAccountSession(r)
-	_ = h.accounts.LogoutAll(r.Context(), w, user.ID)
+	if !h.endAdminAccess(w, r) {
+		return
+	}
+	if err := h.accounts.LogoutAll(r.Context(), w, user.ID); err != nil {
+		http.Error(w, "Failed to end sessions", http.StatusInternalServerError)
+		return
+	}
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 

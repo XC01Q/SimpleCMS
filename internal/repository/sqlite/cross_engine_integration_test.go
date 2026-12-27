@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
+
 	"net/url"
 	"os"
 	"path/filepath"
@@ -12,8 +12,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/go-sql-driver/mysql"
 
 	"github.com/simplecms/simplecms/internal/database"
 	"github.com/simplecms/simplecms/internal/domain"
@@ -98,28 +96,46 @@ func parsePostgresTestConfig(rawDSN string) (database.Config, error) {
 }
 
 func parseMySQLTestConfig(rawDSN string) (database.Config, error) {
-	mc, err := mysql.ParseDSN(rawDSN)
-	if err != nil {
-		return database.Config{}, err
+	u, err := url.Parse(rawDSN)
+	if err != nil || u.Scheme != "mysql" || u.User == nil {
+		return database.Config{}, errors.New("expected a mysql URL with a user")
 	}
-	host, portStr, err := net.SplitHostPort(mc.Addr)
-	if err != nil {
-		host = mc.Addr
-		portStr = "3306"
+	port := 3306
+	if p := u.Port(); p != "" {
+		port, err = strconv.Atoi(p)
+		if err != nil || port == 0 {
+			return database.Config{}, errors.New("invalid mysql port")
+		}
 	}
-	port, err := strconv.Atoi(portStr)
-	if err != nil {
-		return database.Config{}, err
+	password, _ := u.User.Password()
+	cfg := database.Config{
+		Engine: database.EngineMySQL, Host: u.Hostname(), Port: port,
+		Name: strings.TrimPrefix(u.Path, "/"), User: u.User.Username(),
+		Password: password, TLS: u.Query().Get("tls"),
 	}
-	return database.Config{
-		Engine:   database.EngineMySQL,
-		Host:     host,
-		Port:     port,
-		Name:     mc.DBName,
-		User:     mc.User,
-		Password: mc.Passwd,
-		TLS:      mc.TLSConfig,
-	}, nil
+	return cfg, cfg.Validate()
+}
+
+func TestParseMySQLTestConfig(t *testing.T) {
+	for _, tc := range []struct {
+		dsn, password string
+		port          int
+	}{
+		{"mysql://simplecms:simplecms_ci_mysql@127.0.0.1:3306/simplecms_test?tls=false", "simplecms_ci_mysql", 3306},
+		{"mysql://simplecms:p%40ss%3A%2F@127.0.0.1/simplecms_test?tls=false", "p@ss:/", 3306},
+		{"mysql://simplecms:p@127.0.0.1:3307/simplecms_test?tls=false", "p", 3307},
+	} {
+		cfg, err := parseMySQLTestConfig(tc.dsn)
+		if err != nil || cfg.Engine != database.EngineMySQL || cfg.Host != "127.0.0.1" || cfg.Port != tc.port ||
+			cfg.Name != "simplecms_test" || cfg.User != "simplecms" || cfg.Password != tc.password || cfg.TLS != "false" {
+			t.Errorf("unexpected config for %s: %+v, %v", tc.dsn, cfg, err)
+		}
+	}
+	for _, dsn := range []string{"postgres://user@localhost/db", "mysql://localhost/db", "mysql://user@localhost/", "mysql://user@localhost:65536/db"} {
+		if _, err := parseMySQLTestConfig(dsn); err == nil {
+			t.Errorf("accepted %s", dsn)
+		}
+	}
 }
 
 func runCrossEngineRepositorySuite(t *testing.T, db *DB) {

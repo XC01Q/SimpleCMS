@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -298,7 +299,7 @@ func (h *CommentsHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, h.translateCreateError(sc.Lang, err), commentErrorHTTPStatus(err))
 		return
 	}
-	http.Redirect(w, r, h.safeTargetReturnPath(ctx, targetType, targetID), http.StatusSeeOther)
+	h.redirectToCommentTarget(w, r, targetType, targetID)
 }
 
 // HandleEdit updates a comment inside its author's configured edit window.
@@ -335,7 +336,7 @@ func (h *CommentsHandler) HandleEdit(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(h.renderThreadBlock(ctx, sc.Lang, u, userCSRF, updated.TargetType, updated.TargetID, r.FormValue("sort"), 20, 0, "ok:"+i18n.T(sc.Lang, "comments.msg_edited")))) // #nosec G705 -- HTML escaped inside helper
 		return
 	}
-	http.Redirect(w, r, h.safeTargetReturnPath(ctx, updated.TargetType, updated.TargetID), http.StatusSeeOther)
+	h.redirectToCommentTarget(w, r, updated.TargetType, updated.TargetID)
 }
 
 // HandleDelete soft-deletes a comment by its author or a moderator.
@@ -372,7 +373,7 @@ func (h *CommentsHandler) HandleDelete(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(h.renderThreadBlock(ctx, sc.Lang, u, userCSRF, targetType, targetID, r.FormValue("sort"), 20, 0, "ok:"+i18n.T(sc.Lang, "comments.msg_deleted")))) // #nosec G705 -- HTML escaped inside helper
 		return
 	}
-	http.Redirect(w, r, h.safeTargetReturnPath(ctx, targetType, targetID), http.StatusSeeOther)
+	h.redirectToCommentTarget(w, r, targetType, targetID)
 }
 
 // HandleReport records an abuse/spam report on a comment (forwarding to moderation when active or local reports).
@@ -418,7 +419,7 @@ func (h *CommentsHandler) HandleReport(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(h.renderThreadBlock(ctx, sc.Lang, u, userCSRF, targetType, targetID, r.FormValue("sort"), 20, 0, "ok:"+i18n.T(sc.Lang, msgKey)))) // #nosec G705 -- HTML escaped inside helper
 		return
 	}
-	http.Redirect(w, r, h.safeTargetReturnPath(ctx, targetType, targetID), http.StatusSeeOther)
+	h.redirectToCommentTarget(w, r, targetType, targetID)
 }
 
 // HandleSSE streams real-time comment events for a given target_type and target_id.
@@ -935,27 +936,32 @@ func clampIntStr(raw string, minVal, maxVal int, def string) string {
 	return strconv.Itoa(v)
 }
 
-func (h *CommentsHandler) safeTargetReturnPath(ctx context.Context, targetType string, targetID int64) string {
-	fallback := safeFixedReturnPath(targetType)
-	if h.svc == nil || targetID <= 0 {
-		return fallback
+func (h *CommentsHandler) redirectToCommentTarget(w http.ResponseWriter, r *http.Request, targetType string, targetID int64) {
+	if h.svc != nil && targetID > 0 {
+		candidate := h.svc.TargetURL(r.Context(), targetType, targetID)
+		if dest, ok := commentReturnURL(candidate); ok {
+			fragment := "#" + url.PathEscape(dest.Fragment)
+			if dest.Path == "/constructs" {
+				http.Redirect(w, r, "/constructs"+fragment, http.StatusSeeOther)
+			} else {
+				slug := strings.TrimPrefix(dest.Path, "/datalogs/")
+				http.Redirect(w, r, "/datalogs/"+url.PathEscape(slug)+fragment, http.StatusSeeOther)
+			}
+			return
+		}
 	}
-	candidate := h.svc.TargetURL(ctx, targetType, targetID)
-	if !isSafeInternalReturnPath(candidate) {
-		return fallback
-	}
-	return candidate
+	http.Redirect(w, r, safeFixedReturnPath(targetType), http.StatusSeeOther)
 }
 
-func isSafeInternalReturnPath(p string) bool {
-	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, "\\\r\n") {
-		return false
+var commentRoute = regexp.MustCompile(`^(/datalogs/[^/\\%?#[:cntrl:] ]+#comments-thread-post-|/constructs#construct-comments-)[1-9][0-9]*$`)
+
+func commentReturnURL(candidate string) (url.URL, bool) {
+	u, err := url.Parse(candidate)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.RawQuery != "" || u.ForceQuery ||
+		strings.Contains(u.Path, "..") || strings.HasSuffix(u.Path, "/.") || !commentRoute.MatchString(u.Path+"#"+u.Fragment) {
+		return url.URL{}, false
 	}
-	u, err := url.Parse(p)
-	if err != nil {
-		return false
-	}
-	return u.Scheme == "" && u.Host == ""
+	return url.URL{Path: u.Path, Fragment: u.Fragment}, true
 }
 
 func safeFixedReturnPath(targetType string) string {

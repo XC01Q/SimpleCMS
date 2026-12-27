@@ -43,6 +43,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Preserved conditional index creation when MySQL modules share an index.
+
 - Restricted comment redirects to local post and project threads and fixed MySQL integration tests to accept CI connection URLs.
 
 - Signing in or registering on the public site now ends the previous admin session in that browser. Signing out also revokes admin access and stops live admin logs. Existing admin sessions require a fresh login after upgrading.

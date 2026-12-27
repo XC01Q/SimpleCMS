@@ -2,10 +2,13 @@ package database
 
 import (
 	"database/sql"
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/go-sql-driver/mysql"
 )
 
 // Dialect encapsulates engine-specific SQL parameter binding, DDL translation, metadata queries,
@@ -555,6 +558,24 @@ func translateDDLPostgres(sqliteSQL string) string {
 		out = append(out, strings.TrimSpace(translated)+";")
 	}
 	return strings.Join(out, "\n")
+}
+
+// IsMySQLExistingIndex restores IF NOT EXISTS semantics lost in MySQL DDL.
+// Only retry translation on a duplicate index name, and require the exact
+// failing statement to come from a conditional CREATE INDEX.
+func IsMySQLExistingIndex(source, statement string, err error) bool {
+	var mysqlErr *mysql.MySQLError
+	if !errors.As(err, &mysqlErr) || mysqlErr.Number != 1061 {
+		return false
+	}
+	for _, raw := range SplitStatements(source) {
+		head := stripLeadingComments(raw)
+		if reCreateIdxOnHead.MatchString(head) && reCreateIdxIfNot.MatchString(head) &&
+			strings.TrimSuffix(translateDDLMySQL(head), ";") == stripLeadingComments(statement) {
+			return true
+		}
+	}
+	return false
 }
 
 func translateDDLMySQL(sqliteSQL string) string {

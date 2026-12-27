@@ -552,3 +552,17 @@ func TestConnectionSQLiteTempFile(t *testing.T) {
 		t.Fatalf("expected sqlite file to exist after TestConnection: %v", err)
 	}
 }
+
+func TestMySQLExistingIndex(t *testing.T) {
+	const source = "-- shared index\nCREATE INDEX IF NOT EXISTS idx_user ON codes(user_id);"
+	stmt := SplitStatements(translateDDLMySQL(source))[0]
+	duplicate := &mysql.MySQLError{Number: 1061}
+	if !IsMySQLExistingIndex(source, stmt, duplicate) {
+		t.Fatal("expected conditional index creation to tolerate an existing index")
+	}
+	if IsMySQLExistingIndex(stmt, stmt, duplicate) ||
+		IsMySQLExistingIndex(source, stmt, &mysql.MySQLError{Number: 1062}) ||
+		IsMySQLExistingIndex(source, "CREATE INDEX idx_user ON other(user_id)", duplicate) {
+		t.Fatal("unexpected migration error ignored")
+	}
+}

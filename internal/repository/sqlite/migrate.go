@@ -113,6 +113,9 @@ func (d *DB) MigrateModule(ctx context.Context, moduleID string, fsys fs.FS) err
 			translated := dialect.TranslateDDL(m.sql)
 			for _, stmt := range database.SplitStatements(translated) {
 				if _, err := tx.ExecContext(ctx, stmt); err != nil {
+					if dialect.Engine() == database.EngineMySQL && database.IsMySQLExistingIndex(m.sql, stmt, err) {
+						continue
+					}
 					_ = tx.Rollback()
 					return fmt.Errorf("execute %s migration %d (%s): %w", moduleID, m.version, m.name, err)
 				}
@@ -216,6 +219,9 @@ func (d *DB) RollbackModule(ctx context.Context, moduleID string, fsys fs.FS, ta
 			translated := dialect.TranslateDDL(m.sql)
 			for _, stmt := range database.SplitStatements(translated) {
 				if _, err := tx.ExecContext(ctx, stmt); err != nil {
+					if dialect.Engine() == database.EngineMySQL && database.IsMySQLExistingIndex(m.sql, stmt, err) {
+						continue
+					}
 					_ = tx.Rollback()
 					return fmt.Errorf("execute rollback %s v%d (%s): %w", moduleID, m.version, m.name, err)
 				}
